@@ -3,8 +3,17 @@ User-provided screenshots and transaction numbers cannot grant access.
 """
 import os,time,uuid
 def init_review(db):
+    # Migrate the old two-plan CHECK constraint without losing configured prices.
+    old=db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='series_packages'").fetchone()
+    if old and "'weekly'" not in old[0]:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("ALTER TABLE series_packages RENAME TO series_packages_legacy")
+            db.execute("CREATE TABLE series_packages(story_id TEXT REFERENCES stories(id),plan TEXT CHECK(plan IN ('weekly','monthly','lifetime')),rupees INTEGER NOT NULL CHECK(rupees>0),stars INTEGER NOT NULL CHECK(stars>0),enabled INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(story_id,plan))")
+            db.execute("INSERT INTO series_packages SELECT * FROM series_packages_legacy")
+            db.execute("DROP TABLE series_packages_legacy")
     db.executescript("""
-    CREATE TABLE IF NOT EXISTS series_packages(story_id TEXT REFERENCES stories(id),plan TEXT CHECK(plan IN ('monthly','lifetime')),rupees INTEGER NOT NULL CHECK(rupees>0),stars INTEGER NOT NULL CHECK(stars>0),enabled INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(story_id,plan));
+    CREATE TABLE IF NOT EXISTS series_packages(story_id TEXT REFERENCES stories(id),plan TEXT CHECK(plan IN ('weekly','monthly','lifetime')),rupees INTEGER NOT NULL CHECK(rupees>0),stars INTEGER NOT NULL CHECK(stars>0),enabled INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(story_id,plan));
     CREATE TABLE IF NOT EXISTS payment_review(order_id TEXT PRIMARY KEY REFERENCES orders(id),user_id INTEGER NOT NULL,stars INTEGER NOT NULL,charge TEXT UNIQUE NOT NULL,received INTEGER NOT NULL,state TEXT NOT NULL DEFAULT 'pending',admin_by INTEGER,owner_by INTEGER,activated INTEGER);
     CREATE TABLE IF NOT EXISTS checkout_claims(order_id TEXT PRIMARY KEY REFERENCES orders(id),query_id TEXT UNIQUE NOT NULL);
     """)
@@ -22,7 +31,7 @@ def configured():
     return owner is not None and bool(admins)
 def set_package(db,actor,sid,plan,rupees,stars):
     if role(actor) not in ("owner","admin"):raise ValueError("Staff only")
-    if plan not in ("monthly","lifetime") or type(rupees)!=int or type(stars)!=int or not 1<=rupees<=1000000 or not 1<=stars<=100000:raise ValueError("Invalid price or plan")
+    if plan not in ("weekly","monthly","lifetime") or type(rupees)!=int or type(stars)!=int or not 1<=rupees<=1000000 or not 1<=stars<=100000:raise ValueError("Invalid price or plan")
     if not db.execute("SELECT 1 FROM stories WHERE id=?",(sid,)).fetchone():raise ValueError("Unknown story")
     with db:db.execute("INSERT INTO series_packages VALUES(?,?,?,?,1) ON CONFLICT(story_id,plan) DO UPDATE SET rupees=excluded.rupees,stars=excluded.stars,enabled=1",(sid,plan,rupees,stars))
 def packages(db,sid):
@@ -37,7 +46,7 @@ def create(db,uid,sid,plan,calendar=False):
         if not row or not ready(db,sid):raise ValueError("Package unavailable")
         if db.execute("SELECT 1 FROM payment_review WHERE user_id=? AND state='pending' AND order_id IN (SELECT id FROM orders WHERE story_id=?)",(uid,sid)).fetchone():raise ValueError("Payment already under review")
         order=uuid.uuid4().hex
-        days=(-1 if calendar else 30) if plan=="monthly" else 0
+        days={"weekly":7,"monthly":30,"lifetime":0}[plan]
         db.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,sid,row[0],days))
         return order,row[0],days
 def claim_checkout(db,order,query):
@@ -85,7 +94,11 @@ def approve(db,actor,order,now=None):
         elif sid=="*":
             if not db.execute("SELECT 1 FROM stories WHERE licensed=1 AND (EXISTS(SELECT 1 FROM episodes e WHERE e.story_id=stories.id) OR EXISTS(SELECT 1 FROM video_assets v WHERE v.story_id=stories.id))").fetchone():raise ValueError("No eligible stories")
         elif not ready(db,sid):raise ValueError("Story unavailable")
-        expiry=None if row["days"]==0 else month_end(now) if row["days"]==-1 else now+row["days"]*86400
+        duration=30 if row["days"]==-1 else row["days"]
+        if duration not in (0,7,30):raise ValueError("Unsupported purchase duration")
+        # Each purchase gets its full duration. An existing same-scope pass extends from its current expiry.
+        previous=db.execute("SELECT MAX(expires) FROM grants WHERE user_id=? AND story_id=? AND revoked=0",(row["user_id"],sid)).fetchone()[0]
+        expiry=None if duration==0 else max(now,previous or now)+duration*86400
         db.execute("INSERT INTO grants(user_id,story_id,expires,charge) VALUES(?,?,?,?)",(row["user_id"],sid,expiry,row["charge"]))
         db.executemany("INSERT INTO combo_grant_items VALUES(?,?)",((row["charge"],x[0]) for x in items))
         db.execute("UPDATE orders SET paid=1 WHERE id=?",(order,))

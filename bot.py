@@ -14,9 +14,11 @@ URL=os.environ["MINIAPP_URL"]
 DB=os.getenv("STORY_DB","data/store.db")
 LIVE=os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true"
 RECURRING=False # New automatic renewals disabled while two-person review is required.
-CALENDAR=True # New monthly purchases always expire at next IST month boundary.
-MONTH_DAYS=-1 if CALENDAR else 30
-MONTH_LABEL="until next calendar month (India time)" if CALENDAR else "30 days"
+CALENDAR=False # Rolling passes, never calendar-month cutoff.
+MONTH_DAYS=30
+MONTH_LABEL="30 days"
+PLAN_DAYS={"weekly":7,"monthly":30,"lifetime":0}
+def plan_label(days):return "Lifetime" if days==0 else str(days)+" days"
 PRICES=json.loads(os.getenv("STAR_PRICES_JSON","{}"))
 ALL_PRICES=json.loads(os.getenv("ALL_PLAN_STARS_JSON","{}"))
 COMBOS=json.loads(os.getenv("COMBO_OFFERS_JSON","{}"))
@@ -90,13 +92,13 @@ def handle(u,c):
         if not LIVE:call("sendMessage",chat_id=chat,text="Payments disabled.");return
         try:order,stars,days=review.create(c,uid,text[1],text[2],CALENDAR)
         except ValueError as e:call("sendMessage",chat_id=chat,text=str(e));return
-        call("sendInvoice",chat_id=chat,title="Story Universe package",description=("Lifetime" if days==0 else MONTH_LABEL)+"; access after two-person review",payload=order,currency="XTR",provider_token="",prices=[{"label":"Story access","amount":stars}],start_parameter="package")
+        call("sendInvoice",chat_id=chat,title="Story Universe package",description=plan_label(days)+"; access after two-person review",payload=order,currency="XTR",provider_token="",prices=[{"label":"Story access","amount":stars}],start_parameter="package")
         return
     if chat_library.message(c,uid,chat,m.get("text",""),call): return
     if text and text[0]=="/referral":
         name=call("getMe")["username"]
         call("sendMessage",chat_id=chat,text="Your referral link: https://t.me/"+name+"?start=ref_"+str(uid));return
-    if text and text[0]=="/all" and len(text)==2 and text[1] in ("monthly","lifetime"):
+    if text and text[0]=="/all" and len(text)==2 and text[1] in PLAN_DAYS:
         plan=text[1];stars=ALL_PRICES.get(plan)
         ready=c.execute("SELECT 1 FROM stories s JOIN episodes e ON e.story_id=s.id WHERE s.licensed=1 LIMIT 1").fetchone()
         if not LIVE or not review.configured() or not ready or type(stars)!=int or stars<=0:
@@ -104,8 +106,8 @@ def handle(u,c):
         if CALENDAR and plan=="monthly" and c.execute("SELECT 1 FROM grants WHERE user_id=? AND story_id='*' AND revoked=0 AND (expires IS NULL OR expires>?)",(uid,int(time.time()))).fetchone():
             call("sendMessage",chat_id=chat,text="You already have an active all-story pass.");return
         order=uuid.uuid4().hex
-        with c: c.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,"*",stars,MONTH_DAYS if plan=="monthly" else 0))
-        call("sendInvoice",chat_id=chat,title="All Stories "+plan,description="Access to eligible licensed stories; "+(MONTH_LABEL if plan=="monthly" else "lifetime"),payload=order,currency="XTR",provider_token="",prices=[{"label":"All-story access","amount":stars}])
+        with c: c.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,"*",stars,PLAN_DAYS[plan]))
+        call("sendInvoice",chat_id=chat,title="All Stories "+plan,description="Access to eligible licensed stories; "+plan_label(PLAN_DAYS[plan]),payload=order,currency="XTR",provider_token="",prices=[{"label":"All-story access","amount":stars}])
     elif text and text[0]=="/combos":
         call("sendMessage",chat_id=chat,text=("Combo offers:\n"+"\n".join("/combo "+k for k in COMBOS))[:4000] if LIVE and COMBOS else "No combo offers enabled.")
     elif text and text[0]=="/combo" and len(text)==2:
@@ -126,8 +128,8 @@ def handle(u,c):
         if CALENDAR and s["plan"]=="monthly" and allowed(c,uid,s["id"]):
             call("sendMessage",chat_id=chat,text="You already have access to this story.");return
         order=uuid.uuid4().hex
-        with c:c.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,s["id"],stars,MONTH_DAYS if s["plan"]=="monthly" else 0))
-        call("sendInvoice",chat_id=chat,title=s["title"][:32],description="Story access; "+(MONTH_LABEL if s["plan"]=="monthly" else "lifetime"),payload=order,currency="XTR",provider_token="",prices=[{"label":"Story access","amount":stars}])
+        with c:c.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,s["id"],stars,PLAN_DAYS[s["plan"]]))
+        call("sendInvoice",chat_id=chat,title=s["title"][:32],description="Story access; "+plan_label(PLAN_DAYS[s["plan"]]),payload=order,currency="XTR",provider_token="",prices=[{"label":"Story access","amount":stars}])
     elif text and text[0]=="/subscribe":
         if not RECURRING:
             call("sendMessage",chat_id=chat,text="Recurring subscriptions are not enabled.");return

@@ -6,7 +6,7 @@ def create_order(db,uid,key,offer,monthly_days):
     if not isinstance(offer,dict): raise ValueError("Offer unavailable")
     ids=offer.get("stories");stars=offer.get("stars");plan=offer.get("plan")
     if not isinstance(ids,list) or not 2<=len(ids)<=50 or any(not isinstance(x,str) for x in ids) or len(set(ids))!=len(ids): raise ValueError("Invalid combo stories")
-    if type(stars)!=int or not 1<=stars<=100000 or plan not in ("monthly","lifetime"): raise ValueError("Invalid combo price")
+    if type(stars)!=int or not 1<=stars<=100000 or plan not in ("weekly","monthly","lifetime"): raise ValueError("Invalid combo price")
     order=uuid.uuid4().hex
     # Scope incorporates membership so renewal cannot extend a different combo.
     import hashlib
@@ -14,7 +14,7 @@ def create_order(db,uid,key,offer,monthly_days):
     with db:
         db.execute("BEGIN IMMEDIATE")
         if not all(available(db,s) for s in ids): raise ValueError("One or more stories unavailable")
-        db.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,scope,stars,monthly_days if plan=="monthly" else 0))
+        db.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,scope,stars,{"weekly":7,"monthly":30,"lifetime":0}[plan]))
         db.executemany("INSERT INTO combo_order_items VALUES(?,?)",((order,s) for s in ids))
     return order,stars,plan
 def checkout_ready(db,order):
