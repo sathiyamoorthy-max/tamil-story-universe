@@ -84,6 +84,8 @@ def handle(u,c):
         raw=text[1][4:]
         if raw.isdecimal() and len(raw)<=16 and int(raw)!=uid and not c.execute("SELECT 1 FROM orders WHERE user_id=?",(uid,)).fetchone():
             with c: c.execute("INSERT OR IGNORE INTO referrals VALUES(?,?)",(uid,int(raw)))
+    if text and text[0]=="/myorders":
+        payment_cards.orders(c,uid,call);return
     if text and text[0]=="/myplan":
         payment_cards.plan(c,uid,call);return
     if text and text[0]=="/setpackage" and len(text)==5:

@@ -253,6 +253,16 @@ def set_series_package():
         with db() as c:review.set_package(c,uid,v.get("story_id"),v.get("plan"),v.get("rupees"),v.get("stars"))
     except ValueError as e:return {"error":str(e)},400
     return {"ok":True}
+@app.get("/api/myorders")
+def my_orders():
+    from order_status import customer_orders
+    uid=user()
+    with db() as c:return jsonify(customer_orders(c,uid))
+@app.get("/api/admin/payment-exceptions")
+def payment_exceptions():
+    from order_status import exceptions
+    uid=staff()
+    with db() as c:return jsonify(exceptions(c,uid))
 @app.get("/api/admin/payments")
 def payment_queue():
     uid=staff()

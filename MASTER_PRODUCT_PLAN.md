@@ -27,3 +27,5 @@ Show configured Stars prices and exact validity on native story cards; tap a pac
 
 ## Refund-aware renewal ledger
 New reviewed 7/30-day grants record their approval time, purchased days and the existing same-scope finite grants on which early renewal depends. Refund revokes the refunded charge and recomputes later tracked grants in dependency order in the same transaction. Each remaining payment contributes its purchased duration, never time before its own approval. Other stories, unrelated users and lifetime grants are unchanged. Existing activated grants are not rewritten at migration; historical stacking without ledger data remains a manual reconciliation case. New sales remain disabled. No automatic refund issuance.
+
+Customer payment status: /myorders and Mini App My payments show only that user's recent confirmed or claimed orders with actual approval stage and expiry; no provider charge IDs exposed. Staff-only exception view lists held and unconfirmed checkouts for reconciliation. It is read-only: no arbitrary unlocking or automatic retry of uncertain payments. Staff must verify the provider before resolving them.

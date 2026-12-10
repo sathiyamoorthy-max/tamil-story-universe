@@ -45,3 +45,15 @@ def plan(db,uid,call):
     if not rows:lines.append("No active purchases")
     lines.extend([f"Pending reviews: {pending}",f"On hold: {held}"])
     call("sendMessage",chat_id=uid,text="\n".join(lines)[:4000],protect_content=True)
+
+def orders(db,uid,call):
+    from order_status import customer_orders
+    labels={"awaiting_admin":"Admin verification pending","awaiting_owner":"Owner verification pending","held":"On hold — contact support","payment_unconfirmed":"Payment not confirmed — do not pay again until reconciled","active":"Approved","expired_or_unavailable":"Expired / unavailable","refunded_or_revoked":"Refunded / revoked","historical_purchase":"Historical purchase"}
+    rows=customer_orders(db,uid)
+    if not rows:call("sendMessage",chat_id=uid,text="No payment records yet.");return
+    lines=["Your recent orders"]
+    for row in rows[:10]:
+        text=row["title"]+" | "+str(row["stars"])+" Stars\n"+labels[row["state"]]+"\nOrder: "+row["order_id"]
+        if row["state"]=="active":text+="\nValid until: "+format_time(row["expires_at"])
+        lines.append(text)
+    call("sendMessage",chat_id=uid,text="\n\n".join(lines)[:4000],protect_content=True)
