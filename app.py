@@ -1,7 +1,9 @@
 import os, time, secrets, json
 from pathlib import Path
 from flask import Flask, request, jsonify, send_file, abort, session
-from store import connect, init, allowed
+from store import connect, init, allowed, claim_daily
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from telegram_auth import authenticate
 
 app=Flask(__name__)
@@ -43,6 +45,20 @@ def stories():
     uid=user()
     with db() as c:
         return jsonify([dict(r,unlocked=allowed(c,uid,r["id"])) for r in c.execute("SELECT id,title,kind,plan,price,licensed,author,studio,genre FROM stories ORDER BY title")])
+@app.get("/api/admin/report")
+def admin_report():
+    uid=user()
+    if str(uid)!=os.getenv("ADMIN_TELEGRAM_ID",""): abort(403)
+    with db() as c:
+        return dict(c.execute("SELECT (SELECT COUNT(*) FROM stories) stories,(SELECT COUNT(*) FROM episodes) episodes,(SELECT COUNT(*) FROM orders WHERE paid=1) paid_orders,(SELECT COALESCE(SUM(stars),0) FROM orders WHERE paid=1) gross_stars,(SELECT COUNT(*) FROM refunds) refund_receipts").fetchone())
+
+@app.post("/api/checkin")
+def checkin():
+    uid=user()
+    if request.headers.get("X-Story-Action")!="checkin": abort(403)
+    day=datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()
+    with db() as c:
+        return {"points":claim_daily(c,uid,day),"day":day}
 @app.get("/api/episodes/<sid>")
 def episodes(sid):
     uid=user()

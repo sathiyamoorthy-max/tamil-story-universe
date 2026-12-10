@@ -1,7 +1,7 @@
 """Telegram long-polling storefront. Stars prices explicitly configured by operator."""
 import os,json,time,uuid,urllib.request
 from pathlib import Path
-from store import connect,init,settle
+from store import connect,init,settle,refund
 TOKEN=os.environ["TELEGRAM_BOT_TOKEN"]
 URL=os.environ["MINIAPP_URL"]
 DB=os.getenv("STORY_DB","data/store.db")
@@ -22,6 +22,10 @@ def handle(u,c):
     m=u.get("message",{})
     if m.get("chat",{}).get("type")!="private": return
     uid=m["from"]["id"]; chat=m["chat"]["id"]
+    if "refunded_payment" in m:
+        p=m["refunded_payment"]
+        if p["currency"]=="XTR": refund(c,p["telegram_payment_charge_id"],uid)
+        return
     if "successful_payment" in m:
         p=m["successful_payment"]
         if p["currency"]=="XTR" and settle(c,p["invoice_payload"],uid,p["total_amount"],p["telegram_payment_charge_id"]):
@@ -29,6 +33,13 @@ def handle(u,c):
         else: call("sendMessage",chat_id=chat,text="Payment needs support review. Contact @toonworldvsm2.")
         return
     text=m.get("text","").split()
+    if text and text[0]=="/start" and len(text)==2 and text[1].startswith("ref_"):
+        raw=text[1][4:]
+        if raw.isdecimal() and len(raw)<=16 and int(raw)!=uid and not c.execute("SELECT 1 FROM orders WHERE user_id=?",(uid,)).fetchone():
+            with c: c.execute("INSERT OR IGNORE INTO referrals VALUES(?,?)",(uid,int(raw)))
+    if text and text[0]=="/referral":
+        name=call("getMe")["username"]
+        call("sendMessage",chat_id=chat,text="Your referral link: https://t.me/"+name+"?start=ref_"+str(uid));return
     if text and text[0]=="/buy" and len(text)==2:
         s=c.execute("SELECT * FROM stories WHERE id=? AND licensed=1 AND EXISTS(SELECT 1 FROM episodes WHERE story_id=stories.id)",(text[1],)).fetchone()
         stars=PRICES.get(text[1])

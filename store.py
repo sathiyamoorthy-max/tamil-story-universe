@@ -15,6 +15,9 @@ def init(db):
     CREATE TABLE IF NOT EXISTS episodes(story_id TEXT REFERENCES stories(id),number INTEGER CHECK(number>0),digest TEXT UNIQUE NOT NULL,path TEXT NOT NULL,PRIMARY KEY(story_id,number));
     CREATE TABLE IF NOT EXISTS grants(user_id INTEGER,story_id TEXT,expires INTEGER,charge TEXT UNIQUE NOT NULL,revoked INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,user_id INTEGER,story_id TEXT,stars INTEGER,days INTEGER,paid INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS checkins(user_id INTEGER,day TEXT,points INTEGER,PRIMARY KEY(user_id,day));
+    CREATE TABLE IF NOT EXISTS referrals(invited_user INTEGER PRIMARY KEY,referrer INTEGER NOT NULL CHECK(invited_user<>referrer));
+    CREATE TABLE IF NOT EXISTS refunds(charge TEXT PRIMARY KEY,user_id INTEGER NOT NULL);
     """)
     for s in json.loads(Path(__file__).with_name("catalogue.json").read_text())["stories"]:
         sid=hashlib.sha256(s["title"].casefold().encode()).hexdigest()[:20]
@@ -32,6 +35,7 @@ def settle(db,order,user,stars,charge,now=None):
         db.execute("BEGIN IMMEDIATE")
         row=db.execute("SELECT * FROM orders WHERE id=? AND user_id=? AND stars=?",(order,user,stars)).fetchone()
         if not row: return False
+        if db.execute("SELECT 1 FROM refunds WHERE charge=?",(charge,)).fetchone(): return False
         if row["paid"]:
             return bool(db.execute("SELECT 1 FROM grants WHERE charge=? AND user_id=? AND story_id=?",(charge,user,row["story_id"])).fetchone())
         if db.execute("SELECT 1 FROM grants WHERE charge=?",(charge,)).fetchone(): return False
@@ -42,3 +46,14 @@ def settle(db,order,user,stars,charge,now=None):
         db.execute("INSERT INTO grants(user_id,story_id,expires,charge) VALUES(?,?,?,?)",(user,row["story_id"],expiry,charge))
         db.execute("UPDATE orders SET paid=1 WHERE id=?",(order,))
         return True
+
+def refund(db,charge,user):
+    """Record provider refund even if its receipt arrived before the payment."""
+    with db:
+        db.execute("INSERT OR IGNORE INTO refunds VALUES(?,?)",(charge,user))
+        db.execute("UPDATE grants SET revoked=1 WHERE charge=? AND user_id=?",(charge,user))
+
+def claim_daily(db,user,day):
+    with db:
+        db.execute("INSERT OR IGNORE INTO checkins VALUES(?,?,?)",(user,day,5))
+        return db.execute("SELECT COALESCE(SUM(points),0) FROM checkins WHERE user_id=?",(user,)).fetchone()[0]
