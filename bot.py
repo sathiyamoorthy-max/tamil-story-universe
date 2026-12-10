@@ -7,6 +7,7 @@ URL=os.environ["MINIAPP_URL"]
 DB=os.getenv("STORY_DB","data/store.db")
 LIVE=os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true"
 PRICES=json.loads(os.getenv("STAR_PRICES_JSON","{}"))
+ALL_PRICES=json.loads(os.getenv("ALL_PLAN_STARS_JSON","{}"))
 def call(method,**data):
     req=urllib.request.Request("https://api.telegram.org/bot"+TOKEN+"/"+method,data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
     with urllib.request.urlopen(req,timeout=40) as r: result=json.load(r)
@@ -15,7 +16,7 @@ def call(method,**data):
 def handle(u,c):
     if "pre_checkout_query" in u:
         q=u["pre_checkout_query"]
-        row=c.execute("SELECT o.* FROM orders o JOIN stories s ON s.id=o.story_id WHERE o.id=? AND o.user_id=? AND o.stars=? AND o.paid=0 AND s.licensed=1",(q["invoice_payload"],q["from"]["id"],q["total_amount"])).fetchone()
+        row=c.execute("SELECT o.* FROM orders o WHERE o.id=? AND o.user_id=? AND o.stars=? AND o.paid=0 AND EXISTS(SELECT 1 FROM stories s JOIN episodes e ON e.story_id=s.id WHERE s.licensed=1 AND (o.story_id=s.id OR o.story_id='*'))",(q["invoice_payload"],q["from"]["id"],q["total_amount"])).fetchone()
         ok=bool(LIVE and row and q["currency"]=="XTR")
         call("answerPreCheckoutQuery",pre_checkout_query_id=q["id"],ok=ok,**({} if ok else {"error_message":"Order unavailable"}))
         return
@@ -40,7 +41,15 @@ def handle(u,c):
     if text and text[0]=="/referral":
         name=call("getMe")["username"]
         call("sendMessage",chat_id=chat,text="Your referral link: https://t.me/"+name+"?start=ref_"+str(uid));return
-    if text and text[0]=="/buy" and len(text)==2:
+    if text and text[0]=="/all" and len(text)==2 and text[1] in ("monthly","lifetime"):
+        plan=text[1];stars=ALL_PRICES.get(plan)
+        ready=c.execute("SELECT 1 FROM stories s JOIN episodes e ON e.story_id=s.id WHERE s.licensed=1 LIMIT 1").fetchone()
+        if not LIVE or not ready or type(stars)!=int or stars<=0:
+            call("sendMessage",chat_id=chat,text="All-story offer not available.");return
+        order=uuid.uuid4().hex
+        with c: c.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,"*",stars,30 if plan=="monthly" else 0))
+        call("sendInvoice",chat_id=chat,title="All Stories "+plan,description="Access to eligible licensed stories; monthly means 30 days",payload=order,currency="XTR",provider_token="",prices=[{"label":"All-story access","amount":stars}])
+    elif text and text[0]=="/buy" and len(text)==2:
         s=c.execute("SELECT * FROM stories WHERE id=? AND licensed=1 AND EXISTS(SELECT 1 FROM episodes WHERE story_id=stories.id)",(text[1],)).fetchone()
         stars=PRICES.get(text[1])
         if not LIVE or not s or type(stars)!=int or stars<=0:
@@ -54,7 +63,7 @@ def handle(u,c):
         rows=c.execute("SELECT id,title FROM stories WHERE licensed=1").fetchall()
         call("sendMessage",chat_id=chat,text=("Available offers:\n"+"\n".join(r["title"]+" /buy "+r["id"] for r in rows))[:4000] if rows else "No offers available yet.")
     else:
-        call("sendMessage",chat_id=chat,text="Welcome to Tamil Story Universe. /catalogue for available offers.",reply_markup={"inline_keyboard":[[{"text":"Open Story Universe","web_app":{"url":URL}}]]})
+        call("sendMessage",chat_id=chat,text="Welcome to Tamil Story Universe. /catalogue for offers; /all monthly or /all lifetime for configured packages; /referral for referral link.",reply_markup={"inline_keyboard":[[{"text":"Open Story Universe","web_app":{"url":URL}}]]})
 if __name__=="__main__":
     Path(DB).parent.mkdir(parents=True,exist_ok=True)
     c=connect(DB);init(c);offset=0
