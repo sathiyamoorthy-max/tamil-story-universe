@@ -4,6 +4,9 @@ from pathlib import Path
 from source_trust import canonical
 from store import connect,init
 from import_episode import ingest
+from studio_qa import compare
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 ROOT=Path(os.getenv("STUDIO_ROOT","/data/studio"))
 DB=os.getenv("STORY_DB","/data/store.db")
@@ -69,6 +72,40 @@ def synthesize(script,job):
     if not 120<=duration<=1800: raise ValueError("Audio duration outside 2–30 min")
     os.replace(tmp,job/"audio.mp3")
     return duration
+def audio_qa(script,job):
+    url=os.getenv("STUDIO_ASR_URL")
+    if not url: return {"passed":False,"reason":"ASR not configured"}
+    token=os.environ["STUDIO_ASR_TOKEN"]
+    audio=job/"audio.mp3"
+    if audio.stat().st_size>32*1024*1024: raise ValueError("Audio too large for QA")
+    req=urllib.request.Request(url,audio.read_bytes(),headers={"Content-Type":"audio/mpeg","Authorization":"Bearer "+token})
+    with urllib.request.urlopen(req,timeout=900) as r:
+        result=json.loads(r.read(1024*1024+1))
+    text=result["text"]
+    atomic(job/"transcript.txt",text.encode())
+    return compare(script,text,float(os.getenv("STUDIO_QA_THRESHOLD",".85")))
+
+def schedule():
+    """One episode per enabled original series per India day, only after prior approval."""
+    config=ROOT/"series.json"
+    if not config.is_file(): return
+    entries=json.loads(config.read_text())
+    if not isinstance(entries,list) or len(entries)>1000: raise ValueError("Invalid studio series config")
+    today=datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()
+    for e in entries:
+        if e.get("enabled") is not True or e.get("original_rights_confirmed") is not True: continue
+        title=e["title"].strip()
+        sid="own-"+hashlib.sha256(title.casefold().encode()).hexdigest()[:20]
+        folder=ROOT/sid;folder.mkdir(exist_ok=True)
+        marker=folder/"last_schedule"
+        if marker.exists() and marker.read_text()==today: continue
+        numbers=sorted(int(x.name) for x in folder.iterdir() if x.is_dir() and x.name.isdecimal())
+        latest=numbers[-1] if numbers else 0
+        if latest and not (folder/str(latest)/"approved").is_file(): continue
+        if latest>=int(e["max_episodes"]): continue
+        queue(title,e["bible"],latest+1)
+        atomic(marker,today.encode())
+
 def state(job,**data):
     atomic(job/"state.json",json.dumps(data,ensure_ascii=False,indent=2).encode())
 def queue(title,bible,number):
@@ -94,7 +131,9 @@ def process(job):
         atomic(script_path,write_episode(meta["title"],meta["bible"],number,prior).encode())
     text=script_path.read_text()
     duration=synthesize(text,job) if not (job/"audio.mp3").exists() else None
-    state(job,status="review",duration_seconds=duration)
+    report=audio_qa(text,job)
+    atomic(job/"qa.json",json.dumps(report,indent=2).encode())
+    state(job,status="review",duration_seconds=duration,qa=report)
 def publish(job):
     """Operator must explicitly approve listening/continuity QA before release."""
     meta=json.loads((job/"job.json").read_text())
@@ -117,6 +156,8 @@ def publish(job):
 def loop():
     ROOT.mkdir(parents=True,exist_ok=True)
     while True:
+        try: schedule()
+        except Exception as e: LOG.error("Schedule failed: %s",type(e).__name__)
         for job in sorted(ROOT.glob("own-*/*"),key=lambda p:(p.parent.name,int(p.name) if p.name.isdecimal() else 0)):
             if not (job/"state.json").is_file(): continue
             try:

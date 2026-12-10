@@ -59,4 +59,5 @@ No live commerce is authorized by this checklist. No Pocket FM credential collec
 - Partial: Indic Parler Tamil narration endpoint, chunked audiobook rendering, loudness and duration checks; real model inference not tested.
 - Partial: Original episode publishing into the existing licensed library after operator approval.
 - Blocked: Pocket FM and Kuku FM documented partner catalogue/audio and official delegated login APIs.
-- Pending: ASR transcript matching, AI continuity and originality quality gate, automatic publish after validated QA, licensed music/effects, scalable GPU scheduling.
+- Partial: Optional private faster-whisper ASR transcript matching, daily original series scheduling, admin bot status. Real model tests pending.
+- Pending: Independent AI continuity and originality gate, unattended publish, licensed music/effects, scalable GPU scheduling.

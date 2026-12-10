@@ -64,6 +64,17 @@ def handle(u,c):
         order=uuid.uuid4().hex
         with c:c.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,s["id"],stars,MONTH_DAYS if s["plan"]=="monthly" else 0))
         call("sendInvoice",chat_id=chat,title=s["title"][:32],description="Story access; "+(MONTH_LABEL if s["plan"]=="monthly" else "lifetime"),payload=order,currency="XTR",provider_token="",prices=[{"label":"Story access","amount":stars}])
+    elif text and text[0]=="/studio_status":
+        if str(uid)!=os.getenv("ADMIN_TELEGRAM_ID",""):
+            call("sendMessage",chat_id=chat,text="Admin only.");return
+        root=Path(os.getenv("STUDIO_ROOT","/data/studio"))
+        counts={}
+        for file in root.glob("own-*/*/state.json"):
+            try:
+                state=json.loads(file.read_text())["status"]
+                counts[state]=counts.get(state,0)+1
+            except Exception: continue
+        call("sendMessage",chat_id=chat,text="Original studio: "+json.dumps(counts))
     elif text and text[0]=="/platforms":
         call("sendMessage",chat_id=chat,text="Official creator portals (external login only):",reply_markup={"inline_keyboard":[[{"text":"Pocket FM Partner","url":"https://partner.pocketfm.com/"}],[{"text":"Kuku FM Creator Program","url":"https://kalakaar.kukufm.com/"}]]})
     elif text and text[0]=="/paysupport":
