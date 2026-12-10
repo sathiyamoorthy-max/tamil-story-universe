@@ -72,6 +72,7 @@ def approve(db,actor,order,now=None):
         if row["state"]=="active":return "active",row["user_id"]
         if row["state"]!="pending" or row["paid"] or actor==row["user_id"]:raise ValueError("Payment cannot be approved")
         if db.execute("SELECT 1 FROM refunds WHERE charge=?",(row["charge"],)).fetchone():raise ValueError("Payment refunded")
+        if r=="owner" and role(row["admin_by"])!="admin":raise ValueError("Step 1: admin verification required first")
         field="owner_by" if r=="owner" else "admin_by"
         db.execute("UPDATE payment_review SET "+field+"=? WHERE order_id=?",(actor,order))
         approvals=db.execute("SELECT admin_by,owner_by FROM payment_review WHERE order_id=?",(order,)).fetchone()
@@ -95,3 +96,22 @@ def refunded(db,charge,uid):
 def pending(db,actor):
     if not role(actor):raise ValueError("Staff only")
     return [dict(r) for r in db.execute("SELECT p.order_id,p.user_id,p.stars,p.admin_by,p.owner_by,p.received,o.story_id FROM payment_review p JOIN orders o ON o.id=p.order_id WHERE p.state='pending' ORDER BY received LIMIT 100")]
+
+def hold(db,actor,order):
+    """Reject activation, not the actual receipt. Refund reconciliation is still required."""
+    if not role(actor):raise ValueError("Staff only")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        row=db.execute("SELECT user_id,state FROM payment_review WHERE order_id=?",(order,)).fetchone()
+        if not row or row["state"]!="pending" or row["user_id"]==actor:raise ValueError("Order cannot be held")
+        db.execute("UPDATE payment_review SET state='held' WHERE order_id=?",(order,))
+        return row["user_id"]
+def my_plan(db,uid,now=None):
+    now=int(time.time()) if now is None else now
+    rows=db.execute("""SELECT g.story_id,COALESCE(s.title,g.story_id) title,g.expires
+        FROM grants g LEFT JOIN stories s ON s.id=g.story_id
+        WHERE g.user_id=? AND g.revoked=0 AND (g.expires IS NULL OR g.expires>?)
+        ORDER BY title LIMIT 50""",(uid,now)).fetchall()
+    pending=db.execute("SELECT COUNT(*) FROM payment_review WHERE user_id=? AND state='pending'",(uid,)).fetchone()[0]
+    held=db.execute("SELECT COUNT(*) FROM payment_review WHERE user_id=? AND state='held'",(uid,)).fetchone()[0]
+    return rows,pending,held

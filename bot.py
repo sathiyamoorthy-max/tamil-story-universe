@@ -7,6 +7,7 @@ from subscriber_channel import invite,join
 import recurring
 import chat_library
 import payment_review as review
+import payment_cards
 from telegram_vault import enqueue as vault_enqueue
 TOKEN=os.environ["TELEGRAM_BOT_TOKEN"]
 URL=os.environ["MINIAPP_URL"]
@@ -26,7 +27,8 @@ def call(method,**data):
     return result["result"]
 def handle(u,c):
     if "callback_query" in u:
-        chat_library.callback(c,u["callback_query"],call);return
+        if not payment_cards.callback(c,u["callback_query"],call):chat_library.callback(c,u["callback_query"],call)
+        return
     if "channel_post" in u:
         vault_enqueue(c,u["channel_post"]);return
     if "chat_join_request" in u:
@@ -57,10 +59,7 @@ def handle(u,c):
             call("sendMessage",chat_id=chat,text="Subscription payment confirmed. Use /cancel_subscription to stop future renewal." if ok else "Subscription payment needs reconciliation. Contact @toonworldvsm2.");return
         if review.record(c,uid,p):
             call("sendMessage",chat_id=chat,text="Payment received. Access is pending independent admin and owner verification.")
-            owner,admins=review.identities()
-            for staff in ({owner} if owner else set())|admins:
-                try:call("sendMessage",chat_id=staff,text="Payment review: "+p["invoice_payload"]+" | "+str(p["total_amount"])+" Stars. Verify receipt then /approve "+p["invoice_payload"],protect_content=True)
-                except Exception:pass
+            payment_cards.notify(c,p["invoice_payload"],call)
         else: call("sendMessage",chat_id=chat,text="Payment needs support review. Contact @toonworldvsm2.")
         return
     text=m.get("text","").split()
@@ -68,6 +67,8 @@ def handle(u,c):
         raw=text[1][4:]
         if raw.isdecimal() and len(raw)<=16 and int(raw)!=uid and not c.execute("SELECT 1 FROM orders WHERE user_id=?",(uid,)).fetchone():
             with c: c.execute("INSERT OR IGNORE INTO referrals VALUES(?,?)",(uid,int(raw)))
+    if text and text[0]=="/myplan":
+        payment_cards.plan(c,uid,call);return
     if text and text[0]=="/setpackage" and len(text)==5:
         try:review.set_package(c,uid,text[1],text[2],int(text[3]),int(text[4]));answer="Package saved."
         except ValueError as e:answer=str(e)
@@ -79,6 +80,7 @@ def handle(u,c):
     if text and text[0]=="/approve" and len(text)==2:
         try:
             state,customer=review.approve(c,uid,text[1]);answer="Payment "+state
+            if state=="pending":payment_cards.notify(c,text[1],call)
             if state=="active":
                 try:call("sendMessage",chat_id=customer,text="Both reviewers approved. Open My Library.")
                 except Exception:pass

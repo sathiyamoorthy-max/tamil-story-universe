@@ -1,0 +1,46 @@
+"""Native Telegram review cards for authentic Stars receipts, not user claims."""
+import re
+from datetime import datetime
+from zoneinfo import ZoneInfo
+import payment_review as review
+def format_time(ts):
+    return datetime.fromtimestamp(ts,ZoneInfo("Asia/Kolkata")).strftime("%d-%m-%Y %H:%M IST") if ts is not None else "Lifetime"
+def notify(db,order,call):
+    row=db.execute("""SELECT p.*,o.story_id,o.days,COALESCE(s.title,o.story_id) title FROM payment_review p JOIN orders o ON o.id=p.order_id LEFT JOIN stories s ON s.id=o.story_id WHERE p.order_id=?""",(order,)).fetchone()
+    if not row or row["state"]!="pending":return
+    owner,admins=review.identities()
+    for actor in ({owner} if owner else set())|admins:
+        if actor==row["user_id"]:continue
+        stage=review.role(actor)
+        text=f"💳 PAYMENT REVIEW\nOrder: {order}\nSeries: {row['title']}\nCustomer: {row['user_id']}\nAmount: {row['stars']} Stars\nProvider receipt: {row['charge']}\nAdmin verification: {'Complete' if row['admin_by'] else 'Pending'}\nOwner confirmation: Pending\nVerify the actual Telegram receipt. Do not rely on screenshots."
+        buttons=[]
+        if stage=="admin" and not row["admin_by"]:buttons.append([{"text":"✅ Step 1 • Verify payment","callback_data":"pay:ok:"+order}])
+        if stage=="owner" and review.role(row["admin_by"])=="admin":buttons.append([{"text":"✅ Step 2 • Confirm activation","callback_data":"pay:ok:"+order}])
+        buttons.append([{"text":"❌ Hold / reject activation","callback_data":"pay:hold:"+order}])
+        try:call("sendMessage",chat_id=actor,text=text,protect_content=True,reply_markup={"inline_keyboard":buttons})
+        except Exception:continue
+def callback(db,q,call):
+    data=q.get("data","")
+    if not isinstance(data,str) or not data.startswith("pay:"):return False
+    uid=q.get("from",{}).get("id");chat=q.get("message",{}).get("chat",{})
+    m=re.fullmatch(r"pay:(ok|hold):([a-f0-9]{32})",data)
+    if not m or chat.get("type")!="private" or chat.get("id")!=uid or not review.role(uid):
+        call("answerCallbackQuery",callback_query_id=q["id"],text="Not authorized");return True
+    try:
+        if m[1]=="hold":
+            customer=review.hold(db,uid,m[2]);state="held"
+        else:state,customer=review.approve(db,uid,m[2])
+        call("answerCallbackQuery",callback_query_id=q["id"],text=state)
+        call("sendMessage",chat_id=uid,text="Order "+m[2]+": "+state,protect_content=True)
+        if state=="pending":notify(db,m[2],call)
+        elif state=="active":call("sendMessage",chat_id=customer,text="✅ Payment approved. Your story access is active. Use /myplan or /library.")
+        elif state=="held":call("sendMessage",chat_id=customer,text="Payment activation is on hold. Contact /paysupport for reconciliation or refund. No new access has been granted.")
+    except ValueError as exc:call("answerCallbackQuery",callback_query_id=q["id"],text=str(exc)[:180],show_alert=True)
+    return True
+def plan(db,uid,call):
+    rows,pending,held=review.my_plan(db,uid)
+    lines=["📚 My Plan"]
+    lines.extend(str(x["title"])+" — "+format_time(x["expires"]) for x in rows)
+    if not rows:lines.append("No active purchases")
+    lines.extend([f"Pending reviews: {pending}",f"On hold: {held}"])
+    call("sendMessage",chat_id=uid,text="\n".join(lines)[:4000],protect_content=True)
