@@ -75,7 +75,7 @@ def record(db,uid,p,now=None):
         db.execute("INSERT INTO payment_review(order_id,user_id,stars,charge,received) VALUES(?,?,?,?,?)",(order,uid,stars,charge,now))
         return True
 def approve(db,actor,order,now=None):
-    from features import month_end
+    from renewal_ledger import predecessors,add
     now=int(time.time()) if now is None else now
     r=role(actor)
     if not configured() or not r:raise ValueError("Independent reviewers required")
@@ -102,9 +102,10 @@ def approve(db,actor,order,now=None):
         duration=30 if row["days"]==-1 else row["days"]
         if duration not in (0,7,30):raise ValueError("Unsupported purchase duration")
         # Each purchase gets its full duration. An existing same-scope pass extends from its current expiry.
-        previous=db.execute("SELECT MAX(expires) FROM grants WHERE user_id=? AND story_id=? AND revoked=0",(row["user_id"],sid)).fetchone()[0]
-        expiry=None if duration==0 else max(now,previous or now)+duration*86400
+        previous=predecessors(db,row["user_id"],sid,now) if duration else []
+        expiry=None if duration==0 else max([now]+[r[1] for r in previous])+duration*86400
         db.execute("INSERT INTO grants(user_id,story_id,expires,charge) VALUES(?,?,?,?)",(row["user_id"],sid,expiry,row["charge"]))
+        if duration:add(db,row["charge"],row["user_id"],sid,now,duration,previous)
         db.executemany("INSERT INTO combo_grant_items VALUES(?,?)",((row["charge"],x[0]) for x in items))
         db.execute("UPDATE orders SET paid=1 WHERE id=?",(order,))
         db.execute("UPDATE payment_review SET state='active',activated=? WHERE order_id=?",(now,order))

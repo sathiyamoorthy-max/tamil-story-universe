@@ -55,6 +55,8 @@ def init(db):
     init_vault(db)
     from chat_library import init_chat
     init_chat(db)
+    from renewal_ledger import init_ledger
+    init_ledger(db)
     from payment_review import init_review
     init_review(db)
     from video_library import init_video
@@ -94,8 +96,14 @@ def settle(db,order,user,stars,charge,now=None):
 def refund(db,charge,user):
     """Record provider refund even if its receipt arrived before the payment."""
     with db:
+        db.execute("BEGIN IMMEDIATE")
+        existing=db.execute("SELECT user_id,story_id FROM grants WHERE charge=?",(charge,)).fetchone()
+        if existing and existing[0]!=user:return
         db.execute("INSERT OR IGNORE INTO refunds VALUES(?,?)",(charge,user))
         db.execute("UPDATE grants SET revoked=1 WHERE charge=? AND user_id=?",(charge,user))
+        if existing:
+            from renewal_ledger import reconcile
+            reconcile(db,user,existing[1])
 
 def claim_daily(db,user,day):
     with db:
