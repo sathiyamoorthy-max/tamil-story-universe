@@ -38,6 +38,8 @@ def init(db):
     for s in json.loads(Path(__file__).with_name("catalogue.json").read_text())["stories"]:
         sid=hashlib.sha256(s["title"].casefold().encode()).hexdigest()[:20]
         db.execute("INSERT OR IGNORE INTO stories(id,title,kind,plan,price) VALUES(?,?,?,?,?)",(sid,s["title"],s["type"],s["plan"],s["price"]))
+    from email_auth import init_email
+    init_email(db)
     db.commit()
 
 def allowed(db,user,story,now=None):

@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from telegram_auth import authenticate
 from features import recommendations, support_answer
 from rewards import balance,redeem,claim_promo
+import email_auth
 
 app=Flask(__name__)
 app.secret_key=os.environ["APP_SECRET"]
@@ -19,6 +20,10 @@ with connect(DB) as initial:
     init(initial)
 def db():
     return connect(DB)
+def establish_session(uid,method):
+    session.clear();session["uid"]=uid;session["until"]=int(time.time())+3600
+    session["sid"]=secrets.token_hex(32);session["method"]=method
+    with db() as c: c.execute("INSERT INTO login_sessions VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET session_id=excluded.session_id",(uid,session["sid"]))
 def user():
     uid=session.get("uid")
     if not uid or session.get("until",0)<time.time(): abort(401)
@@ -44,9 +49,35 @@ def login():
     try:
         uid=authenticate(request.get_json()["initData"],os.getenv("TELEGRAM_BOT_TOKEN",""))
     except (ValueError,KeyError,TypeError): abort(401)
-    session.clear();session["uid"]=uid;session["until"]=int(time.time())+3600
-    session["sid"]=secrets.token_hex(32)
-    with db() as c: c.execute("INSERT INTO login_sessions VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET session_id=excluded.session_id",(uid,session["sid"]))
+    establish_session(uid,"telegram")
+    return {"ok":True}
+@app.post("/api/email/<purpose>/start")
+def email_start(purpose):
+    if os.getenv("EMAIL_LOGIN_ENABLED","false")!="true": abort(404)
+    if purpose not in ("link","login"): abort(404)
+    v=action()
+    uid=user() if purpose=="link" else None
+    if purpose=="link" and session.get("method")!="telegram": abort(403)
+    try:
+        email=email_auth.address(v.get("email"))
+        with db() as c: ident,code=email_auth.start(c,email,purpose,os.environ["EMAIL_OTP_KEY"],uid)
+        if ident:
+            try: email_auth.send_code(os.environ,email,code)
+            except Exception: app.logger.warning("Email delivery not confirmed")
+        return {"challenge":ident or secrets.token_urlsafe(24)}
+    except (ValueError,KeyError): abort(400)
+@app.post("/api/email/<purpose>/finish")
+def email_finish(purpose):
+    if os.getenv("EMAIL_LOGIN_ENABLED","false")!="true": abort(404)
+    if purpose not in ("link","login"): abort(404)
+    v=action();uid=user() if purpose=="link" else None
+    if purpose=="link" and session.get("method")!="telegram": abort(403)
+    with db() as c:
+        verified=email_auth.finish(c,v.get("challenge"),v.get("code"),purpose,os.environ["EMAIL_OTP_KEY"],uid)
+    if not verified: abort(401)
+    if purpose=="login":
+        if str(verified)==os.getenv("ADMIN_TELEGRAM_ID",""): abort(403)
+        establish_session(verified,"email")
     return {"ok":True}
 @app.get("/api/stories")
 def stories():
@@ -56,7 +87,7 @@ def stories():
 @app.get("/api/admin/report")
 def admin_report():
     uid=user()
-    if str(uid)!=os.getenv("ADMIN_TELEGRAM_ID",""): abort(403)
+    if str(uid)!=os.getenv("ADMIN_TELEGRAM_ID","") or session.get("method")!="telegram": abort(403)
     with db() as c:
         return dict(c.execute("SELECT (SELECT COUNT(*) FROM stories) stories,(SELECT COUNT(*) FROM episodes) episodes,(SELECT COUNT(*) FROM orders WHERE paid=1) paid_orders,(SELECT COALESCE(SUM(stars),0) FROM orders WHERE paid=1) gross_stars,(SELECT COUNT(*) FROM refunds) refund_receipts").fetchone())
 
@@ -112,7 +143,7 @@ def trending():
         return jsonify([dict(r) for r in c.execute("SELECT s.id,s.title,COUNT(DISTINCT p.user_id) listeners FROM stories s JOIN progress p ON p.story_id=s.id WHERE s.licensed=1 AND p.updated>=? GROUP BY s.id,s.title HAVING COUNT(DISTINCT p.user_id)>=3 ORDER BY listeners DESC LIMIT 20",(int(time.time())-7*86400,))])
 @app.get("/api/admin/queue")
 def admin_queue():
-    if str(user())!=os.getenv("ADMIN_TELEGRAM_ID",""): abort(403)
+    if str(user())!=os.getenv("ADMIN_TELEGRAM_ID","") or session.get("method")!="telegram": abort(403)
     with db() as c:
         return {"requests":[dict(r) for r in c.execute("SELECT id,title,status,created FROM requests ORDER BY created DESC LIMIT 200")],
           "missing":[dict(r) for r in c.execute("SELECT x.story_id,x.number FROM expected_episodes x LEFT JOIN episodes e ON e.story_id=x.story_id AND e.number=x.number WHERE e.number IS NULL ORDER BY x.story_id,x.number LIMIT 1000")]}
