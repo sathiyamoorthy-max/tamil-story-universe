@@ -7,6 +7,7 @@ from store import connect,init,allowed
 from import_episode import ingest
 from source_trust import verify_manifest
 from genres import classify
+from subscriber_channel import revoke_expired,reminders,telegram_call
 logging.basicConfig(level=logging.INFO)
 DB=Path(os.getenv("STORY_DB","data/store.db"))
 ROOT=DB.parent
@@ -82,6 +83,9 @@ def tick():
             for old in sorted(backups.glob("*.db"))[:-14]: old.unlink()
         promotion(db)
         notify(db)
+        if os.getenv("TELEGRAM_BOT_TOKEN"):
+            revoke_expired(db,telegram_call)
+            reminders(db,telegram_call)
         if os.getenv("AUTHORIZED_SOURCE_ENABLED","false").lower()!="true": return
         import_catalogue(db,ROOT/"authorized_catalogue.json")
         for manifest in sorted(inbox.glob("*.json")):

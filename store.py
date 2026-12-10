@@ -47,6 +47,8 @@ def init(db):
     init_email(db)
     from sms_auth import init_sms
     init_sms(db)
+    from subscriber_channel import init_members
+    init_members(db)
     db.commit()
 
 def allowed(db,user,story,now=None):

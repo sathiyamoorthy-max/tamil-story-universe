@@ -16,9 +16,9 @@ Status: Implemented = code exists, not live verified; Partial = further developm
 - Partial: Advanced streaming protection/DRM (session-gated HTTP, no DRM)
 - Partial: Device/session limit (optional single login)
 - Implemented: Optional India calendar-month subscription (default 30 days)
-- Pending: Automatic subscription renewal
+- Partial: Opt-in expiry/renewal reminders; automatic recurring Stars billing pending
 - Blocked: Live payment/refund test
-- Pending: Secure Telegram channel access (Mini App playback exists)
+- Implemented: Optional dedicated announcement-channel join request and expiry revocation for tracked all-story subscribers; live permissions/test pending
 
 ## P2
 - Implemented: Optional noncash points wallet and story redemption, operator-configured offers
