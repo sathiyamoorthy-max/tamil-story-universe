@@ -134,6 +134,139 @@
       "plan": "lifetime",
       "price": 40,
       "available": false
+    },
+    {
+      "title": "Ratchagan",
+      "type": "human",
+      "plan": "lifetime",
+      "price": 15,
+      "available": false
+    },
+    {
+      "title": "Mr. Local",
+      "type": "human",
+      "plan": "lifetime",
+      "price": 20,
+      "available": false
+    },
+    {
+      "title": "Vettaiyaadu Vilaiyaadu",
+      "type": "human",
+      "plan": "lifetime",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "Insta Millionaire",
+      "type": "human",
+      "plan": "lifetime",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "The Boss",
+      "type": "human",
+      "plan": "lifetime",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "Samrat",
+      "type": "human",
+      "plan": "lifetime",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "Anegan",
+      "type": "human",
+      "plan": "lifetime",
+      "price": 20,
+      "available": false
+    },
+    {
+      "title": "Dragon Warrior",
+      "type": "human",
+      "plan": "lifetime",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "Kipi",
+      "type": "human",
+      "plan": "lifetime",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "MASTER",
+      "type": "human",
+      "plan": "lifetime",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "SINGAPENNE",
+      "type": "human",
+      "plan": "lifetime",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "MINNAL VEERAN",
+      "type": "human",
+      "plan": "lifetime",
+      "price": 20,
+      "available": false
+    },
+    {
+      "title": "MAYA MACHEENDRA",
+      "type": "human",
+      "plan": "lifetime",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "Alpha Devadi",
+      "type": "human",
+      "plan": "lifetime",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "Yaavum Neeye",
+      "type": "human",
+      "plan": "lifetime",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "Gentle Man",
+      "type": "human",
+      "plan": "lifetime",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "Something Something",
+      "type": "human",
+      "plan": "lifetime",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "Sudar Veeran",
+      "type": "human",
+      "plan": "lifetime",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "Agniputhuran",
+      "type": "human",
+      "plan": "lifetime",
+      "price": 30,
+      "available": false
     }
   ]
 }

@@ -6,9 +6,13 @@ from telegram_auth import authenticate
 
 app=Flask(__name__)
 app.secret_key=os.environ["APP_SECRET"]
+if len(app.secret_key)<32: raise RuntimeError("APP_SECRET must be at least 32 characters")
 app.config.update(SESSION_COOKIE_SECURE=True, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", MAX_CONTENT_LENGTH=16384)
 DB=os.getenv("STORY_DB","data/store.db")
 MEDIA=Path(os.getenv("MEDIA_ROOT","data/media")).resolve()
+Path(DB).parent.mkdir(parents=True,exist_ok=True)
+with connect(DB) as initial:
+    init(initial)
 def db():
     return connect(DB)
 def user():

@@ -1,6 +1,6 @@
-# Single-command deployment (preview)
-Prerequisites: authorized GitHub SSH access to this private repository, Python 3.10+, Docker Engine with Compose plugin.
-After cloning, run bash run_all.sh. The service binds to localhost only.
-Check curl http://127.0.0.1:8091/health and /catalogue.
-Run bash update_all.sh to pull and rebuild after a GitHub update.
-This is not unattended deployment yet. Live payments, Telegram bot, database persistence, source integration, media QA, secure streaming, rewards and automated updates are not implemented. Do not expose the preview publicly or take payments using it.
+# Integrated starter deployment
+This is not a production-certified service. Prerequisites: Python 3.10+, Docker Engine and Compose with --wait, private GitHub SSH deploy key. Run bash run_all.sh. Local web server: 127.0.0.1:8091. A configured public HTTPS reverse proxy is necessary before Telegram works. Set TELEGRAM_BOT_TOKEN and MINIAPP_URL in .env (never commit). Rerun launcher. Live payments stay off by default; configure actual XTR prices and test refunds and payment recovery before enabling.
+Server-only admin: docker compose exec catalogue python admin.py stories or report. For authorized catalogue entries, use license STORY_ID --evidence DOCUMENT_REFERENCE. This records operator-provided rights evidence; it does not verify the legal document.
+Trusted episode import: place independently verified JSON manifests and matching MP3 files in /data/inbox in the named volume, using same basename. Manifest fields authorized=true, story_id, episode, sha256. Enable AUTHORIZED_SOURCE_ENABLED only for a trusted source. No external catalogue or Pocket FM connection is included. The worker scans once per minute; rejects mismatches, saves database backups daily. Audio backups are separate and not implemented. No semantic guarantee against incorrectly labelled audio.
+Monthly grants currently last 30 days, not calendar-month passes. Streaming uses session authorization, not DRM; copying/recording remains possible. All-story checkout, refunds, mobile/email login, AI semantic verification, reward redemption, referral, external discovery and live marketing remain unfinished. No live deployment or live payment verified.
+Update manually: bash update_all.sh. Unattended code deployment is not enabled.

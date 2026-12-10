@@ -1,6 +1,10 @@
 FROM python:3.12-slim
 WORKDIR /app
-COPY story_core.py catalogue.json service.py ./
-RUN useradd -r -u 10001 appuser
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY *.py catalogue.json miniapp.html ./
+RUN useradd -r -u 10001 appuser && mkdir -p /data/media /data/inbox /data/backups && chown -R 10001 /data
 USER appuser
-CMD ["python","service.py"]
+ENV STORY_DB=/data/store.db MEDIA_ROOT=/data/media PYTHONUNBUFFERED=1
+CMD ["gunicorn","--bind","0.0.0.0:8091","--workers","2","--threads","4","--timeout","120","app:app"]
