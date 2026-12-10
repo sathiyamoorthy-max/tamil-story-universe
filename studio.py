@@ -1,0 +1,146 @@
+"""Original-only story studio. One worker, durable files, explicit publishing gate."""
+import argparse, hashlib, hmac, json, logging, os, re, subprocess, time, urllib.request
+from pathlib import Path
+from source_trust import canonical
+from store import connect,init
+from import_episode import ingest
+
+ROOT=Path(os.getenv("STUDIO_ROOT","/data/studio"))
+DB=os.getenv("STORY_DB","/data/store.db")
+MEDIA=os.getenv("MEDIA_ROOT","/data/media")
+LOG=logging.getLogger("studio")
+def atomic(path,data):
+    tmp=path.with_suffix(path.suffix+".tmp")
+    tmp.write_bytes(data);os.replace(tmp,path)
+def chunks(text,limit=240):
+    """Keep every character, avoid splitting a Tamil word across chunks."""
+    parts=[];current=""
+    for word in text.split():
+        if len(word)>limit: raise ValueError("Overlong word")
+        if current and len(current)+len(word)+1>limit:
+            parts.append(current);current=""
+        current=(current+" "+word).strip()
+    if current: parts.append(current)
+    return parts
+def post(url,body,token="",timeout=180,cap=8*1024*1024):
+    headers={"Content-Type":"application/json"}
+    if token: headers["Authorization"]="Bearer "+token
+    req=urllib.request.Request(url,json.dumps(body,ensure_ascii=False).encode(),headers)
+    with urllib.request.urlopen(req,timeout=timeout) as r:
+        data=r.read(cap+1)
+    if len(data)>cap: raise ValueError("Provider response too large")
+    return data
+def write_episode(title,bible,number,previous):
+    backend=os.getenv("STUDIO_LLM","ollama")
+    model=os.environ["STUDIO_LLM_MODEL"]
+    system=("Write an ORIGINAL Tamil serialized audio drama using only the supplied original story bible. "
+            "Do not reproduce existing commercial stories, scripts, or narrator identities. "
+            "Write spoken Tamil prose and dialogue with suspense and continuity. Return only narration, no headings or notes. "
+            "Target 1000–1400 Tamil words. Keep established character names and facts.")
+    prompt=json.dumps(dict(title=title,story_bible=bible,episode=number,previous_episode=previous),ensure_ascii=False)
+    if backend=="deepseek":
+        if os.getenv("STUDIO_PAID_AI_APPROVED","false")!="true": raise ValueError("Paid API not approved")
+        obj=json.loads(post("https://api.deepseek.com/chat/completions",{"model":model,"messages":[{"role":"system","content":system},{"role":"user","content":prompt}],"max_tokens":12000},os.environ["DEEPSEEK_API_KEY"],timeout=300))
+        text=obj["choices"][0]["message"]["content"]
+    elif backend=="ollama":
+        url=os.environ["OLLAMA_URL"].rstrip("/")+"/api/generate"
+        obj=json.loads(post(url,{"model":model,"system":system,"prompt":prompt,"stream":False,"options":{"num_predict":12000}},timeout=600))
+        text=obj["response"]
+    else: raise ValueError("Unknown LLM")
+    if not isinstance(text,str) or len(text)>40000 or len(text.split())<500 or len(re.findall(r"[\u0B80-\u0BFF]",text))<500:
+        raise ValueError("Script too short or not Tamil")
+    return text.strip()
+def synthesize(script,job):
+    pieces=chunks(script)
+    if not pieces or len(pieces)>250: raise ValueError("Invalid chunk count")
+    for i,part in enumerate(pieces):
+        path=job/("part-%04d.wav"%i)
+        if path.exists(): continue
+        data=post(os.environ["STUDIO_TTS_URL"],{"text":part},os.environ["STUDIO_TTS_TOKEN"],timeout=600,cap=32*1024*1024)
+        if len(data)<44 or data[:4]!=b"RIFF" or data[8:12]!=b"WAVE": raise ValueError("Invalid TTS audio")
+        atomic(path,data)
+    listing=job/"parts.txt"
+    atomic(listing,("\n".join("file 'part-%04d.wav'"%i for i in range(len(pieces)))+"\n").encode())
+    tmp=job/"audio.tmp.mp3"
+    speed=float(os.getenv("STUDIO_VOICE_SPEED","1.3"))
+    if not .75<=speed<=1.5: raise ValueError("Invalid speed")
+    subprocess.run(["ffmpeg","-nostdin","-v","error","-xerror","-y","-f","concat","-safe","1","-i",str(listing),"-af",f"atempo={speed},loudnorm=I=-18:TP=-1.5:LRA=11","-c:a","libmp3lame","-b:a","96k",str(tmp)],check=True,timeout=600)
+    duration=float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(tmp)],text=True,timeout=30))
+    if not 120<=duration<=1800: raise ValueError("Audio duration outside 2–30 min")
+    os.replace(tmp,job/"audio.mp3")
+    return duration
+def state(job,**data):
+    atomic(job/"state.json",json.dumps(data,ensure_ascii=False,indent=2).encode())
+def queue(title,bible,number):
+    title=title.strip()
+    if not title or len(title)>150 or not 1<=number<=1000000 or not 30<=len(bible)<=30000: raise ValueError("Invalid original series")
+    sid="own-"+hashlib.sha256(title.casefold().encode()).hexdigest()[:20]
+    job=ROOT/sid/str(number)
+    job.mkdir(parents=True,exist_ok=False)
+    atomic(job/"job.json",json.dumps({"story_id":sid,"title":title,"episode":number,"bible":bible,"original":True},ensure_ascii=False).encode())
+    state(job,status="queued")
+    return job
+def process(job):
+    meta=json.loads((job/"job.json").read_text())
+    number=meta["episode"]
+    if meta.get("original") is not True or not meta["story_id"].startswith("own-"): raise ValueError("Not original studio project")
+    prior=""
+    if number>1:
+        prev=job.parent/str(number-1)
+        if not (prev/"approved").is_file(): raise ValueError("Previous chapter needs approval")
+        prior=(prev/"script.txt").read_text()[-16000:]
+    script_path=job/"script.txt"
+    if not script_path.exists():
+        atomic(script_path,write_episode(meta["title"],meta["bible"],number,prior).encode())
+    text=script_path.read_text()
+    duration=synthesize(text,job) if not (job/"audio.mp3").exists() else None
+    state(job,status="review",duration_seconds=duration)
+def publish(job):
+    """Operator must explicitly approve listening/continuity QA before release."""
+    meta=json.loads((job/"job.json").read_text())
+    if json.loads((job/"state.json").read_text())["status"]!="review": raise ValueError("Job not ready")
+    if meta.get("original") is not True or not meta["story_id"].startswith("own-"): raise ValueError("Not original")
+    key=os.environ["SOURCE_MANIFEST_KEY"]
+    if len(key)<32: raise ValueError("Configure manifest signing key")
+    audio=job/"audio.mp3";digest=hashlib.sha256(audio.read_bytes()).hexdigest()
+    m={"authorized":True,"story_id":meta["story_id"],"episode":meta["episode"],"sha256":digest}
+    m["signature"]=hmac.new(key.encode(),canonical(m),hashlib.sha256).hexdigest()
+    with connect(DB) as db:
+        init(db)
+        db.execute("INSERT OR IGNORE INTO stories(id,title,kind,plan,price,licensed,studio) VALUES(?,?,'ai','lifetime',40,1,'Tamil Story Universe Originals')",(meta["story_id"],meta["title"]))
+        db.commit()
+        old=db.execute("SELECT digest FROM episodes WHERE story_id=? AND number=?",(meta["story_id"],meta["episode"])).fetchone()
+        if old and old[0]!=digest: raise ValueError("Episode already exists with different audio")
+        if not old: ingest(db,m,audio,MEDIA)
+    atomic(job/"approved",b"approved\n")
+    state(job,status="published")
+def loop():
+    ROOT.mkdir(parents=True,exist_ok=True)
+    while True:
+        for job in sorted(ROOT.glob("own-*/*"),key=lambda p:(p.parent.name,int(p.name) if p.name.isdecimal() else 0)):
+            if not (job/"state.json").is_file(): continue
+            try:
+                status=json.loads((job/"state.json").read_text())["status"]
+                if status not in ("queued","working"): continue
+                state(job,status="working")
+                process(job)
+            except Exception as e:
+                LOG.error("Studio job %s stopped: %s",job.name,type(e).__name__)
+                state(job,status="failed",error=type(e).__name__)
+        time.sleep(30)
+if __name__=="__main__":
+    logging.basicConfig(level=logging.INFO)
+    p=argparse.ArgumentParser();sub=p.add_subparsers(dest="cmd",required=True)
+    sub.add_parser("run")
+    q=sub.add_parser("queue");q.add_argument("title");q.add_argument("bible");q.add_argument("number",type=int)
+    a=sub.add_parser("publish");a.add_argument("job")
+    a.add_argument("--confirm-original-and-reviewed",action="store_true",required=True)
+    a=sub.add_parser("retry");a.add_argument("job")
+    args=p.parse_args()
+    if args.cmd=="run": loop()
+    elif args.cmd=="queue": print(queue(args.title,Path(args.bible).read_text(),args.number))
+    else:
+        job=Path(args.job).resolve()
+        if not job.is_relative_to(ROOT.resolve()) or not (job/"job.json").is_file(): raise SystemExit("Invalid job")
+        if args.cmd=="publish": publish(job)
+        elif json.loads((job/"state.json").read_text())["status"]=="failed": state(job,status="queued")

@@ -24,4 +24,9 @@ if grep -Eq '^TELEGRAM_BOT_TOKEN=.+$' .env && grep -Eq '^MINIAPP_URL=https://.+'
 else
   echo "Bot disabled: set Telegram token and public HTTPS Mini App URL first."
 fi
+if grep -qx 'STUDIO_ENABLED=true' .env; then
+  docker compose --profile studio up -d --build --wait studio
+else
+  echo "Original story studio disabled until model endpoints configured."
+fi
 docker compose ps

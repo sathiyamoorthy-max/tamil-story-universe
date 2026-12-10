@@ -30,5 +30,14 @@ services:
     depends_on:
       catalogue:
         condition: service_healthy
+  studio:
+    <<: *common
+    profiles: ["studio"]
+    command: ["python","studio.py","run"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      catalogue:
+        condition: service_healthy
 volumes:
   story-data:

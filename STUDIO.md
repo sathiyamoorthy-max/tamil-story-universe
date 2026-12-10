@@ -1,0 +1,14 @@
+# Original Story Studio
+Original stories only. No Pocket FM/Kuku FM password/OTP collection, undocumented account access or paid-content bypass. Official creator portal links available in bot /platforms. Platform authorization is not inferred from customer account access.
+## Sources evaluated
+- https://github.com/ollama/ollama — local model API
+- https://api-docs.deepseek.com/api/create-chat-completion/ — paid official API, explicit approval flag required
+- https://huggingface.co/ai4bharat/indic-parler-tts — Tamil Jaya speaker, Apache-2.0 model
+- https://github.com/AI4Bharat/IndicF5 — candidate for authorized voices, not implemented
+- https://github.com/SYSTRAN/faster-whisper — future transcript QA
+- https://github.com/DrewThomasson/ebook2audiobook — reference, not copied
+- https://partner.pocketfm.com/ and https://kalakaar.kukufm.com/ — official portals, no verified delegated login API
+## Setup
+Studio is off by default. Configure STUDIO_LLM_MODEL and local Ollama URL, or explicitly choose paid DeepSeek with key and approval flag. Set private STUDIO_TTS_TOKEN (32+ characters), SOURCE_MANIFEST_KEY, and STUDIO_TTS_URL. Run a separate private TTS model environment on a suitable CPU/GPU machine: install Flask, torch, soundfile and Parler TTS from its official model instructions (https://huggingface.co/ai4bharat/indic-parler-tts). Run python studio_tts.py. Bind only to an interface reachable from the worker (default loopback; Docker host-gateway may require a private bridge bind/firewall). Do not expose the model endpoints to the internet. Model downloads/compute may cost money. No heavy models included in base Docker image. Set STUDIO_ENABLED=true and run bash run_all.sh.
+Queue original story: copy your own story bible into /data/studio/bible.txt in the container, then docker compose exec catalogue python studio.py queue "My original series" /data/studio/bible.txt 1. Create the directory first if needed. The command prints the private job path. Worker writes script.txt and audio.mp3, then state=review. Inspect actual audio, rights and continuity before publishing. docker compose exec catalogue python studio.py publish JOB_PATH --confirm-original-and-reviewed. Publish adds the episode to existing bot library using the existing entitlement checks. Next episode uses last approved chapter + original bible. Retry failed jobs with studio.py retry JOB_PATH. Do not modify existing script after audio chunks are created; use a new reviewed job for edits.
+The pipeline is not production tested with real models. It does not guarantee human indistinguishability, correct narration or plagiarism freedom. No unattended publication before quality approval. Vercel/Cloudflare remain candidate frontend/storage; heavy workers belong on dedicated compute. No external API integrations or thousands of third-party sources claimed.

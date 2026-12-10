@@ -53,3 +53,10 @@ Status: Implemented = code exists, not live verified; Partial = further developm
 - Blocked: End-to-end real customer purchase
 
 No live commerce is authorized by this checklist. No Pocket FM credential collection, scraping, or unauthorized access. 
+
+## P5 — Original AI story studio and multi-platform expansion
+- Partial: Original story writing via configured Ollama/DeepSeek API; queued jobs, previous approved chapter context.
+- Partial: Indic Parler Tamil narration endpoint, chunked audiobook rendering, loudness and duration checks; real model inference not tested.
+- Partial: Original episode publishing into the existing licensed library after operator approval.
+- Blocked: Pocket FM and Kuku FM documented partner catalogue/audio and official delegated login APIs.
+- Pending: ASR transcript matching, AI continuity and originality quality gate, automatic publish after validated QA, licensed music/effects, scalable GPU scheduling.
