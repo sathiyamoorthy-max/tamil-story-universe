@@ -9,6 +9,7 @@ from studio_mix import mix_music
 from studio_guard import render_identity,check_render_identity
 from studio_release import eligible
 from studio_cast import plan as voice_plan
+import studio_sfx
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -81,6 +82,14 @@ def synthesize(script,job):
         mix_music(tmp,mixed,ROOT/"licensed_music",track,float(os.getenv("STUDIO_BGM_GAIN",".10")))
         os.replace(mixed,job/"audio.mp3");tmp.unlink()
     else: os.replace(tmp,job/"audio.mp3")
+    if os.getenv("STUDIO_SFX_ENABLED","false")=="true":
+        rules=studio_sfx.load_rules(ROOT/"licensed_sfx")
+        timings=[studio_sfx.duration(job/("part-%04d.wav"%i)) for i in range(len(pieces))]
+        cue_list=studio_sfx.cues(pieces,timings,rules,speed)
+        if cue_list:
+            out=job/"sfx.tmp.mp3"
+            studio_sfx.mix(job/"audio.mp3",out,cue_list)
+            os.replace(out,job/"audio.mp3")
     return duration
 def audio_qa(script,job):
     url=os.getenv("STUDIO_ASR_URL")
@@ -164,12 +173,13 @@ def process(job):
     atomic(job/"continuity.json",json.dumps(continuity,ensure_ascii=False).encode())
     if os.getenv("STUDIO_CONTINUITY_QA","false")=="true" and not continuity["passed"]:
         state(job,status="needs_revision",continuity=continuity);return
-    settings={k:os.getenv(k,"") for k in ("STUDIO_TTS_URL","STUDIO_VOICE_SPEED","STUDIO_BGM_TRACK","STUDIO_BGM_GAIN","STUDIO_BGM_RIGHTS_CONFIRMED","STUDIO_DIALOGUE_VOICES")}
+    settings={k:os.getenv(k,"") for k in ("STUDIO_TTS_URL","STUDIO_VOICE_SPEED","STUDIO_BGM_TRACK","STUDIO_BGM_GAIN","STUDIO_BGM_RIGHTS_CONFIRMED","STUDIO_DIALOGUE_VOICES","STUDIO_SFX_ENABLED")}
     if settings["STUDIO_BGM_TRACK"]:
         music_root=(ROOT/"licensed_music").resolve()
         music=(music_root/settings["STUDIO_BGM_TRACK"]).resolve()
         if not music.is_relative_to(music_root) or not music.is_file(): raise ValueError("Invalid track")
         with music.open("rb") as f: settings["music_digest"]=hashlib.file_digest(f,"sha256").hexdigest()
+    if settings["STUDIO_SFX_ENABLED"]=="true": settings["sfx_rules"]=studio_sfx.load_rules(ROOT/"licensed_sfx")
     check_render_identity(job,render_identity(text,settings))
     duration=synthesize(text,job) if not (job/"audio.mp3").exists() else None
     report=audio_qa(text,job)
