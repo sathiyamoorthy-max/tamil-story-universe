@@ -27,8 +27,23 @@ def call(method,**data):
     with urllib.request.urlopen(req,timeout=40) as r: result=json.load(r)
     if not result["ok"]: raise RuntimeError(method)
     return result["result"]
+def offer_callback(c,q):
+    import re
+    data=q.get("data","")
+    if not isinstance(data,str) or not data.startswith("offer:"):return False
+    uid=q.get("from",{}).get("id");chat=q.get("message",{}).get("chat",{})
+    m=re.fullmatch(r"offer:([A-Za-z0-9_-]{1,40}):(weekly|monthly|lifetime):([0-9]{1,6})",data)
+    if not m or chat.get("type")!="private" or chat.get("id")!=uid or not LIVE:
+        call("answerCallbackQuery",callback_query_id=q["id"],text="Offer unavailable");return True
+    try:order,stars,days=review.create(c,uid,m[1],m[2],expected_stars=int(m[3]))
+    except ValueError as e:
+        call("answerCallbackQuery",callback_query_id=q["id"],text=str(e)[:180],show_alert=True);return True
+    call("answerCallbackQuery",callback_query_id=q["id"])
+    call("sendInvoice",chat_id=uid,title="Story Universe package",description=plan_label(days)+"; access after two-person review",payload=order,currency="XTR",provider_token="",prices=[{"label":"Story access","amount":stars}],start_parameter="package")
+    return True
 def handle(u,c):
     if "callback_query" in u:
+        if offer_callback(c,u["callback_query"]):return
         if not payment_cards.callback(c,u["callback_query"],call):chat_library.callback(c,u["callback_query"],call)
         return
     if "channel_post" in u:
@@ -116,7 +131,7 @@ def handle(u,c):
         try: order,stars,plan=create_order(c,uid,text[1],COMBOS.get(text[1]),MONTH_DAYS)
         except ValueError:
             call("sendMessage",chat_id=chat,text="Combo unavailable.");return
-        call("sendInvoice",chat_id=chat,title=("Combo "+text[1])[:32],description="Selected licensed stories; "+(MONTH_LABEL if plan=="monthly" else "lifetime"),payload=order,currency="XTR",provider_token="",prices=[{"label":"Combo access","amount":stars}])
+        call("sendInvoice",chat_id=chat,title=("Combo "+text[1])[:32],description="Selected licensed stories; "+plan_label(PLAN_DAYS[plan]),payload=order,currency="XTR",provider_token="",prices=[{"label":"Combo access","amount":stars}])
     elif text and text[0]=="/buy" and len(text)==2:
         offers=review.packages(c,text[1])
         if offers:

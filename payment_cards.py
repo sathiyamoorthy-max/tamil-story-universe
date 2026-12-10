@@ -13,6 +13,7 @@ def notify(db,order,call):
         if actor==row["user_id"]:continue
         stage=review.role(actor)
         text=f"💳 PAYMENT REVIEW\nOrder: {order}\nSeries: {row['title']}\nCustomer: {row['user_id']}\nAmount: {row['stars']} Stars\nProvider receipt: {row['charge']}\nAdmin verification: {'Complete' if row['admin_by'] else 'Pending'}\nOwner confirmation: Pending\nVerify the actual Telegram receipt. Do not rely on screenshots."
+        text+="\nValidity: "+("Lifetime" if row["days"]==0 else str(30 if row["days"]==-1 else row["days"])+" days")
         buttons=[]
         if stage=="admin" and not row["admin_by"]:buttons.append([{"text":"✅ Step 1 • Verify payment","callback_data":"pay:ok:"+order}])
         if stage=="owner" and review.role(row["admin_by"])=="admin":buttons.append([{"text":"✅ Step 2 • Confirm activation","callback_data":"pay:ok:"+order}])

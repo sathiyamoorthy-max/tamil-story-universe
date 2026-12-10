@@ -38,12 +38,14 @@ def packages(db,sid):
     return [dict(r) for r in db.execute("SELECT plan,rupees,stars FROM series_packages WHERE story_id=? AND enabled=1 ORDER BY plan",(sid,))]
 def ready(db,sid):
     return bool(db.execute("SELECT 1 FROM stories s WHERE s.id=? AND s.licensed=1 AND (EXISTS(SELECT 1 FROM episodes e WHERE e.story_id=s.id) OR EXISTS(SELECT 1 FROM video_assets v WHERE v.story_id=s.id))",(sid,)).fetchone())
-def create(db,uid,sid,plan,calendar=False):
+def create(db,uid,sid,plan,calendar=False,expected_stars=None):
     if not configured():raise ValueError("Two distinct reviewers must be configured")
     with db:
         db.execute("BEGIN IMMEDIATE")
         row=db.execute("SELECT stars FROM series_packages WHERE story_id=? AND plan=? AND enabled=1",(sid,plan)).fetchone()
         if not row or not ready(db,sid):raise ValueError("Package unavailable")
+        if expected_stars is not None and row[0]!=expected_stars:raise ValueError("Price changed. Reopen the story to review the current price.")
+        if db.execute("SELECT 1 FROM grants g WHERE g.user_id=? AND g.revoked=0 AND g.expires IS NULL AND (g.story_id=? OR g.story_id='*' OR EXISTS(SELECT 1 FROM combo_grant_items i WHERE i.charge=g.charge AND i.story_id=?))",(uid,sid,sid)).fetchone():raise ValueError("You already own lifetime access.")
         if db.execute("SELECT 1 FROM payment_review WHERE user_id=? AND state='pending' AND order_id IN (SELECT id FROM orders WHERE story_id=?)",(uid,sid)).fetchone():raise ValueError("Payment already under review")
         order=uuid.uuid4().hex
         days={"weekly":7,"monthly":30,"lifetime":0}[plan]
@@ -54,6 +56,9 @@ def claim_checkout(db,order,query):
         db.execute("BEGIN IMMEDIATE")
         old=db.execute("SELECT query_id FROM checkout_claims WHERE order_id=?",(order,)).fetchone()
         if old:return old[0]==query
+        target=db.execute("SELECT user_id,story_id,paid FROM orders WHERE id=?",(order,)).fetchone()
+        if not target or target["paid"]:return False
+        if db.execute("SELECT 1 FROM orders o JOIN checkout_claims c ON c.order_id=o.id LEFT JOIN payment_review p ON p.order_id=o.id WHERE o.user_id=? AND o.story_id=? AND o.id<>? AND o.paid=0 AND (p.state IS NULL OR p.state IN ('pending','held'))",(target["user_id"],target["story_id"],order)).fetchone():return False
         db.execute("INSERT INTO checkout_claims VALUES(?,?)",(order,query))
         return True
 def record(db,uid,p,now=None):

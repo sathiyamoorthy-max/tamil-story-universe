@@ -50,7 +50,14 @@ def card(db,uid,chat,sid,call):
         with db: db.execute("INSERT INTO chat_story_selection VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET story_id=excluded.story_id,expires=excluded.expires",(uid,sid,int(time.time())+3600))
     else:
         with db: db.execute("DELETE FROM chat_story_selection WHERE user_id=?",(uid,))
-        text+="\nவாங்குவதற்கு /buy "+sid
+        text+="\nஉங்களுக்கு ஏற்ற package-ஐ தேர்வு செய்யுங்கள்."
+    if not unlocked or not db.execute("SELECT 1 FROM grants WHERE user_id=? AND story_id=? AND revoked=0 AND expires IS NULL",(uid,sid)).fetchone():
+        from payment_review import packages
+        labels={"weekly":"7 நாட்கள்","monthly":"30 நாட்கள்","lifetime":"Lifetime"}
+        for offer in sorted(packages(db,sid),key=lambda x:("weekly","monthly","lifetime").index(x["plan"])):
+            payload="offer:"+sid+":"+offer["plan"]+":"+str(offer["stars"])
+            if len(payload.encode())<=64:buttons.append([{"text":labels[offer["plan"]]+" — "+str(offer["stars"])+" ⭐","callback_data":payload}])
+        if not unlocked and not buttons:text+="\nவாங்குவதற்கு /buy "+sid
     if unlocked and vstats[0]:buttons.append([{"text":"🎬 Video Player","web_app":{"url":player_url(os.environ["MINIAPP_URL"],sid,vstats[1],min(vstats[2],vstats[1]+99))+"&mode=video"}}])
     buttons.append([{"text":"📚 Story list","callback_data":"lib:0"}])
     # Optional operator-supplied Telegram photo ID, no external cover harvesting.
