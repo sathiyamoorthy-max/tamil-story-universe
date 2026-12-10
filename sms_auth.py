@@ -52,7 +52,8 @@ def finish(db,ident,code,purpose,user=None,now=None,check=None):
         if purpose=="link" and user!=row["user_id"]:return None
         db.execute("UPDATE phone_challenges SET tries=tries+1 WHERE id=?",(ident,))
         # Hold lock through verification to prevent concurrent use of same challenge.
-        result=(check or provider)("VerificationCheck",{"To":row["phone"],"Code":code})
+        try: result=(check or provider)("VerificationCheck",{"To":row["phone"],"Code":code})
+        except Exception: return None
         if result.get("status")!="approved":return None
         db.execute("UPDATE phone_challenges SET used=1 WHERE id=?",(ident,))
         if purpose=="link":

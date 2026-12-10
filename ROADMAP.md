@@ -28,7 +28,7 @@ Status: Implemented = code exists, not live verified; Partial = further developm
 - Implemented: Optional opt-in episode notifications, at-most-once attempts; live test pending
 - Partial: Authenticated report and queue UI/API, CLI; full controls pending
 - Partial: FAQ support UI, no AI model
-- Pending: Instagram/Facebook marketing (Telegram only)
+- Implemented: Optional official Graph API Facebook text/Instagram image daily promotion with rights gate and duplicate prevention; live account test pending
 
 ## P3
 - Implemented: Continue listening

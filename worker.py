@@ -8,6 +8,7 @@ from import_episode import ingest
 from source_trust import verify_manifest
 from genres import classify
 from subscriber_channel import revoke_expired,reminders,telegram_call
+from meta_marketing import tick as meta_tick
 logging.basicConfig(level=logging.INFO)
 DB=Path(os.getenv("STORY_DB","data/store.db"))
 ROOT=DB.parent
@@ -82,6 +83,8 @@ def tick():
             os.replace(tmp,dest)
             for old in sorted(backups.glob("*.db"))[:-14]: old.unlink()
         promotion(db)
+        try: meta_tick(db,ROOT)
+        except Exception: logging.warning("Meta marketing configuration failed")
         notify(db)
         if os.getenv("TELEGRAM_BOT_TOKEN"):
             revoke_expired(db,telegram_call)
