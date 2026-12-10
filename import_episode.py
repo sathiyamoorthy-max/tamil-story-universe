@@ -17,13 +17,19 @@ def ingest(db,manifest,audio,root):
             for chunk in iter(lambda:f.read(1024*1024),b""): h.update(chunk)
         digest=h.hexdigest()
         if digest!=manifest["sha256"]: raise ValueError("Digest mismatch")
-        subprocess.run(["ffmpeg","-nostdin","-v","error","-xerror","-i",tmp,"-map","0:a:0","-f","null","-"],check=True,timeout=600)
+        # Decoded audio checksum detects identical PCM despite different file metadata.
+        # It is not a fuzzy acoustic fingerprint or semantic story verification.
+        result=subprocess.run(["ffmpeg","-nostdin","-v","error","-xerror","-i",tmp,"-map","0:a:0","-ac","1","-ar","16000","-f","hash","-hash","sha256","-"],check=True,timeout=600,capture_output=True,text=True)
+        fingerprint=result.stdout.strip().split("=",1)[-1]
+        if len(fingerprint)!=64: raise ValueError("Audio checksum invalid")
         with db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT 1 FROM episodes WHERE digest=? OR (story_id=? AND number=?)",(digest,sid,number)).fetchone(): raise ValueError("Duplicate episode")
+            if db.execute("SELECT 1 FROM audio_fingerprints WHERE digest=?",(fingerprint,)).fetchone(): raise ValueError("Duplicate decoded audio")
             dest=root/(digest+".mp3")
             os.replace(tmp,dest)
             db.execute("INSERT INTO episodes VALUES(?,?,?,?)",(sid,number,digest,dest.name))
+            db.execute("INSERT INTO audio_fingerprints VALUES(?,?,?)",(fingerprint,sid,number))
     finally:
         if os.path.exists(tmp): os.unlink(tmp)
 

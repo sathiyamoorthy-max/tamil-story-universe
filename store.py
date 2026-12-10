@@ -18,6 +18,12 @@ def init(db):
     CREATE TABLE IF NOT EXISTS checkins(user_id INTEGER,day TEXT,points INTEGER,PRIMARY KEY(user_id,day));
     CREATE TABLE IF NOT EXISTS referrals(invited_user INTEGER PRIMARY KEY,referrer INTEGER NOT NULL CHECK(invited_user<>referrer));
     CREATE TABLE IF NOT EXISTS refunds(charge TEXT PRIMARY KEY,user_id INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS favourites(user_id INTEGER,story_id TEXT REFERENCES stories(id),PRIMARY KEY(user_id,story_id));
+    CREATE TABLE IF NOT EXISTS progress(user_id INTEGER,story_id TEXT,episode INTEGER,seconds INTEGER,updated INTEGER,PRIMARY KEY(user_id,story_id,episode),FOREIGN KEY(story_id,episode) REFERENCES episodes(story_id,number));
+    CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY,user_id INTEGER,title TEXT,created INTEGER,status TEXT DEFAULT 'open',UNIQUE(user_id,title));
+    CREATE TABLE IF NOT EXISTS expected_episodes(story_id TEXT REFERENCES stories(id),number INTEGER CHECK(number>0),PRIMARY KEY(story_id,number));
+    CREATE TABLE IF NOT EXISTS audio_fingerprints(digest TEXT PRIMARY KEY,story_id TEXT,number INTEGER,UNIQUE(story_id,number));
+    CREATE TABLE IF NOT EXISTS login_sessions(user_id INTEGER PRIMARY KEY,session_id TEXT NOT NULL);
     """)
     for s in json.loads(Path(__file__).with_name("catalogue.json").read_text())["stories"]:
         sid=hashlib.sha256(s["title"].casefold().encode()).hexdigest()[:20]

@@ -20,6 +20,10 @@ def db():
 def user():
     uid=session.get("uid")
     if not uid or session.get("until",0)<time.time(): abort(401)
+    if os.getenv("ONE_SESSION_ENABLED","false").lower()=="true":
+        with db() as c:
+            row=c.execute("SELECT session_id FROM login_sessions WHERE user_id=?",(uid,)).fetchone()
+        if not row or not secrets.compare_digest(row[0],session.get("sid","")): abort(401)
     return uid
 @app.after_request
 def headers(r):
@@ -39,6 +43,8 @@ def login():
         uid=authenticate(request.get_json()["initData"],os.getenv("TELEGRAM_BOT_TOKEN",""))
     except (ValueError,KeyError,TypeError): abort(401)
     session.clear();session["uid"]=uid;session["until"]=int(time.time())+3600
+    session["sid"]=secrets.token_hex(32)
+    with db() as c: c.execute("INSERT INTO login_sessions VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET session_id=excluded.session_id",(uid,session["sid"]))
     return {"ok":True}
 @app.get("/api/stories")
 def stories():
@@ -59,6 +65,55 @@ def checkin():
     day=datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()
     with db() as c:
         return {"points":claim_daily(c,uid,day),"day":day}
+def action():
+    if request.headers.get("X-Story-Action")!="library": abort(403)
+    value=request.get_json(silent=True)
+    if not isinstance(value,dict): abort(400)
+    return value
+
+@app.get("/api/library")
+def library():
+    uid=user()
+    with db() as c:
+        return {"favourites":[r[0] for r in c.execute("SELECT story_id FROM favourites WHERE user_id=?",(uid,))],
+          "progress":[dict(r) for r in c.execute("SELECT story_id,episode,seconds,updated FROM progress WHERE user_id=? ORDER BY updated DESC LIMIT 200",(uid,))]}
+@app.post("/api/favourite")
+def favourite():
+    uid=user();v=action();sid=v.get("story_id")
+    if not isinstance(sid,str) or type(v.get("enabled")) is not bool: abort(400)
+    with db() as c:
+        if not c.execute("SELECT 1 FROM stories WHERE id=?",(sid,)).fetchone(): abort(404)
+        if v["enabled"]: c.execute("INSERT OR IGNORE INTO favourites VALUES(?,?)",(uid,sid))
+        else: c.execute("DELETE FROM favourites WHERE user_id=? AND story_id=?",(uid,sid))
+    return {"ok":True}
+@app.post("/api/progress")
+def progress():
+    uid=user();v=action();sid=v.get("story_id");ep=v.get("episode");sec=v.get("seconds")
+    if not isinstance(sid,str) or type(ep)!=int or type(sec)!=int or not 0<=sec<=86400 or not 0<ep<=1000000: abort(400)
+    with db() as c:
+        if not allowed(c,uid,sid): abort(403)
+        if not c.execute("SELECT 1 FROM episodes WHERE story_id=? AND number=?",(sid,ep)).fetchone(): abort(404)
+        c.execute("INSERT INTO progress VALUES(?,?,?,?,?) ON CONFLICT(user_id,story_id,episode) DO UPDATE SET seconds=excluded.seconds,updated=excluded.updated",(uid,sid,ep,sec,int(time.time())))
+    return {"ok":True}
+@app.post("/api/request")
+def story_request():
+    uid=user();v=action();title=v.get("title")
+    if not isinstance(title,str) or not 1<=len(title.strip())<=150: abort(400)
+    with db() as c:
+        if c.execute("SELECT COUNT(*) FROM requests WHERE user_id=? AND status='open'",(uid,)).fetchone()[0]>=20: abort(429)
+        c.execute("INSERT OR IGNORE INTO requests(user_id,title,created) VALUES(?,?,?)",(uid,title.strip(),int(time.time())))
+    return {"ok":True}
+@app.get("/api/trending")
+def trending():
+    user()
+    with db() as c:
+        return jsonify([dict(r) for r in c.execute("SELECT s.id,s.title,COUNT(DISTINCT p.user_id) listeners FROM stories s JOIN progress p ON p.story_id=s.id WHERE s.licensed=1 AND p.updated>=? GROUP BY s.id,s.title HAVING COUNT(DISTINCT p.user_id)>=3 ORDER BY listeners DESC LIMIT 20",(int(time.time())-7*86400,))])
+@app.get("/api/admin/queue")
+def admin_queue():
+    if str(user())!=os.getenv("ADMIN_TELEGRAM_ID",""): abort(403)
+    with db() as c:
+        return {"requests":[dict(r) for r in c.execute("SELECT id,title,status,created FROM requests ORDER BY created DESC LIMIT 200")],
+          "missing":[dict(r) for r in c.execute("SELECT x.story_id,x.number FROM expected_episodes x LEFT JOIN episodes e ON e.story_id=x.story_id AND e.number=x.number WHERE e.number IS NULL ORDER BY x.story_id,x.number LIMIT 1000")]}
 @app.get("/api/episodes/<sid>")
 def episodes(sid):
     uid=user()
