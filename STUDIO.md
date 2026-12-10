@@ -23,3 +23,5 @@ New rendering identity binds script and selected audio settings to cached audio.
 Original studio release manifests now include the original script for optional IMPORT_TRANSCRIPT_QA. If that gate is enabled, the signed manifest and audio transcript must pass the same check at import time.
 
 Optional unattended ORIGINALS release: STUDIO_AUTO_PUBLISH=true plus explicit auto_publish_approved=true on an enabled original_rights_confirmed series with matching story bible. Both ASR and continuity reports must pass; failed or disabled checks keep the review gate. Defaults off; do not enable until real narration and continuity tests are satisfactory. This cannot certify originality or guarantee model accuracy. No third-party imports use this release path.
+
+Optional STUDIO_DIALOGUE_VOICES=true splits explicit quoted Tamil dialogue from narration without changing the text. Indic Parler stock Jaya and Kavitha voices and question/urgent profiles are used; no speaker cloning or reliable individual character identification. Real TTS listening tests are still required. See https://huggingface.co/ai4bharat/indic-parler-tts .
