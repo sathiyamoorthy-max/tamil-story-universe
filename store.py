@@ -45,6 +45,8 @@ def init(db):
         db.execute("INSERT OR IGNORE INTO stories(id,title,kind,plan,price) VALUES(?,?,?,?,?)",(sid,s["title"],s["type"],s["plan"],s["price"]))
     from email_auth import init_email
     init_email(db)
+    from sms_auth import init_sms
+    init_sms(db)
     db.commit()
 
 def allowed(db,user,story,now=None):

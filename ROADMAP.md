@@ -12,7 +12,7 @@ Status: Implemented = code exists, not live verified; Partial = further developm
 - Partial: Expected-episode feed ingestion and missing report; recovery requires provider
 
 ## P1
-- Partial: Own email OTP for existing Telegram-linked users; SMS and new-account onboarding pending
+- Partial: First-party email and optional Twilio SMS OTP for existing Telegram-linked users; provider tests/new-account onboarding pending
 - Partial: Advanced streaming protection/DRM (session-gated HTTP, no DRM)
 - Partial: Device/session limit (optional single login)
 - Implemented: Optional India calendar-month subscription (default 30 days)

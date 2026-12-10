@@ -8,6 +8,7 @@ from telegram_auth import authenticate
 from features import recommendations, support_answer
 from rewards import balance,redeem,claim_promo
 import email_auth
+import sms_auth
 
 app=Flask(__name__)
 app.secret_key=os.environ["APP_SECRET"]
@@ -78,6 +79,31 @@ def email_finish(purpose):
     if purpose=="login":
         if str(verified)==os.getenv("ADMIN_TELEGRAM_ID",""): abort(403)
         establish_session(verified,"email")
+    return {"ok":True}
+@app.post("/api/sms/<purpose>/start")
+def sms_start(purpose):
+    if os.getenv("SMS_LOGIN_ENABLED","false")!="true" or purpose not in ("link","login"): abort(404)
+    v=action();uid=user() if purpose=="link" else None
+    if purpose=="link" and session.get("method")!="telegram": abort(403)
+    try:
+        with db() as c: ident=sms_auth.begin(c,v.get("phone"),purpose,uid)
+        return {"challenge":ident or secrets.token_urlsafe(24)}
+    except ValueError: abort(400)
+    except Exception:
+        app.logger.warning("SMS delivery not confirmed");abort(503)
+@app.post("/api/sms/<purpose>/finish")
+def sms_finish(purpose):
+    if os.getenv("SMS_LOGIN_ENABLED","false")!="true" or purpose not in ("link","login"): abort(404)
+    v=action();uid=user() if purpose=="link" else None
+    if purpose=="link" and session.get("method")!="telegram": abort(403)
+    try:
+        with db() as c: verified=sms_auth.finish(c,v.get("challenge"),v.get("code"),purpose,uid)
+    except Exception:
+        app.logger.warning("SMS verification not confirmed");abort(503)
+    if not verified:abort(401)
+    if purpose=="login":
+        if str(verified)==os.getenv("ADMIN_TELEGRAM_ID",""):abort(403)
+        establish_session(verified,"sms")
     return {"ok":True}
 @app.get("/api/stories")
 def stories():
