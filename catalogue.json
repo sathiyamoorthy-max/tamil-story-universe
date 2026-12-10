@@ -1,0 +1,139 @@
+{
+  "currency": "INR",
+  "catalogue_status": "user_supplied_unverified",
+  "stories": [
+    {
+      "title": "AVATAR",
+      "type": "human",
+      "plan": "monthly",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "PORKANDA SINGAM",
+      "type": "human",
+      "plan": "monthly",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "MAHAKAVIYAM",
+      "type": "human",
+      "plan": "monthly",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "INDRAJITH",
+      "type": "human",
+      "plan": "monthly",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "VAAL VESUM KARIKALA",
+      "type": "human",
+      "plan": "monthly",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "KING",
+      "type": "human",
+      "plan": "monthly",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "TIGER RETURN",
+      "type": "human",
+      "plan": "monthly",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "ROYAL VARISU",
+      "type": "human",
+      "plan": "monthly",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "CULT",
+      "type": "human",
+      "plan": "monthly",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "THE WARRIOR",
+      "type": "human",
+      "plan": "monthly",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "GARJANAI",
+      "type": "human",
+      "plan": "monthly",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "FLAME KING",
+      "type": "human",
+      "plan": "monthly",
+      "price": 30,
+      "available": false
+    },
+    {
+      "title": "Ultimate Legend",
+      "type": "ai",
+      "plan": "lifetime",
+      "price": 40,
+      "available": false
+    },
+    {
+      "title": "Silent Sooraavali",
+      "type": "ai",
+      "plan": "lifetime",
+      "price": 40,
+      "available": false
+    },
+    {
+      "title": "Boss Baby Bodyguard",
+      "type": "ai",
+      "plan": "lifetime",
+      "price": 40,
+      "available": false
+    },
+    {
+      "title": "Minnal Sooran",
+      "type": "ai",
+      "plan": "lifetime",
+      "price": 40,
+      "available": false
+    },
+    {
+      "title": "Mandhira Varisu",
+      "type": "ai",
+      "plan": "lifetime",
+      "price": 40,
+      "available": false
+    },
+    {
+      "title": "Blood Hunter",
+      "type": "ai",
+      "plan": "lifetime",
+      "price": 40,
+      "available": false
+    },
+    {
+      "title": "Beast Master",
+      "type": "ai",
+      "plan": "lifetime",
+      "price": 40,
+      "available": false
+    }
+  ]
+}
