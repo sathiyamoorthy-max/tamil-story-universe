@@ -17,17 +17,22 @@ def config():
     sources=json.loads(os.getenv("TELEGRAM_VAULT_SOURCES_JSON","{}"))
     if not isinstance(sources,dict): raise ValueError("Invalid sources")
     return vault,sources
-def story_routes(common):
+def story_routes(common,db=None):
     """Dedicated destinations are private, operator-provisioned channels."""
     routes=json.loads(os.getenv("TELEGRAM_STORY_CHANNELS_JSON","{}"))
     if not isinstance(routes,dict) or any(not isinstance(s,str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}",s) or not isinstance(c,str) or not re.fullmatch(r"-100\d+",c) for s,c in routes.items()):
         raise ValueError("Invalid dedicated channel mapping")
+    if db is not None:
+        for sid,chat in db.execute("SELECT story_id,chat FROM managed_vault_routes"):
+            if chat:routes[sid]=chat
+            else:routes.pop(sid,None)
     if common in routes.values() or len(set(routes.values()))!=len(routes):
         raise ValueError("Dedicated channels must be unique and distinct from common storage")
     return routes
 
-def storage_target(common,sid,source):
-    routes=story_routes(common)
+def storage_target(common,sid,source,db=None):
+    routes=story_routes(common,db)
+    if db is not None and source not in routes.values() and db.execute("SELECT 1 FROM retired_vault_routes WHERE chat=?",(source,)).fetchone():raise ValueError("Retired archive; new intake disabled")
     owners={chat:story for story,chat in routes.items()}
     if source in owners and owners[source]!=sid:
         raise ValueError("Story does not match dedicated source channel")
@@ -35,8 +40,14 @@ def storage_target(common,sid,source):
     if source==common or source in owners: return source
     return routes.get(sid,common)
 
-def source_config(chat):
+def source_config(chat,db=None):
     vault,sources=config()
+    if vault and db is not None:
+        route=db.execute("SELECT story_id,rights_reference FROM managed_vault_routes WHERE chat=? AND chat<>''",(chat,)).fetchone()
+        if route:
+            sid=route[0];names=[r[0] for r in db.execute("SELECT title FROM stories WHERE id=? UNION SELECT alias FROM story_title_aliases WHERE story_id=?",(sid,sid))]
+            return {"rights_reference":route[1],"aliases":{name:sid for name in names}}
+        if db.execute("SELECT 1 FROM retired_vault_routes WHERE chat=?",(chat,)).fetchone():return None
     entry=sources.get(chat)
     if not vault or not isinstance(entry,dict) or not entry.get("rights_reference") or not isinstance(entry.get("aliases"),dict): return None
     return entry
@@ -50,9 +61,9 @@ def parse(caption,aliases):
     n=int(m[2])
     if len(ids)!=1 or not 1<=n<=1000000: raise ValueError("Ambiguous story or episode")
     return ids.pop(),n
-def parse_source(caption,aliases,chat,common):
+def parse_source(caption,aliases,chat,common,db=None):
     """A bare episode number is safe only inside a mapped, authorized single-story archive."""
-    owners={channel:story for story,channel in story_routes(common).items()}
+    owners={channel:story for story,channel in story_routes(common,db).items()}
     owner=owners.get(chat)
     if owner and owner in aliases.values():
         m=re.fullmatch(r"(?:(?:episode|ep\.?|எபிசோடு|அத்தியாயம்)\s*[:#-]?\s*)?(\d{1,6})(?:\.(?:mp3|m4a|mp4))?",norm(caption))
@@ -61,7 +72,7 @@ def parse_source(caption,aliases,chat,common):
     return parse(caption,aliases)
 def enqueue(db,m):
     chat=str(m.get("chat",{}).get("id",""))
-    if not source_config(chat): return False
+    if not source_config(chat,db): return False
     audio=m.get("audio") or m.get("video") or m.get("document") or {}
     kind="video" if m.get("video") or str(audio.get("mime_type","")).startswith("video/") or str(audio.get("file_name","")).lower().endswith(".mp4") else "audio"
     if not audio.get("file_id") or not audio.get("file_unique_id"): return False
@@ -100,11 +111,11 @@ def inspect_audio(data):
 def update(db,row,state,reason=""):
     with db: db.execute("UPDATE telegram_inbox SET state=?,reason=? WHERE chat=? AND message=?",(state,reason,row["chat"],row["message"]))
 def process(db,row,call=api,download=fetch_audio,inspect=None):
-    vault,_=config();entry=source_config(row["chat"])
+    vault,_=config();entry=source_config(row["chat"],db)
     if not entry or not vault: raise ValueError("Source not approved")
     if row["size"]>LIMIT: raise ValueError("File exceeds cloud limit")
-    sid,n=parse_source(row["caption"],entry["aliases"],row["chat"],vault)
-    vault=storage_target(vault,sid,row["chat"])
+    sid,n=parse_source(row["caption"],entry["aliases"],row["chat"],vault,db)
+    vault=storage_target(vault,sid,row["chat"],db)
     if row["protected"] and row["chat"]!=vault: raise ValueError("Protected external source; request publisher delivery")
     if not db.execute("SELECT 1 FROM stories WHERE id=? AND licensed=1",(sid,)).fetchone(): raise ValueError("Story not licensed")
     old=db.execute("SELECT story_id,number FROM telegram_audio WHERE file_unique=?",(row["file_unique"],)).fetchone()
@@ -150,8 +161,8 @@ def playback(db,sid,n,sha):
     vault,_=config()
     if not vault: raise ValueError("Vault disabled")
     row=db.execute("SELECT file_id,vault_chat FROM telegram_audio WHERE story_id=? AND number=?",(sid,n)).fetchone()
-    if not row or row["vault_chat"] not in {vault,*story_routes(vault).values()}: raise ValueError("Vault item missing")
-    if row["vault_chat"]!=vault and story_routes(vault).get(sid)!=row["vault_chat"]: raise ValueError("Vault story mismatch")
+    from media_controls import historical_route,visible
+    if not row or not historical_route(db,sid,row["vault_chat"],vault) or not visible(db,sid,"audio",n): raise ValueError("Vault item missing or hidden")
     data=fetch_audio(row["file_id"])
     if hashlib.sha256(data).hexdigest()!=sha: raise ValueError("Vault audio checksum mismatch")
     return io.BytesIO(data)

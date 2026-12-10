@@ -44,7 +44,7 @@ def packages(db,sid):
     if not sale_open(db,sid):return []
     return [dict(r) for r in db.execute("SELECT plan,rupees,stars FROM series_packages WHERE story_id=? AND enabled=1 ORDER BY plan",(sid,))]
 def ready(db,sid):
-    return bool(db.execute("SELECT 1 FROM stories s WHERE s.id=? AND s.licensed=1 AND (EXISTS(SELECT 1 FROM episodes e WHERE e.story_id=s.id) OR EXISTS(SELECT 1 FROM video_assets v WHERE v.story_id=s.id))",(sid,)).fetchone())
+    return bool(db.execute("SELECT 1 FROM stories s WHERE s.id=? AND s.licensed=1 AND (EXISTS(SELECT 1 FROM visible_audio e WHERE e.story_id=s.id) OR EXISTS(SELECT 1 FROM visible_video v WHERE v.story_id=s.id))",(sid,)).fetchone())
 def create(db,uid,sid,plan,calendar=False,expected_stars=None):
     if not configured(db):raise ValueError("Two distinct reviewers must be configured")
     with db:

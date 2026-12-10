@@ -22,7 +22,7 @@ def send(call,chat,text,buttons=None):
     if buttons: kw["reply_markup"]={"inline_keyboard":buttons}
     return call("sendMessage",**kw)
 def catalogue(db,uid,chat,call,page=0,search=None):
-    rows=db.execute("SELECT id,title FROM stories WHERE licensed=1 AND (EXISTS(SELECT 1 FROM episodes e WHERE e.story_id=stories.id) OR EXISTS(SELECT 1 FROM video_assets v WHERE v.story_id=stories.id)) ORDER BY title,id").fetchall()
+    rows=db.execute("SELECT id,title FROM stories WHERE licensed=1 AND (EXISTS(SELECT 1 FROM visible_audio e WHERE e.story_id=stories.id) OR EXISTS(SELECT 1 FROM visible_video v WHERE v.story_id=stories.id)) ORDER BY title,id").fetchall()
     rows=[r for r in rows if not control_row(db,r["id"])["archived"] or allowed(db,uid,r["id"])]
     if search: rows=[r for r in rows if search.casefold() in r["title"].casefold() or any(search.casefold() in a[0].casefold() for a in db.execute("SELECT alias FROM story_title_aliases WHERE story_id=?",(r["id"],)))]
     page=max(0,min(page,max(0,(len(rows)-1)//PAGE)))
@@ -37,8 +37,8 @@ def catalogue(db,uid,chat,call,page=0,search=None):
 def card(db,uid,chat,sid,call):
     row=db.execute("SELECT title FROM stories WHERE id=? AND licensed=1",(sid,)).fetchone()
     if not row or (control_row(db,sid)["archived"] and not allowed(db,uid,sid)): send(call,chat,"கதை கிடைக்கவில்லை.");return
-    stats=db.execute("SELECT COUNT(*),MIN(number),MAX(number) FROM episodes WHERE story_id=?",(sid,)).fetchone()
-    vstats=db.execute("SELECT COUNT(*),MIN(number),MAX(number) FROM video_assets WHERE story_id=?",(sid,)).fetchone()
+    stats=db.execute("SELECT COUNT(*),MIN(number),MAX(number) FROM visible_audio WHERE story_id=?",(sid,)).fetchone()
+    vstats=db.execute("SELECT COUNT(*),MIN(number),MAX(number) FROM visible_video WHERE story_id=?",(sid,)).fetchone()
     unlocked=allowed(db,uid,sid)
     prev=db.execute("SELECT episode FROM progress WHERE user_id=? AND story_id=? ORDER BY updated DESC LIMIT 1",(uid,sid)).fetchone() if unlocked else None
     text="📖 "+row["title"]+"\n\nமொழி: தமிழ்\n🎧 Audio episodes: "+str(stats[0])
@@ -92,7 +92,7 @@ def message(db,uid,chat,text,call):
         if not allowed(db,uid,sid):send(call,chat,"Access expired. Renew your story pass.");return True
         try:a,b=range_value(text)
         except ValueError:send(call,chat,"1-10 அல்லது 505 போல அனுப்புங்கள். அதிகபட்சம் 100.");return True
-        count=db.execute("SELECT COUNT(*) FROM episodes WHERE story_id=? AND number BETWEEN ? AND ?",(sid,a,b)).fetchone()[0]
+        count=db.execute("SELECT COUNT(*) FROM visible_audio WHERE story_id=? AND number BETWEEN ? AND ?",(sid,a,b)).fetchone()[0]
         if not count:send(call,chat,"இந்த range-ல் எபிசோடுகள் கிடைக்கவில்லை.");return True
         send(call,chat,f"🎧 Ep {a}–{b}: {count} கிடைக்கும் எபிசோடுகள். கீழே Play அழுத்துங்கள்.",[[{"text":"▶ பாதுகாப்பான Player","web_app":{"url":player_url(os.environ["MINIAPP_URL"],sid,a,b)}}]])
         return True

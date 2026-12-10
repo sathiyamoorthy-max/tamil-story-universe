@@ -30,11 +30,11 @@ def media_probe(data,kind):
         return hashlib.sha256(data).hexdigest(),mime,fp
 def ingest(db,row,call,download,probe=media_probe):
     from telegram_vault import config,source_config,parse_source,storage_target,update,LIMIT
-    common,_=config();entry=source_config(row["chat"])
+    common,_=config();entry=source_config(row["chat"],db)
     if not common or not entry:raise ValueError("Source not approved")
     if row["size"]>LIMIT:raise ValueError("File exceeds cloud limit")
-    sid,n=parse_source(row["caption"],entry["aliases"],row["chat"],common)
-    vault=storage_target(common,sid,row["chat"])
+    sid,n=parse_source(row["caption"],entry["aliases"],row["chat"],common,db)
+    vault=storage_target(common,sid,row["chat"],db)
     if row["protected"] and row["chat"]!=vault:raise ValueError("Protected external source; request publisher delivery")
     if not db.execute("SELECT 1 FROM stories WHERE id=? AND licensed=1",(sid,)).fetchone():raise ValueError("Story not licensed")
     old=db.execute("SELECT story_id,number FROM video_assets WHERE file_unique=?",(row["file_unique"],)).fetchone()
@@ -54,7 +54,8 @@ def playback(db,sid,n):
     common,_=config()
     if not common:raise ValueError("Vault disabled")
     row=db.execute("SELECT * FROM video_assets WHERE story_id=? AND number=?",(sid,n)).fetchone()
-    if not row or row["vault_chat"] not in (common,story_routes(common).get(sid)):raise ValueError("Video unavailable")
+    from media_controls import historical_route,visible
+    if not row or not historical_route(db,sid,row["vault_chat"],common) or not visible(db,sid,"video",n):raise ValueError("Video unavailable")
     data=fetch_audio(row["file_id"])
     if hashlib.sha256(data).hexdigest()!=row["digest"]:raise ValueError("Video checksum mismatch")
     return io.BytesIO(data)

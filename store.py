@@ -63,6 +63,8 @@ def init(db):
     init_video(db)
     from owner_controls import init_controls
     init_controls(db)
+    from media_controls import init_media
+    init_media(db)
     from local_assistant import init_ai
     init_ai(db)
     db.commit()

@@ -14,6 +14,7 @@ import payment_review as review
 import video_library
 import owner_controls as controls
 import business_controls as business
+import media_controls as media_control
 from playback_access import access_state,guarded_stream
 from contextlib import closing
 
@@ -116,7 +117,7 @@ def sms_finish(purpose):
 def stories():
     uid=user()
     with db() as c:
-        return jsonify([dict(r,unlocked=allowed(c,uid,r["id"]),audio_count=c.execute("SELECT COUNT(*) FROM episodes WHERE story_id=?",(r["id"],)).fetchone()[0],video_count=c.execute("SELECT COUNT(*) FROM video_assets WHERE story_id=?",(r["id"],)).fetchone()[0]) for r in c.execute("SELECT id,title,kind,plan,price,licensed,author,studio,genre FROM stories ORDER BY title") if not controls.row(c,r["id"])["archived"] or allowed(c,uid,r["id"])])
+        return jsonify([dict(r,unlocked=allowed(c,uid,r["id"]),audio_count=c.execute("SELECT COUNT(*) FROM visible_audio WHERE story_id=?",(r["id"],)).fetchone()[0],video_count=c.execute("SELECT COUNT(*) FROM visible_video WHERE story_id=?",(r["id"],)).fetchone()[0]) for r in c.execute("SELECT id,title,kind,plan,price,licensed,author,studio,genre FROM stories ORDER BY title") if not controls.row(c,r["id"])["archived"] or allowed(c,uid,r["id"])])
 @app.get("/api/admin/report")
 def admin_report():
     uid=user()
@@ -276,6 +277,31 @@ def owner_offer_change():
 def owner_audit():
     uid=owner_user()
     with closing(db()) as c:return jsonify(business.audit_rows(c,uid))
+@app.post("/api/owner/series/new")
+def owner_new_series():
+    uid=owner_user();v=action()
+    try:
+        with closing(db()) as c:sid=media_control.create_series(c,uid,v.get("title"),v.get("kind"),v.get("reference"))
+    except ValueError as e:return {"error":str(e)},400
+    return {"story_id":sid}
+@app.get("/api/owner/media/<sid>")
+def owner_media(sid):
+    uid=owner_user()
+    try:
+        with closing(db()) as c:return {"route":media_control.route_detail(c,uid,sid),"episodes":media_control.inventory(c,uid,sid,request.args.get("kind","audio"),request.args.get("start",1,type=int),request.args.get("end",100,type=int))}
+    except ValueError as e:return {"error":str(e)},400
+@app.post("/api/owner/media/<sid>")
+def owner_media_change(sid):
+    uid=owner_user();v=action()
+    try:
+        with closing(db()) as c:
+            if v.get("field")=="route":media_control.set_route(c,uid,sid,v.get("chat"),v.get("reference"))
+            elif v.get("field")=="license":media_control.license_series(c,uid,sid,v.get("enabled"))
+            elif v.get("field")=="episode":media_control.hide_episode(c,uid,sid,v.get("kind"),v.get("number"),v.get("hidden"),v.get("reason"))
+            else:raise ValueError("Unknown media control")
+    except ValueError as e:return {"error":str(e)},400
+    except (OSError,RuntimeError):return {"error":"Channel verification unavailable"},503
+    return {"ok":True}
 @app.get("/api/owner/series")
 def owner_series():
     uid=owner_user()
@@ -347,19 +373,25 @@ def payment_approval():
 def playback_status(sid):
     uid=user()
     with closing(db()) as c: result=access_state(c,uid,sid)
+    kind=request.args.get("kind");number=request.args.get("number",type=int)
+    if kind in ("audio","video") and number is not None:
+        with closing(db()) as c:
+            if not media_control.visible(c,sid,kind,number):result["allowed"]=False
     result["session_until"]=session["until"]
     return result
-def protected_media(response,uid,sid):
+def protected_media(response,uid,sid,kind,number):
     with closing(db()) as c: grant=access_state(c,uid,sid)
     if not grant["allowed"]:
         response.close();abort(403)
+    with closing(db()) as c:
+        if not media_control.visible(c,sid,kind,number):response.close();abort(404)
     deadline=min(session["until"],grant["expires_at"] or session["until"])
     session_id=session.get("sid","")
     single=os.getenv("ONE_SESSION_ENABLED","false").lower()=="true"
     def check():
         try:
             with closing(db()) as c:
-                if not allowed(c,uid,sid):return False
+                if not allowed(c,uid,sid) or not media_control.visible(c,sid,kind,number):return False
                 if single:
                     row=c.execute("SELECT session_id FROM login_sessions WHERE user_id=?",(uid,)).fetchone()
                     if not row or not secrets.compare_digest(row[0],session_id):return False
@@ -377,17 +409,17 @@ def videos(sid):
         if not allowed(c,uid,sid):abort(403)
         a=request.args.get("start",1,type=int);b=request.args.get("end",a+9,type=int)
         if not 1<=a<=b<=1000000 or b-a>99:abort(400)
-        return jsonify([dict(r) for r in c.execute("SELECT number FROM video_assets WHERE story_id=? AND number BETWEEN ? AND ? ORDER BY number",(sid,a,b))])
+        return jsonify([dict(r) for r in c.execute("SELECT number FROM visible_video WHERE story_id=? AND number BETWEEN ? AND ? ORDER BY number",(sid,a,b))])
 @app.get("/watch/<sid>/<int:number>")
 def watch(sid,number):
     uid=user()
     with db() as c:
         if not allowed(c,uid,sid):abort(403)
-        if not c.execute("SELECT 1 FROM video_assets WHERE story_id=? AND number=?",(sid,number)).fetchone():abort(404)
+        if not c.execute("SELECT 1 FROM visible_video WHERE story_id=? AND number=?",(sid,number)).fetchone():abort(404)
         try:media=video_library.playback(c,sid,number)
         except (ValueError,OSError,RuntimeError):abort(503)
         if not allowed(c,uid,sid):abort(403)
-    return protected_media(send_file(media,mimetype="video/mp4",conditional=True,as_attachment=False,download_name="episode.mp4"),uid,sid)
+    return protected_media(send_file(media,mimetype="video/mp4",conditional=True,as_attachment=False,download_name="episode.mp4"),uid,sid,"video",number)
 @app.get("/api/admin/vault")
 def vault_report():
     staff("reports")
@@ -400,13 +432,13 @@ def episodes(sid):
         if not allowed(c,uid,sid): abort(403)
         start=request.args.get("start",1,type=int);end=request.args.get("end",start+9,type=int)
         if not 1<=start<=end<=1000000 or end-start>99: abort(400)
-        return jsonify([dict(r) for r in c.execute("SELECT number FROM episodes WHERE story_id=? AND number BETWEEN ? AND ? ORDER BY number",(sid,start,end))])
+        return jsonify([dict(r) for r in c.execute("SELECT number FROM visible_audio WHERE story_id=? AND number BETWEEN ? AND ? ORDER BY number",(sid,start,end))])
 @app.get("/listen/<sid>/<int:number>")
 def listen(sid,number):
     uid=user()
     with db() as c:
         if not allowed(c,uid,sid): abort(403)
-        row=c.execute("SELECT path,digest FROM episodes WHERE story_id=? AND number=?",(sid,number)).fetchone()
+        row=c.execute("SELECT path,digest FROM visible_audio WHERE story_id=? AND number=?",(sid,number)).fetchone()
     if not row: abort(404)
     if row["path"].startswith("telegram:"):
         from telegram_vault import playback
@@ -417,10 +449,10 @@ def listen(sid,number):
                 fmt=c.execute("SELECT mime FROM vault_audio_format WHERE story_id=? AND number=?",(sid,number)).fetchone()
                 if not allowed(c,uid,sid): abort(403)
         except (ValueError,OSError,RuntimeError): abort(503)
-        return protected_media(send_file(audio,mimetype=fmt[0] if fmt else "audio/mpeg",conditional=True,as_attachment=False,download_name="episode.m4a" if fmt and fmt[0]=="audio/mp4" else "episode.mp3"),uid,sid)
+        return protected_media(send_file(audio,mimetype=fmt[0] if fmt else "audio/mpeg",conditional=True,as_attachment=False,download_name="episode.m4a" if fmt and fmt[0]=="audio/mp4" else "episode.mp3"),uid,sid,"audio",number)
     p=(MEDIA/row["path"]).resolve()
     if not p.is_relative_to(MEDIA) or not p.is_file(): abort(404)
-    return protected_media(send_file(p,mimetype="audio/mpeg",conditional=True,as_attachment=False),uid,sid)
+    return protected_media(send_file(p,mimetype="audio/mpeg",conditional=True,as_attachment=False),uid,sid,"audio",number)
 if __name__=="__main__":
     Path(DB).parent.mkdir(parents=True,exist_ok=True)
     with db() as c: init(c)
