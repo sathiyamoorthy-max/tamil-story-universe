@@ -61,12 +61,16 @@ def init(db):
     init_review(db)
     from video_library import init_video
     init_video(db)
+    from owner_controls import init_controls
+    init_controls(db)
     from local_assistant import init_ai
     init_ai(db)
     db.commit()
 
 def allowed(db,user,story,now=None):
     now=int(time.time()) if now is None else now
+    from owner_controls import playback_open
+    if not playback_open(db,user,story):return False
     return bool(db.execute("""SELECT 1 FROM stories s JOIN grants g ON (g.story_id=s.id OR g.story_id='*' OR EXISTS(SELECT 1 FROM combo_grant_items i WHERE i.charge=g.charge AND i.story_id=s.id))
         WHERE s.id=? AND s.licensed=1 AND g.user_id=? AND g.revoked=0 AND (g.expires IS NULL OR g.expires>?)""",(story,user,now)).fetchone())
 

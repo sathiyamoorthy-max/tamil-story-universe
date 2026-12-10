@@ -10,6 +10,8 @@ def balance(db,user):
       (SELECT COALESCE(SUM(points),0) FROM reward_spends WHERE user_id=?)""",(user,user,user)).fetchone()[0]
 
 def available(db,story):
+    from owner_controls import sale_open
+    if not sale_open(db,story):return False
     return bool(db.execute("""SELECT 1 FROM stories s WHERE s.id=? AND s.licensed=1
        AND EXISTS(SELECT 1 FROM episodes e WHERE e.story_id=s.id)""",(story,)).fetchone())
 

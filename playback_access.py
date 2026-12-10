@@ -3,6 +3,8 @@ import time
 from contextlib import closing
 def access_state(db,uid,sid,now=None):
     now=int(time.time()) if now is None else now
+    from owner_controls import playback_open
+    if not playback_open(db,uid,sid):return {"allowed":False,"expires_at":None,"server_now":now}
     row=db.execute("""SELECT COUNT(*) total,COUNT(g.expires) timed,MAX(g.expires) expiry
         FROM stories s JOIN grants g ON (g.story_id=s.id OR g.story_id='*' OR EXISTS(
           SELECT 1 FROM combo_grant_items i WHERE i.charge=g.charge AND i.story_id=s.id))

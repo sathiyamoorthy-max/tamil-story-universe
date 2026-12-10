@@ -12,6 +12,7 @@ import sms_auth
 import local_assistant
 import payment_review as review
 import video_library
+import owner_controls as controls
 from playback_access import access_state,guarded_stream
 from contextlib import closing
 
@@ -114,7 +115,7 @@ def sms_finish(purpose):
 def stories():
     uid=user()
     with db() as c:
-        return jsonify([dict(r,unlocked=allowed(c,uid,r["id"]),audio_count=c.execute("SELECT COUNT(*) FROM episodes WHERE story_id=?",(r["id"],)).fetchone()[0],video_count=c.execute("SELECT COUNT(*) FROM video_assets WHERE story_id=?",(r["id"],)).fetchone()[0]) for r in c.execute("SELECT id,title,kind,plan,price,licensed,author,studio,genre FROM stories ORDER BY title")])
+        return jsonify([dict(r,unlocked=allowed(c,uid,r["id"]),audio_count=c.execute("SELECT COUNT(*) FROM episodes WHERE story_id=?",(r["id"],)).fetchone()[0],video_count=c.execute("SELECT COUNT(*) FROM video_assets WHERE story_id=?",(r["id"],)).fetchone()[0]) for r in c.execute("SELECT id,title,kind,plan,price,licensed,author,studio,genre FROM stories ORDER BY title") if not controls.row(c,r["id"])["archived"] or allowed(c,uid,r["id"])])
 @app.get("/api/admin/report")
 def admin_report():
     uid=user()
@@ -242,6 +243,45 @@ def staff():
     uid=user()
     if session.get("method")!="telegram" or not review.role(uid):abort(403)
     return uid
+def owner_user():
+    uid=staff()
+    if review.role(uid)!="owner":abort(403)
+    return uid
+@app.get("/api/owner/series")
+def owner_series():
+    uid=owner_user()
+    try:
+        with closing(db()) as c:return controls.list_series(c,uid,request.args.get("q",""),request.args.get("page",0,type=int))
+    except ValueError as e:return {"error":str(e)},400
+@app.get("/api/owner/series/<sid>")
+def owner_detail(sid):
+    uid=owner_user()
+    try:
+        with closing(db()) as c:return controls.detail(c,uid,sid)
+    except ValueError as e:return {"error":str(e)},400
+@app.post("/api/owner/series/<sid>")
+def owner_change(sid):
+    uid=owner_user();v=action()
+    try:
+        with closing(db()) as c:
+            field=v.get("field")
+            if field=="plan":controls.set_plan(c,uid,sid,v.get("plan"),v.get("enabled"))
+            elif field=="customer":controls.block(c,uid,sid,v.get("customer"),v.get("enabled"),v.get("reason"))
+            else:controls.update(c,uid,sid,field,v.get("value"))
+    except ValueError as e:return {"error":str(e)},400
+    return {"ok":True}
+@app.get("/api/owner/payments")
+def owner_payment_state():
+    owner_user()
+    hard=os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true"
+    with closing(db()) as c:return {"enabled":controls.payments_open(c,hard),"server_enabled":hard}
+@app.post("/api/owner/payments")
+def owner_payment_change():
+    uid=owner_user();v=action()
+    try:
+        with closing(db()) as c:controls.set_payments(c,uid,v.get("enabled"))
+    except ValueError as e:return {"error":str(e)},400
+    return {"ok":True}
 @app.get("/api/packages/<sid>")
 def series_packages(sid):
     user()

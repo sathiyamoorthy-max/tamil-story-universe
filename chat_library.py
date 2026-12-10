@@ -2,6 +2,7 @@
 import re,time,json,os
 from urllib.parse import urlsplit,urlunsplit,parse_qsl,urlencode
 from store import allowed
+from owner_controls import row as control_row,sale_open
 PAGE=10
 def init_chat(db):
     db.execute("CREATE TABLE IF NOT EXISTS chat_story_selection(user_id INTEGER PRIMARY KEY,story_id TEXT,expires INTEGER)")
@@ -22,7 +23,8 @@ def send(call,chat,text,buttons=None):
     return call("sendMessage",**kw)
 def catalogue(db,uid,chat,call,page=0,search=None):
     rows=db.execute("SELECT id,title FROM stories WHERE licensed=1 AND (EXISTS(SELECT 1 FROM episodes e WHERE e.story_id=stories.id) OR EXISTS(SELECT 1 FROM video_assets v WHERE v.story_id=stories.id)) ORDER BY title,id").fetchall()
-    if search: rows=[r for r in rows if search.casefold() in r["title"].casefold()]
+    rows=[r for r in rows if not control_row(db,r["id"])["archived"] or allowed(db,uid,r["id"])]
+    if search: rows=[r for r in rows if search.casefold() in r["title"].casefold() or any(search.casefold() in a[0].casefold() for a in db.execute("SELECT alias FROM story_title_aliases WHERE story_id=?",(r["id"],)))]
     page=max(0,min(page,max(0,(len(rows)-1)//PAGE)))
     buttons=[[{"text":("🔓 " if allowed(db,uid,r["id"]) else "🔒 ")+r["title"][:65],"callback_data":"story:"+r["id"]}] for r in rows[page*PAGE:(page+1)*PAGE]]
     if not search:
@@ -34,7 +36,7 @@ def catalogue(db,uid,chat,call,page=0,search=None):
     send(call,chat,"📚 தமிழ் Story Universe\nகதையைத் தேர்வு செய்யுங்கள் அல்லது பெயரை அனுப்புங்கள்.\nகிடைக்கும் கதைகள்: "+str(len(rows)),buttons)
 def card(db,uid,chat,sid,call):
     row=db.execute("SELECT title FROM stories WHERE id=? AND licensed=1",(sid,)).fetchone()
-    if not row: send(call,chat,"கதை கிடைக்கவில்லை.");return
+    if not row or (control_row(db,sid)["archived"] and not allowed(db,uid,sid)): send(call,chat,"கதை கிடைக்கவில்லை.");return
     stats=db.execute("SELECT COUNT(*),MIN(number),MAX(number) FROM episodes WHERE story_id=?",(sid,)).fetchone()
     vstats=db.execute("SELECT COUNT(*),MIN(number),MAX(number) FROM video_assets WHERE story_id=?",(sid,)).fetchone()
     unlocked=allowed(db,uid,sid)
@@ -57,8 +59,11 @@ def card(db,uid,chat,sid,call):
         for offer in sorted(packages(db,sid),key=lambda x:("weekly","monthly","lifetime").index(x["plan"])):
             payload="offer:"+sid+":"+offer["plan"]+":"+str(offer["stars"])
             if len(payload.encode())<=64:buttons.append([{"text":labels[offer["plan"]]+" — "+str(offer["stars"])+" ⭐","callback_data":payload}])
-        if not unlocked and not buttons:text+="\nவாங்குவதற்கு /buy "+sid
+        if not unlocked and not buttons and sale_open(db,sid) and not control_row(db,sid)["managed_packages"]:text+="\nவாங்குவதற்கு /buy "+sid
+        elif not unlocked and not buttons:text+="\nபுதிய விற்பனை தற்போது கிடைக்கவில்லை."
     if unlocked and vstats[0]:buttons.append([{"text":"🎬 Video Player","web_app":{"url":player_url(os.environ["MINIAPP_URL"],sid,vstats[1],min(vstats[2],vstats[1]+99))+"&mode=video"}}])
+    public_link=control_row(db,sid)["public_link"]
+    if public_link:buttons.append([{"text":"Series information","url":public_link}])
     buttons.append([{"text":"📚 Story list","callback_data":"lib:0"}])
     # Optional operator-supplied Telegram photo ID, no external cover harvesting.
     covers=json.loads(os.getenv("STORY_COVER_FILE_IDS_JSON","{}"))

@@ -33,8 +33,15 @@ def set_package(db,actor,sid,plan,rupees,stars):
     if role(actor) not in ("owner","admin"):raise ValueError("Staff only")
     if plan not in ("weekly","monthly","lifetime") or type(rupees)!=int or type(stars)!=int or not 1<=rupees<=1000000 or not 1<=stars<=100000:raise ValueError("Invalid price or plan")
     if not db.execute("SELECT 1 FROM stories WHERE id=?",(sid,)).fetchone():raise ValueError("Unknown story")
-    with db:db.execute("INSERT INTO series_packages VALUES(?,?,?,?,1) ON CONFLICT(story_id,plan) DO UPDATE SET rupees=excluded.rupees,stars=excluded.stars,enabled=1",(sid,plan,rupees,stars))
+    from owner_controls import ensure,audit
+    with db:
+        db.execute("BEGIN IMMEDIATE");ensure(db,sid)
+        db.execute("INSERT INTO series_packages VALUES(?,?,?,?,1) ON CONFLICT(story_id,plan) DO UPDATE SET rupees=excluded.rupees,stars=excluded.stars",(sid,plan,rupees,stars))
+        db.execute("UPDATE story_controls SET managed_packages=1 WHERE story_id=?",(sid,))
+        audit(db,actor,"package_price",sid,{"plan":plan,"rupees":rupees,"stars":stars})
 def packages(db,sid):
+    from owner_controls import sale_open
+    if not sale_open(db,sid):return []
     return [dict(r) for r in db.execute("SELECT plan,rupees,stars FROM series_packages WHERE story_id=? AND enabled=1 ORDER BY plan",(sid,))]
 def ready(db,sid):
     return bool(db.execute("SELECT 1 FROM stories s WHERE s.id=? AND s.licensed=1 AND (EXISTS(SELECT 1 FROM episodes e WHERE e.story_id=s.id) OR EXISTS(SELECT 1 FROM video_assets v WHERE v.story_id=s.id))",(sid,)).fetchone())
@@ -43,7 +50,8 @@ def create(db,uid,sid,plan,calendar=False,expected_stars=None):
     with db:
         db.execute("BEGIN IMMEDIATE")
         row=db.execute("SELECT stars FROM series_packages WHERE story_id=? AND plan=? AND enabled=1",(sid,plan)).fetchone()
-        if not row or not ready(db,sid):raise ValueError("Package unavailable")
+        from owner_controls import sale_open,playback_open
+        if not row or not ready(db,sid) or not sale_open(db,sid) or not playback_open(db,uid,sid):raise ValueError("Package unavailable")
         if expected_stars is not None and row[0]!=expected_stars:raise ValueError("Price changed. Reopen the story to review the current price.")
         if db.execute("SELECT 1 FROM grants g WHERE g.user_id=? AND g.revoked=0 AND g.expires IS NULL AND (g.story_id=? OR g.story_id='*' OR EXISTS(SELECT 1 FROM combo_grant_items i WHERE i.charge=g.charge AND i.story_id=?))",(uid,sid,sid)).fetchone():raise ValueError("You already own lifetime access.")
         if db.execute("SELECT 1 FROM payment_review WHERE user_id=? AND state='pending' AND order_id IN (SELECT id FROM orders WHERE story_id=?)",(uid,sid)).fetchone():raise ValueError("Payment already under review")
@@ -58,6 +66,17 @@ def claim_checkout(db,order,query):
         if old:return old[0]==query
         target=db.execute("SELECT user_id,story_id,paid FROM orders WHERE id=?",(order,)).fetchone()
         if not target or target["paid"]:return False
+        from owner_controls import sale_open,playback_open,row
+        scope=target["story_id"]
+        if scope=="*":
+            if not any(sale_open(db,x[0]) for x in db.execute("SELECT id FROM stories WHERE licensed=1")):return False
+        elif scope.startswith("combo:"):
+            if not all(sale_open(db,x[0]) and playback_open(db,target["user_id"],x[0]) for x in db.execute("SELECT story_id FROM combo_order_items WHERE order_id=?",(order,))):return False
+        else:
+            if not sale_open(db,scope) or not playback_open(db,target["user_id"],scope):return False
+            if row(db,scope)["managed_packages"]:
+                offer=db.execute("SELECT 1 FROM series_packages s JOIN orders o ON o.story_id=s.story_id WHERE o.id=? AND s.enabled=1 AND s.stars=o.stars AND s.plan=CASE o.days WHEN 7 THEN 'weekly' WHEN 30 THEN 'monthly' WHEN -1 THEN 'monthly' ELSE 'lifetime' END",(order,)).fetchone()
+                if not offer:return False
         if db.execute("SELECT 1 FROM orders o JOIN checkout_claims c ON c.order_id=o.id LEFT JOIN payment_review p ON p.order_id=o.id WHERE o.user_id=? AND o.story_id=? AND o.id<>? AND o.paid=0 AND (p.state IS NULL OR p.state IN ('pending','held'))",(target["user_id"],target["story_id"],order)).fetchone():return False
         db.execute("INSERT INTO checkout_claims VALUES(?,?)",(order,query))
         return True
