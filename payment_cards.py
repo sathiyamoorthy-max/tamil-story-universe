@@ -8,15 +8,15 @@ def format_time(ts):
 def notify(db,order,call):
     row=db.execute("""SELECT p.*,o.story_id,o.days,COALESCE(s.title,o.story_id) title FROM payment_review p JOIN orders o ON o.id=p.order_id LEFT JOIN stories s ON s.id=o.story_id WHERE p.order_id=?""",(order,)).fetchone()
     if not row or row["state"]!="pending":return
-    owner,admins=review.identities()
+    owner,admins=review.identities(db)
     for actor in ({owner} if owner else set())|admins:
         if actor==row["user_id"]:continue
-        stage=review.role(actor)
+        stage=review.role(actor,db)
         text=f"💳 PAYMENT REVIEW\nOrder: {order}\nSeries: {row['title']}\nCustomer: {row['user_id']}\nAmount: {row['stars']} Stars\nProvider receipt: {row['charge']}\nAdmin verification: {'Complete' if row['admin_by'] else 'Pending'}\nOwner confirmation: Pending\nVerify the actual Telegram receipt. Do not rely on screenshots."
         text+="\nValidity: "+("Lifetime" if row["days"]==0 else str(30 if row["days"]==-1 else row["days"])+" days")
         buttons=[]
         if stage=="admin" and not row["admin_by"]:buttons.append([{"text":"✅ Step 1 • Verify payment","callback_data":"pay:ok:"+order}])
-        if stage=="owner" and review.role(row["admin_by"])=="admin":buttons.append([{"text":"✅ Step 2 • Confirm activation","callback_data":"pay:ok:"+order}])
+        if stage=="owner" and review.role(row["admin_by"],db)=="admin":buttons.append([{"text":"✅ Step 2 • Confirm activation","callback_data":"pay:ok:"+order}])
         buttons.append([{"text":"❌ Hold / reject activation","callback_data":"pay:hold:"+order}])
         try:call("sendMessage",chat_id=actor,text=text,protect_content=True,reply_markup={"inline_keyboard":buttons})
         except Exception:continue
@@ -25,7 +25,7 @@ def callback(db,q,call):
     if not isinstance(data,str) or not data.startswith("pay:"):return False
     uid=q.get("from",{}).get("id");chat=q.get("message",{}).get("chat",{})
     m=re.fullmatch(r"pay:(ok|hold):([a-f0-9]{32})",data)
-    if not m or chat.get("type")!="private" or chat.get("id")!=uid or not review.role(uid):
+    if not m or chat.get("type")!="private" or chat.get("id")!=uid or not review.role(uid,db):
         call("answerCallbackQuery",callback_query_id=q["id"],text="Not authorized");return True
     try:
         if m[1]=="hold":

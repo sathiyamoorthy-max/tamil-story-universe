@@ -23,7 +23,7 @@ def customer_orders(db,uid,now=None):
     return out
 def exceptions(db,actor):
     from payment_review import role
-    if not role(actor):raise ValueError("Staff only")
+    if not role(actor,db):raise ValueError("Staff only")
     return [dict(r) for r in db.execute("""SELECT o.id order_id,o.user_id,o.story_id,o.stars,
         COALESCE(p.state,'payment_unconfirmed') state,p.received,p.charge
         FROM orders o LEFT JOIN payment_review p ON p.order_id=o.id

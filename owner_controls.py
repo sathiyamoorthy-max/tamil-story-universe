@@ -2,6 +2,8 @@
 import os,re,time,json,unicodedata
 from urllib.parse import urlsplit
 def init_controls(db):
+    from business_controls import init_business
+    init_business(db)
     db.executescript("""
     CREATE TABLE IF NOT EXISTS story_controls(story_id TEXT PRIMARY KEY REFERENCES stories(id),archived INTEGER NOT NULL DEFAULT 0,sales INTEGER NOT NULL DEFAULT 1,playback INTEGER NOT NULL DEFAULT 1,public_link TEXT NOT NULL DEFAULT '',managed_packages INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS story_title_aliases(story_id TEXT REFERENCES stories(id),alias TEXT NOT NULL,PRIMARY KEY(story_id,alias));

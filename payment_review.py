@@ -17,20 +17,20 @@ def init_review(db):
     CREATE TABLE IF NOT EXISTS payment_review(order_id TEXT PRIMARY KEY REFERENCES orders(id),user_id INTEGER NOT NULL,stars INTEGER NOT NULL,charge TEXT UNIQUE NOT NULL,received INTEGER NOT NULL,state TEXT NOT NULL DEFAULT 'pending',admin_by INTEGER,owner_by INTEGER,activated INTEGER);
     CREATE TABLE IF NOT EXISTS checkout_claims(order_id TEXT PRIMARY KEY REFERENCES orders(id),query_id TEXT UNIQUE NOT NULL);
     """)
-def identities():
-    owner=os.getenv("OWNER_TELEGRAM_ID") or os.getenv("ADMIN_TELEGRAM_ID","")
-    raw=os.getenv("PAYMENT_ADMIN_IDS","").split(",")
-    admins={int(x.strip()) for x in raw if x.strip().isdigit() and int(x.strip())>0}
-    if not owner.isdigit() or int(owner)<=0:return None,set()
-    owner=int(owner);return owner,admins-{owner}
-def role(uid):
-    owner,admins=identities()
+def identities(db=None):
+    from business_controls import bootstrap,staff_map
+    owner,_=bootstrap()
+    return owner,{uid for uid,p in staff_map(db).items() if p["review"]}
+def role(uid,db=None):
+    owner,admins=identities(db)
+    if type(uid)!=int or uid<=0:return None
     return "owner" if uid==owner else "admin" if uid in admins else None
-def configured():
-    owner,admins=identities()
+def configured(db=None):
+    owner,admins=identities(db)
     return owner is not None and bool(admins)
 def set_package(db,actor,sid,plan,rupees,stars):
-    if role(actor) not in ("owner","admin"):raise ValueError("Staff only")
+    from business_controls import can
+    if not can(db,actor,"pricing"):raise ValueError("Pricing permission required")
     if plan not in ("weekly","monthly","lifetime") or type(rupees)!=int or type(stars)!=int or not 1<=rupees<=1000000 or not 1<=stars<=100000:raise ValueError("Invalid price or plan")
     if not db.execute("SELECT 1 FROM stories WHERE id=?",(sid,)).fetchone():raise ValueError("Unknown story")
     from owner_controls import ensure,audit
@@ -46,7 +46,7 @@ def packages(db,sid):
 def ready(db,sid):
     return bool(db.execute("SELECT 1 FROM stories s WHERE s.id=? AND s.licensed=1 AND (EXISTS(SELECT 1 FROM episodes e WHERE e.story_id=s.id) OR EXISTS(SELECT 1 FROM video_assets v WHERE v.story_id=s.id))",(sid,)).fetchone())
 def create(db,uid,sid,plan,calendar=False,expected_stars=None):
-    if not configured():raise ValueError("Two distinct reviewers must be configured")
+    if not configured(db):raise ValueError("Two distinct reviewers must be configured")
     with db:
         db.execute("BEGIN IMMEDIATE")
         row=db.execute("SELECT stars FROM series_packages WHERE story_id=? AND plan=? AND enabled=1",(sid,plan)).fetchone()
@@ -66,6 +66,8 @@ def claim_checkout(db,order,query):
         if old:return old[0]==query
         target=db.execute("SELECT user_id,story_id,paid FROM orders WHERE id=?",(order,)).fetchone()
         if not target or target["paid"]:return False
+        from business_controls import checkout_valid
+        if not checkout_valid(db,order):return False
         from owner_controls import sale_open,playback_open,row
         scope=target["story_id"]
         if scope=="*":
@@ -96,8 +98,8 @@ def record(db,uid,p,now=None):
 def approve(db,actor,order,now=None):
     from renewal_ledger import predecessors,add
     now=int(time.time()) if now is None else now
-    r=role(actor)
-    if not configured() or not r:raise ValueError("Independent reviewers required")
+    r=role(actor,db)
+    if not configured(db) or not r:raise ValueError("Independent reviewers required")
     with db:
         db.execute("BEGIN IMMEDIATE")
         row=db.execute("SELECT p.*,o.story_id,o.days,o.paid FROM payment_review p JOIN orders o ON o.id=p.order_id WHERE p.order_id=?",(order,)).fetchone()
@@ -105,7 +107,7 @@ def approve(db,actor,order,now=None):
         if row["state"]=="active":return "active",row["user_id"]
         if row["state"]!="pending" or row["paid"] or actor==row["user_id"]:raise ValueError("Payment cannot be approved")
         if db.execute("SELECT 1 FROM refunds WHERE charge=?",(row["charge"],)).fetchone():raise ValueError("Payment refunded")
-        if r=="owner" and role(row["admin_by"])!="admin":raise ValueError("Step 1: admin verification required first")
+        if r=="owner" and role(row["admin_by"],db)!="admin":raise ValueError("Step 1: admin verification required first")
         field="owner_by" if r=="owner" else "admin_by"
         db.execute("UPDATE payment_review SET "+field+"=? WHERE order_id=?",(actor,order))
         approvals=db.execute("SELECT admin_by,owner_by FROM payment_review WHERE order_id=?",(order,)).fetchone()
@@ -132,12 +134,12 @@ def approve(db,actor,order,now=None):
 def refunded(db,charge,uid):
     with db:db.execute("UPDATE payment_review SET state='refunded' WHERE charge=? AND user_id=?",(charge,uid))
 def pending(db,actor):
-    if not role(actor):raise ValueError("Staff only")
+    if not role(actor,db):raise ValueError("Staff only")
     return [dict(r) for r in db.execute("SELECT p.order_id,p.user_id,p.stars,p.admin_by,p.owner_by,p.received,o.story_id FROM payment_review p JOIN orders o ON o.id=p.order_id WHERE p.state='pending' ORDER BY received LIMIT 100")]
 
 def hold(db,actor,order):
     """Reject activation, not the actual receipt. Refund reconciliation is still required."""
-    if not role(actor):raise ValueError("Staff only")
+    if not role(actor,db):raise ValueError("Staff only")
     with db:
         db.execute("BEGIN IMMEDIATE")
         row=db.execute("SELECT user_id,state FROM payment_review WHERE order_id=?",(order,)).fetchone()

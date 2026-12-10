@@ -13,6 +13,7 @@ import local_assistant
 import payment_review as review
 import video_library
 import owner_controls as controls
+import business_controls as business
 from playback_access import access_state,guarded_stream
 from contextlib import closing
 
@@ -119,7 +120,7 @@ def stories():
 @app.get("/api/admin/report")
 def admin_report():
     uid=user()
-    if str(uid)!=os.getenv("ADMIN_TELEGRAM_ID","") or session.get("method")!="telegram": abort(403)
+    staff("reports")
     with db() as c:
         return dict(c.execute("SELECT (SELECT COUNT(*) FROM stories) stories,(SELECT COUNT(*) FROM episodes) episodes,(SELECT COUNT(*) FROM orders WHERE paid=1) paid_orders,(SELECT COALESCE(SUM(stars),0) FROM orders WHERE paid=1) gross_stars,(SELECT COUNT(*) FROM refunds) refund_receipts").fetchone())
 
@@ -175,7 +176,7 @@ def trending():
         return jsonify([dict(r) for r in c.execute("SELECT s.id,s.title,COUNT(DISTINCT p.user_id) listeners FROM stories s JOIN progress p ON p.story_id=s.id WHERE s.licensed=1 AND p.updated>=? GROUP BY s.id,s.title HAVING COUNT(DISTINCT p.user_id)>=3 ORDER BY listeners DESC LIMIT 20",(int(time.time())-7*86400,))])
 @app.get("/api/admin/queue")
 def admin_queue():
-    if str(user())!=os.getenv("ADMIN_TELEGRAM_ID","") or session.get("method")!="telegram": abort(403)
+    staff("reports")
     with db() as c:
         return {"requests":[dict(r) for r in c.execute("SELECT id,title,status,created FROM requests ORDER BY created DESC LIMIT 200")],
           "missing":[dict(r) for r in c.execute("SELECT x.story_id,x.number FROM expected_episodes x LEFT JOIN episodes e ON e.story_id=x.story_id AND e.number=x.number WHERE e.number IS NULL ORDER BY x.story_id,x.number LIMIT 1000")]}
@@ -239,14 +240,42 @@ def promo_redeem():
     try:
         with db() as c: return {"story_id":claim_promo(c,uid,v.get("code"))}
     except ValueError: return {"error":"Code unavailable or already claimed"},400
-def staff():
+def staff(permission="review"):
     uid=user()
-    if session.get("method")!="telegram" or not review.role(uid):abort(403)
+    if session.get("method")!="telegram":abort(403)
+    with closing(db()) as c:
+        if not business.can(c,uid,permission):abort(403)
     return uid
 def owner_user():
     uid=staff()
     if review.role(uid)!="owner":abort(403)
     return uid
+@app.get("/api/owner/staff")
+def owner_staff_list():
+    uid=owner_user()
+    with closing(db()) as c:return jsonify(business.staff_list(c,uid))
+@app.post("/api/owner/staff")
+def owner_staff_change():
+    uid=owner_user();v=action()
+    try:
+        with closing(db()) as c:business.set_staff(c,uid,v.get("user_id"),v.get("permissions"))
+    except ValueError as e:return {"error":str(e)},400
+    return {"ok":True}
+@app.get("/api/owner/offers")
+def owner_offers():
+    owner_user()
+    with closing(db()) as c:return {k:business.offers(c,k) for k in ("all","combo")}
+@app.post("/api/owner/offers")
+def owner_offer_change():
+    uid=owner_user();v=action()
+    try:
+        with closing(db()) as c:business.set_offer(c,uid,v.get("kind"),v.get("key"),v.get("plan"),v.get("stars"),v.get("stories"),v.get("enabled"))
+    except ValueError as e:return {"error":str(e)},400
+    return {"ok":True}
+@app.get("/api/owner/audit")
+def owner_audit():
+    uid=owner_user()
+    with closing(db()) as c:return jsonify(business.audit_rows(c,uid))
 @app.get("/api/owner/series")
 def owner_series():
     uid=owner_user()
@@ -288,7 +317,7 @@ def series_packages(sid):
     with db() as c:return jsonify(review.packages(c,sid))
 @app.post("/api/admin/package")
 def set_series_package():
-    uid=staff();v=action()
+    uid=staff("pricing");v=action()
     try:
         with db() as c:review.set_package(c,uid,v.get("story_id"),v.get("plan"),v.get("rupees"),v.get("stars"))
     except ValueError as e:return {"error":str(e)},400
@@ -361,7 +390,7 @@ def watch(sid,number):
     return protected_media(send_file(media,mimetype="video/mp4",conditional=True,as_attachment=False,download_name="episode.mp4"),uid,sid)
 @app.get("/api/admin/vault")
 def vault_report():
-    if str(user())!=os.getenv("ADMIN_TELEGRAM_ID","") or session.get("method")!="telegram": abort(403)
+    staff("reports")
     with db() as c:
         return {"stored":c.execute("SELECT COUNT(*) FROM telegram_audio").fetchone()[0],"queue":[dict(r) for r in c.execute("SELECT state,COUNT(*) count FROM telegram_inbox GROUP BY state")],"held":[dict(r) for r in c.execute("SELECT caption,state,reason FROM telegram_inbox WHERE state IN ('review','copying') ORDER BY rowid DESC LIMIT 100")]}
 @app.get("/api/episodes/<sid>")

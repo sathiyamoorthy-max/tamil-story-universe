@@ -9,6 +9,7 @@ import chat_library
 import payment_review as review
 import payment_cards
 import owner_controls as controls
+import business_controls as business
 from telegram_vault import enqueue as vault_enqueue
 TOKEN=os.environ["TELEGRAM_BOT_TOKEN"]
 URL=os.environ["MINIAPP_URL"]
@@ -57,7 +58,7 @@ def handle(u,c):
             ok=recurring.precheckout(c,q,RECURRING)
             call("answerPreCheckoutQuery",pre_checkout_query_id=q["id"],ok=ok,**({} if ok else {"error_message":"Subscription checkout unavailable"}));return
         row=c.execute("SELECT o.* FROM orders o WHERE o.id=? AND o.user_id=? AND o.stars=? AND o.paid=0 AND (o.story_id LIKE 'combo:%' OR EXISTS(SELECT 1 FROM stories s WHERE s.licensed=1 AND (o.story_id=s.id OR o.story_id='*') AND (EXISTS(SELECT 1 FROM episodes e WHERE e.story_id=s.id) OR EXISTS(SELECT 1 FROM video_assets v WHERE v.story_id=s.id))))",(q["invoice_payload"],q["from"]["id"],q["total_amount"])).fetchone()
-        ok=bool(controls.payments_open(c,LIVE) and review.configured() and row and q["currency"]=="XTR")
+        ok=bool(controls.payments_open(c,LIVE) and review.configured(c) and row and q["currency"]=="XTR")
         if ok and row["story_id"].startswith("combo:"): ok=checkout_ready(c,row["id"])
         if ok:ok=review.claim_checkout(c,row["id"],q["id"])
         call("answerPreCheckoutQuery",pre_checkout_query_id=q["id"],ok=ok,**({} if ok else {"error_message":"Order unavailable"}))
@@ -118,9 +119,9 @@ def handle(u,c):
         name=call("getMe")["username"]
         call("sendMessage",chat_id=chat,text="Your referral link: https://t.me/"+name+"?start=ref_"+str(uid));return
     if text and text[0]=="/all" and len(text)==2 and text[1] in PLAN_DAYS:
-        plan=text[1];stars=ALL_PRICES.get(plan)
+        plan=text[1];offer=business.offers(c,"all").get(plan,{});stars=offer.get("stars") if offer.get("enabled") else None
         ready=c.execute("SELECT 1 FROM stories s JOIN episodes e ON e.story_id=s.id WHERE s.licensed=1 LIMIT 1").fetchone()
-        if not controls.payments_open(c,LIVE) or not review.configured() or not ready or type(stars)!=int or stars<=0:
+        if not controls.payments_open(c,LIVE) or not review.configured(c) or not ready or type(stars)!=int or stars<=0:
             call("sendMessage",chat_id=chat,text="All-story offer not available.");return
         if CALENDAR and plan=="monthly" and c.execute("SELECT 1 FROM grants WHERE user_id=? AND story_id='*' AND revoked=0 AND (expires IS NULL OR expires>?)",(uid,int(time.time()))).fetchone():
             call("sendMessage",chat_id=chat,text="You already have an active all-story pass.");return
@@ -128,11 +129,13 @@ def handle(u,c):
         with c: c.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,"*",stars,PLAN_DAYS[plan]))
         call("sendInvoice",chat_id=chat,title="All Stories "+plan,description="Access to eligible licensed stories; "+plan_label(PLAN_DAYS[plan]),payload=order,currency="XTR",provider_token="",prices=[{"label":"All-story access","amount":stars}])
     elif text and text[0]=="/combos":
-        call("sendMessage",chat_id=chat,text=("Combo offers:\n"+"\n".join("/combo "+k for k in COMBOS))[:4000] if LIVE and COMBOS else "No combo offers enabled.")
+        active={k:v for k,v in business.offers(c,"combo").items() if v["enabled"]}
+        call("sendMessage",chat_id=chat,text=("Combo offers:\n"+"\n".join("/combo "+k+" — "+str(v["stars"])+" Stars" for k,v in active.items()))[:4000] if controls.payments_open(c,LIVE) and active else "No combo offers enabled.")
     elif text and text[0]=="/combo" and len(text)==2:
-        if not controls.payments_open(c,LIVE) or not review.configured():
+        if not controls.payments_open(c,LIVE) or not review.configured(c):
             call("sendMessage",chat_id=chat,text="Payments disabled.");return
-        try: order,stars,plan=create_order(c,uid,text[1],COMBOS.get(text[1]),MONTH_DAYS)
+        offer=business.offers(c,"combo").get(text[1],{})
+        try: order,stars,plan=create_order(c,uid,text[1],offer if offer.get("enabled") else None,MONTH_DAYS)
         except ValueError:
             call("sendMessage",chat_id=chat,text="Combo unavailable.");return
         call("sendInvoice",chat_id=chat,title=("Combo "+text[1])[:32],description="Selected licensed stories; "+plan_label(PLAN_DAYS[plan]),payload=order,currency="XTR",provider_token="",prices=[{"label":"Combo access","amount":stars}])
@@ -144,7 +147,7 @@ def handle(u,c):
         if controls.row(c,text[1])["managed_packages"] or not controls.sale_open(c,text[1]) or not controls.playback_open(c,uid,text[1]):
             call("sendMessage",chat_id=chat,text="No enabled package available.");return
         stars=PRICES.get(text[1])
-        if not controls.payments_open(c,LIVE) or not review.configured() or not s or type(stars)!=int or stars<=0:
+        if not controls.payments_open(c,LIVE) or not review.configured(c) or not s or type(stars)!=int or stars<=0:
             call("sendMessage",chat_id=chat,text="This offer is not available yet.");return
         if CALENDAR and s["plan"]=="monthly" and allowed(c,uid,s["id"]):
             call("sendMessage",chat_id=chat,text="You already have access to this story.");return
@@ -181,7 +184,7 @@ def handle(u,c):
         with c:c.execute("INSERT INTO renewal_preferences VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled",(uid,int(text[1]=="on")))
         call("sendMessage",chat_id=chat,text="Renewal reminders "+text[1]+". No automatic charge.")
     elif text and text[0]=="/studio_status":
-        if str(uid)!=os.getenv("ADMIN_TELEGRAM_ID",""):
+        if not business.can(c,uid,"reports"):
             call("sendMessage",chat_id=chat,text="Admin only.");return
         root=Path(os.getenv("STUDIO_ROOT","/data/studio"))
         counts={}
