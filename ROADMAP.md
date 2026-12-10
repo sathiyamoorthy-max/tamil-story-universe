@@ -47,9 +47,9 @@ Status: Implemented = code exists, not live verified; Partial = further developm
 - Blocked: Telegram bot token setup
 - Blocked: Public/main channel integration
 - Blocked: Automatic GitHub deployment live test
-- Partial: Verified private separate-filesystem backup CLI for database and audio; scheduling/offsite restore test pending
+- Partial: Private database/audio backup and isolated checksum-verified restore CLI with synthetic test; actual offsite setup pending
 - Partial: CI Docker restart smoke test configured; live recovery still pending
-- Partial: CI functional and Docker unauthorized-access smoke tests configured; production load/security testing pending
+- Partial: CI functional, Docker smoke, and 1,200-story / 12,000-episode synthetic capacity test; production load/security testing pending
 - Blocked: End-to-end real customer purchase
 
 No live commerce is authorized by this checklist. No Pocket FM credential collection, scraping, or unauthorized access. 
@@ -62,4 +62,5 @@ No live commerce is authorized by this checklist. No Pocket FM credential collec
 - Partial: Optional private faster-whisper ASR transcript matching, daily original series scheduling, admin bot status. Real model tests pending.
 - Partial: Separate model continuity review and optional rights-cleared BGM mixing; production inference and audio review pending.
 - Partial: Opt-in original-only unattended release requires two passing QA checks and per-series rights approval; live model testing pending.
-- Pending: Multi-character voice, sound effects, scalable GPU scheduling, independent originality verification.
+- Partial: Stock Tamil dialogue/narration voice profiles preserving script; actual multi-character casting and voice quality test pending.
+- Pending: Sound effects, scalable GPU scheduling, independent originality verification.
