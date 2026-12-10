@@ -9,6 +9,10 @@ def remote_rows(db):
         for sid,num,sha,fid in db.execute(sql):
             if not isinstance(sha,str) or not re.fullmatch(r"[a-f0-9]{64}",sha) or not fid:raise ValueError("Invalid remote media reference")
             rows.append((sid,num,kind,sha,fid))
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='episode_versions'").fetchone():
+        for sid,num,kind,sha,fid in db.execute("SELECT story_id,number,kind,digest,file_id FROM episode_versions"):
+            if not isinstance(sha,str) or not re.fullmatch(r"[a-f0-9]{64}",sha) or not fid:raise ValueError("Invalid historical media reference")
+            rows.append((sid,num,kind,sha,fid))
     return rows
 def blob_digest(path):
     with path.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()

@@ -1,6 +1,8 @@
 """Owner-managed series drafts, media visibility and verified dedicated vault routing."""
 import uuid,re,unicodedata,time,json
 def init_media(db):
+    from episode_versions import init_versions
+    init_versions(db)
     db.executescript("""
     CREATE TABLE IF NOT EXISTS managed_publisher_sources(chat TEXT PRIMARY KEY,reference TEXT NOT NULL,aliases TEXT NOT NULL,enabled INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS series_rights(story_id TEXT PRIMARY KEY REFERENCES stories(id),reference TEXT NOT NULL);

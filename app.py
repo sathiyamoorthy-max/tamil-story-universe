@@ -307,6 +307,11 @@ def owner_new_series():
         with closing(db()) as c:sid=media_control.create_series(c,uid,v.get("title"),v.get("kind"),v.get("reference"))
     except ValueError as e:return {"error":str(e)},400
     return {"story_id":sid}
+@app.get("/api/owner/media/<sid>/<kind>/<int:number>/versions")
+def owner_versions(sid,kind,number):
+    from episode_versions import list_versions
+    uid=owner_user()
+    with closing(db()) as c:return jsonify(list_versions(c,uid,sid,kind,number))
 @app.get("/api/owner/media/queue")
 def owner_media_queue():
     uid=owner_user()
@@ -325,6 +330,12 @@ def owner_media_change(sid):
             if v.get("field")=="route":media_control.set_route(c,uid,sid,v.get("chat"),v.get("reference"))
             elif v.get("field")=="source":media_control.set_source(c,uid,sid,v.get("chat"),v.get("alias"),v.get("reference"),v.get("enabled"))
             elif v.get("field")=="license":media_control.license_series(c,uid,sid,v.get("enabled"))
+            elif v.get("field")=="replace":
+                from episode_versions import replace_from_queue
+                replace_from_queue(c,uid,sid,v.get("kind"),v.get("number"),v.get("chat"),v.get("message"),v.get("reason"))
+            elif v.get("field")=="rollback":
+                from episode_versions import rollback
+                rollback(c,uid,sid,v.get("kind"),v.get("number"),v.get("version_id"),v.get("reason"))
             elif v.get("field")=="preview":release.set_preview(c,uid,sid,v.get("kind"),v.get("number"),v.get("enabled"))
             elif v.get("field")=="episode":media_control.hide_episode(c,uid,sid,v.get("kind"),v.get("number"),v.get("hidden"),v.get("reason"))
             else:raise ValueError("Unknown media control")
