@@ -45,3 +45,37 @@ class VaultTests(unittest.TestCase):
             _,records,m=inspect(snap)
             self.assertEqual(records,[])
             self.assertEqual(restore(snap,root/"restored")["telegram_references_only"],1)
+
+    def test_hybrid_routes(self):
+        from telegram_vault import storage_target,story_routes,playback
+        db=sqlite3.connect(":memory:");db.row_factory=sqlite3.Row;init(db)
+        a,b=[r[0] for r in db.execute("SELECT id FROM stories LIMIT 2")]
+        db.execute("UPDATE stories SET licensed=1 WHERE id IN (?,?)",(a,b));db.commit()
+        entry={"rights_reference":"fixture","aliases":{"Alpha":a,"Beta":b}}
+        env={"TELEGRAM_VAULT_ENABLED":"true","TELEGRAM_VAULT_CHAT_ID":"-1002",
+             "TELEGRAM_VAULT_SOURCES_JSON":json.dumps({"-1001":entry,"-1003":entry,"-1002":entry}),
+             "TELEGRAM_STORY_CHANNELS_JSON":json.dumps({a:"-1003"})}
+        calls=[]
+        def call(method,**kwargs):
+            calls.append(kwargs);return {"message_id":88}
+        def upload(chat,mid,caption,unique,protected=False):
+            m={"chat":{"id":chat},"message_id":mid,"caption":caption,"has_protected_content":protected,
+               "audio":{"file_id":unique,"file_unique_id":unique,"file_size":4}}
+            enqueue(db,m)
+            return db.execute("SELECT * FROM telegram_inbox WHERE chat=? AND message=?",(str(chat),mid)).fetchone()
+        with patch.dict("os.environ",env):
+            process(db,upload(-1001,1,"Alpha Ep 1","a"),call,lambda f:b"a",lambda data:("a"*64,"b"*64))
+            process(db,upload(-1001,2,"Beta Ep 1","b"),call,lambda f:b"b",lambda data:("c"*64,"d"*64))
+            self.assertEqual([x["chat_id"] for x in calls],["-1003","-1002"])
+            process(db,upload(-1003,3,"Alpha Ep 2","c",True),call,lambda f:b"c",lambda data:("e"*64,"f"*64))
+            self.assertEqual(len(calls),2)
+            with self.assertRaises(ValueError):
+                process(db,upload(-1003,4,"Beta Ep 2","d"),call,lambda f:b"d")
+            self.assertEqual(storage_target("-1002",a,"-1002"),"-1002")
+            with patch.dict("os.environ",{"TELEGRAM_STORY_CHANNELS_JSON":json.dumps({a:"-1003",b:"-1003"})}):
+                with self.assertRaises(ValueError):story_routes("-1002")
+            import hashlib
+            with patch("telegram_vault.fetch_audio",return_value=b"audio"):
+                self.assertEqual(playback(db,a,1,hashlib.sha256(b"audio").hexdigest()).read(),b"audio")
+                with patch.dict("os.environ",{"TELEGRAM_STORY_CHANNELS_JSON":"{}"}):
+                    with self.assertRaises(ValueError):playback(db,a,1,hashlib.sha256(b"audio").hexdigest())

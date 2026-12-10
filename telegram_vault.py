@@ -17,6 +17,24 @@ def config():
     sources=json.loads(os.getenv("TELEGRAM_VAULT_SOURCES_JSON","{}"))
     if not isinstance(sources,dict): raise ValueError("Invalid sources")
     return vault,sources
+def story_routes(common):
+    """Dedicated destinations are private, operator-provisioned channels."""
+    routes=json.loads(os.getenv("TELEGRAM_STORY_CHANNELS_JSON","{}"))
+    if not isinstance(routes,dict) or any(not isinstance(s,str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}",s) or not isinstance(c,str) or not re.fullmatch(r"-100\d+",c) for s,c in routes.items()):
+        raise ValueError("Invalid dedicated channel mapping")
+    if common in routes.values() or len(set(routes.values()))!=len(routes):
+        raise ValueError("Dedicated channels must be unique and distinct from common storage")
+    return routes
+
+def storage_target(common,sid,source):
+    routes=story_routes(common)
+    owners={chat:story for story,chat in routes.items()}
+    if source in owners and owners[source]!=sid:
+        raise ValueError("Story does not match dedicated source channel")
+    # Existing owned audio is indexed in place. Never move protected archives.
+    if source==common or source in owners: return source
+    return routes.get(sid,common)
+
 def source_config(chat):
     vault,sources=config()
     entry=sources.get(chat)
@@ -73,9 +91,10 @@ def update(db,row,state,reason=""):
 def process(db,row,call=api,download=fetch_audio,inspect=inspect_audio):
     vault,_=config();entry=source_config(row["chat"])
     if not entry or not vault: raise ValueError("Source not approved")
-    if row["protected"] and row["chat"]!=vault: raise ValueError("Protected external source; request publisher delivery")
     if row["size"]>LIMIT: raise ValueError("File exceeds cloud limit")
     sid,n=parse(row["caption"],entry["aliases"])
+    vault=storage_target(vault,sid,row["chat"])
+    if row["protected"] and row["chat"]!=vault: raise ValueError("Protected external source; request publisher delivery")
     if not db.execute("SELECT 1 FROM stories WHERE id=? AND licensed=1",(sid,)).fetchone(): raise ValueError("Story not licensed")
     old=db.execute("SELECT story_id,number FROM telegram_audio WHERE file_unique=?",(row["file_unique"],)).fetchone()
     if old:
@@ -110,7 +129,8 @@ def playback(db,sid,n,sha):
     vault,_=config()
     if not vault: raise ValueError("Vault disabled")
     row=db.execute("SELECT file_id,vault_chat FROM telegram_audio WHERE story_id=? AND number=?",(sid,n)).fetchone()
-    if not row or row["vault_chat"]!=vault: raise ValueError("Vault item missing")
+    if not row or row["vault_chat"] not in {vault,*story_routes(vault).values()}: raise ValueError("Vault item missing")
+    if row["vault_chat"]!=vault and story_routes(vault).get(sid)!=row["vault_chat"]: raise ValueError("Vault story mismatch")
     data=fetch_audio(row["file_id"])
     if hashlib.sha256(data).hexdigest()!=sha: raise ValueError("Vault audio checksum mismatch")
     return io.BytesIO(data)

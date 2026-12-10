@@ -69,3 +69,5 @@ No live commerce is authorized by this checklist. No Pocket FM credential collec
 ## Primary Telegram audio vault
 - Implemented: authorized channel-post queue, exact title/episode aliases, MP3 integrity and duplicate checks, protected private vault copy, entitled range playback without persistent server audio. Live configuration and tests pending.
 - Existing historical audio must be supplied through authorized reposts; protected third-party posts are held. Cloud file limit 20 MB. No general private bot history access. No absolute anti-copy guarantee.
+
+- Implemented: Hybrid Telegram vault routing using optional dedicated story-channel mapping, common fallback, in-place owned archive indexing and channel/story mismatch rejection. Live channels not configured.
