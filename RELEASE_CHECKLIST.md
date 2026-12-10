@@ -18,3 +18,6 @@ Updated 2026-12-10. Code does not equal live readiness.
 4. Configure verified Stars prices; run authorized test checkout and refund with real Telegram provider, validate dual approval, wrong amount and duplicate protection, review exception handling, verify payments off until merchant chooses launch.
 5. Configure original AI model endpoints only if hardware supports them; review Tamil narration and original rights before publishing. Official partner feeds/login are blocked until documented provider access is granted.
 6. Merge only after latest CI and deployment review; no claim of live publishing until observed on actual server.
+
+## Backup update
+Independent backup of current Telegram audio/video assets is now supported by explicit `PRIVATE_BACKUP_REMOTE_ENABLED=true` when running private_backup.py against a separate filesystem. SHA-256 validated content-addressed blobs; failure prevents a complete snapshot claim. Restore verifies the remote blobs and copies them into a new isolated recovery directory. Existing metadata-only snapshots remain supported. Recovered bytes are not automatically re-uploaded or linked to a new bot; operator recovery of channel references and actual separate-volume scheduling remain required. Cloud getFile limits still apply. No live backup was performed.

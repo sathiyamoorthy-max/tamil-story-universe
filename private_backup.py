@@ -9,7 +9,7 @@ from store import connect
 def digest(path):
     with path.open("rb") as f: return hashlib.file_digest(f,"sha256").hexdigest()
 
-def backup(db_path,media_root,destination):
+def backup(db_path,media_root,destination,include_remote=False,download=None):
     source=Path(db_path).resolve();media=Path(media_root).resolve();dest=Path(destination).resolve()
     if dest==source.parent or dest.is_relative_to(source.parent) or dest.is_relative_to(media): raise ValueError("Use a separate backup directory")
     if not dest.is_dir() or not source.is_file(): raise ValueError("Backup destination or database unavailable")
@@ -18,9 +18,11 @@ def backup(db_path,media_root,destination):
     snap=Path(tempfile.mkdtemp(prefix=".snapshot-",dir=dest))
     try:
         with connect(source) as db,sqlite3.connect(snap/"store.db") as target: db.backup(target)
+        from remote_backup import remote_rows,backup_remote
         with sqlite3.connect(snap/"store.db") as target:
             if target.execute("PRAGMA integrity_check").fetchone()[0]!="ok": raise ValueError("Database integrity check failed")
             rows=target.execute("SELECT e.path,e.digest,t.file_id FROM episodes e LEFT JOIN telegram_audio t ON t.story_id=e.story_id AND t.number=e.number").fetchall()
+            remote_items=remote_rows(target)
         blob=dest/"media";blob.mkdir(exist_ok=True)
         remote=0
         for rel,expected,file_id in rows:
@@ -40,7 +42,14 @@ def backup(db_path,media_root,destination):
                 if digest(temp)!=expected: raise ValueError("Media checksum mismatch")
                 os.replace(temp,out)
             finally: temp.unlink(missing_ok=True)
-        (snap/"manifest.json").write_text(json.dumps({"episodes":len(rows),"telegram_references":remote,"database_sha256":digest(snap/"store.db"),"created":int(time.time())}))
+        manifest={"episodes":len(rows),"telegram_references":remote,"database_sha256":digest(snap/"store.db"),"created":int(time.time()),"remote_video_references":sum(r[2]=="video" for r in remote_items),"remote_media_complete":False}
+        if include_remote:
+            if download is None:
+                from telegram_vault import fetch_audio
+                download=fetch_audio
+            manifest["remote_media_count"]=backup_remote(remote_items,dest/"remote-media",download)
+            manifest["remote_media_complete"]=True
+        (snap/"manifest.json").write_text(json.dumps(manifest))
         final=dest/("snapshot-"+time.strftime("%Y%m%dT%H%M%SZ",time.gmtime())+"-"+snap.name[-8:])
         snap.rename(final)
         return final
@@ -49,4 +58,4 @@ def backup(db_path,media_root,destination):
         raise
 
 if __name__=="__main__":
-    print(backup(os.environ["STORY_DB"],os.environ["MEDIA_ROOT"],os.environ["PRIVATE_BACKUP_DIR"]))
+    print(backup(os.environ["STORY_DB"],os.environ["MEDIA_ROOT"],os.environ["PRIVATE_BACKUP_DIR"],include_remote=os.getenv("PRIVATE_BACKUP_REMOTE_ENABLED","false").lower()=="true"))

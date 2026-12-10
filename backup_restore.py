@@ -17,6 +17,8 @@ def inspect(snapshot):
     with closing(sqlite3.connect(source.as_uri()+"?mode=ro&immutable=1",uri=True)) as db:
         if db.execute("PRAGMA integrity_check").fetchone()[0]!="ok": raise ValueError("Database integrity failed")
         has_vault=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='telegram_audio'").fetchone()
+        from remote_backup import remote_rows
+        remote_items=remote_rows(db) if m.get("remote_media_complete") is True else []
         rows=db.execute("SELECT e.path,e.digest,t.file_id FROM episodes e LEFT JOIN telegram_audio t ON t.story_id=e.story_id AND t.number=e.number" if has_vault else "SELECT path,digest,NULL FROM episodes").fetchall()
     if len(rows)!=m["episodes"]: raise ValueError("Episode count mismatch")
     root=(snap.parent/"media").resolve()
@@ -32,6 +34,9 @@ def inspect(snapshot):
         if not blob.is_relative_to(root) or not blob.is_file() or digest(blob)!=sha: raise ValueError("Media missing or corrupted")
         records.append((blob,rel,sha))
     if remote!=m.get("telegram_references",0): raise ValueError("Vault reference count mismatch")
+    if m.get("remote_media_complete") is True:
+        from remote_backup import verify_remote
+        verify_remote(remote_items,snap.parent/"remote-media",m)
     return source,records,m
 
 def restore(snapshot,target):
@@ -48,12 +53,21 @@ def restore(snapshot,target):
         for blob,rel,sha in records:
             out=media/rel;shutil.copyfile(blob,out)
             if digest(out)!=sha: raise ValueError("Restored media checksum mismatch")
+        if m.get("remote_media_complete") is True:
+            from remote_backup import remote_rows,verify_remote
+            with closing(sqlite3.connect(source.as_uri()+"?mode=ro&immutable=1",uri=True)) as db:
+                blobs=verify_remote(remote_rows(db),Path(snapshot).resolve().parent/"remote-media",m)
+            recovered=stage/"remote-media";recovered.mkdir()
+            for blob,rel,sha in blobs:
+                out=recovered/rel
+                if not out.exists():shutil.copyfile(blob,out)
+                if digest(out)!=sha:raise ValueError("Recovered remote media checksum mismatch")
         if dest.exists(): raise FileExistsError("Destination created during restore")
         # Reserve the target exclusively; no overwrite of existing data.
         dest.mkdir(mode=0o700,exist_ok=False)
         for child in stage.iterdir(): child.rename(dest/child.name)
         stage.rmdir()
-        return {"episodes":m["episodes"],"local_audio_verified":len(records),"telegram_references_only":m.get("telegram_references",0),"destination":str(dest)}
+        return {"episodes":m["episodes"],"local_audio_verified":len(records),"telegram_references_only":0 if m.get("remote_media_complete") is True else m.get("telegram_references",0),"remote_media_verified":m.get("remote_media_count",0),"destination":str(dest)}
     finally:
         if stage.exists(): shutil.rmtree(stage)
 
