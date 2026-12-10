@@ -4,10 +4,12 @@ from pathlib import Path
 from store import connect,init,settle,refund,allowed
 from combos import create_order,checkout_ready
 from subscriber_channel import invite,join
+import recurring
 TOKEN=os.environ["TELEGRAM_BOT_TOKEN"]
 URL=os.environ["MINIAPP_URL"]
 DB=os.getenv("STORY_DB","data/store.db")
 LIVE=os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true"
+RECURRING=LIVE and os.getenv("RECURRING_STARS_ENABLED","false")=="true"
 CALENDAR=os.getenv("CALENDAR_MONTH_ENABLED","false").lower()=="true"
 MONTH_DAYS=-1 if CALENDAR else 30
 MONTH_LABEL="until next calendar month (India time)" if CALENDAR else "30 days"
@@ -24,6 +26,9 @@ def handle(u,c):
         join(c,u["chat_join_request"],call);return
     if "pre_checkout_query" in u:
         q=u["pre_checkout_query"]
+        if str(q.get("invoice_payload","")).startswith("sub_"):
+            ok=recurring.precheckout(c,q,RECURRING)
+            call("answerPreCheckoutQuery",pre_checkout_query_id=q["id"],ok=ok,**({} if ok else {"error_message":"Subscription checkout unavailable"}));return
         row=c.execute("SELECT o.* FROM orders o WHERE o.id=? AND o.user_id=? AND o.stars=? AND o.paid=0 AND (o.story_id LIKE 'combo:%' OR EXISTS(SELECT 1 FROM stories s JOIN episodes e ON e.story_id=s.id WHERE s.licensed=1 AND (o.story_id=s.id OR o.story_id='*')))",(q["invoice_payload"],q["from"]["id"],q["total_amount"])).fetchone()
         ok=bool(LIVE and row and q["currency"]=="XTR")
         if ok and row["story_id"].startswith("combo:"): ok=checkout_ready(c,row["id"])
@@ -38,6 +43,9 @@ def handle(u,c):
         return
     if "successful_payment" in m:
         p=m["successful_payment"]
+        if str(p.get("invoice_payload","")).startswith("sub_") or p.get("is_recurring"):
+            ok=recurring.receipt(c,uid,p,m["date"])
+            call("sendMessage",chat_id=chat,text="Subscription payment confirmed. Use /cancel_subscription to stop future renewal." if ok else "Subscription payment needs reconciliation. Contact @toonworldvsm2.");return
         if p["currency"]=="XTR" and settle(c,p["invoice_payload"],uid,p["total_amount"],p["telegram_payment_charge_id"]):
             call("sendMessage",chat_id=chat,text="Payment received. Open My Library in the app.")
         else: call("sendMessage",chat_id=chat,text="Payment needs support review. Contact @toonworldvsm2.")
@@ -79,6 +87,29 @@ def handle(u,c):
         order=uuid.uuid4().hex
         with c:c.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,s["id"],stars,MONTH_DAYS if s["plan"]=="monthly" else 0))
         call("sendInvoice",chat_id=chat,title=s["title"][:32],description="Story access; "+(MONTH_LABEL if s["plan"]=="monthly" else "lifetime"),payload=order,currency="XTR",provider_token="",prices=[{"label":"Story access","amount":stars}])
+    elif text and text[0]=="/subscribe":
+        if not RECURRING:
+            call("sendMessage",chat_id=chat,text="Recurring subscriptions are not enabled.");return
+        try:
+            stars=int(os.getenv("RECURRING_ALL_STARS","0"))
+            if not c.execute("SELECT 1 FROM stories s JOIN episodes e ON e.story_id=s.id WHERE s.licensed=1 LIMIT 1").fetchone():raise ValueError("No available stories")
+            ident=recurring.create(c,uid,stars)
+        except ValueError as e:
+            call("sendMessage",chat_id=chat,text=str(e));return
+        try:
+            link=call("createInvoiceLink",title="All Stories 30-day renewal",description="Automatically renews every 30 days at "+str(stars)+" Stars until canceled. Use /cancel_subscription to stop renewal. This is NOT a calendar-month pass.",payload=ident,provider_token="",currency="XTR",prices=[{"label":"30-day recurring access","amount":stars}],subscription_period=recurring.PERIOD)
+        except Exception:
+            # An unissued or uncertain invoice expires locally after fifteen minutes.
+            call("sendMessage",chat_id=chat,text="Invoice creation not confirmed. Try after 15 minutes or contact support.");return
+        call("sendMessage",chat_id=chat,text="Optional recurring plan: "+str(stars)+" Stars every 30 days. Pay only if you agree to renewal. Cancel future renewal with /cancel_subscription.",reply_markup={"inline_keyboard":[[{"text":"Review subscription","url":link}]]})
+    elif text and text[0]=="/cancel_subscription":
+        try:ok=recurring.cancel(c,uid,call)
+        except Exception:
+            call("sendMessage",chat_id=chat,text="Cancellation not confirmed. Check Telegram subscriptions or contact @toonworldvsm2.");return
+        call("sendMessage",chat_id=chat,text="Future renewal canceled. Current paid access lasts until its expiry." if ok else "No managed active subscription found.")
+    elif text and text[0]=="/subscription_status":
+        rows=c.execute("SELECT state,stars FROM recurring_subscriptions WHERE user_id=? ORDER BY created DESC LIMIT 5",(uid,)).fetchall()
+        call("sendMessage",chat_id=chat,text=("\n".join(r["state"]+" — "+str(r["stars"])+" Stars/30 days" for r in rows)) or "No recurring subscription.")
     elif text and text[0]=="/subscriber_channel":
         link=invite(c,uid,call)
         call("sendMessage",chat_id=chat,text="Request access within ten minutes:" if link else "Subscriber channel unavailable or no active all-story pass.",**({"reply_markup":{"inline_keyboard":[[{"text":"Request access","url":link}]]}} if link else {}))

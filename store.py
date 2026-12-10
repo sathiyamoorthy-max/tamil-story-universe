@@ -49,6 +49,8 @@ def init(db):
     init_sms(db)
     from subscriber_channel import init_members
     init_members(db)
+    from recurring import init_recurring
+    init_recurring(db)
     db.commit()
 
 def allowed(db,user,story,now=None):
