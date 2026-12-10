@@ -7,9 +7,10 @@ def fold(s):
     return " ".join(unicodedata.normalize("NFKC",str(s or "")).casefold().split())
 def matches(query,*fields):
     return all(any(token in fold(field) for field in fields) for token in fold(query).split())
-def metadata(db,sid):
+def metadata(db,sid,uid=None):
     from payment_review import packages
-    return {"aliases":[r[0] for r in db.execute("SELECT alias FROM story_title_aliases WHERE story_id=?",(sid,))],"packages":packages(db,sid)}
+    from release_services import preview_list
+    return {"previews":preview_list(db,sid,uid),"aliases":[r[0] for r in db.execute("SELECT alias FROM story_title_aliases WHERE story_id=?",(sid,))],"packages":packages(db,sid)}
 def save(db,uid,sid,kind,episode,seconds,completed=False,now=None):
     if kind not in ("audio","video") or not isinstance(sid,str) or type(episode)!=int or not 1<=episode<=1000000 or type(seconds)!=int or not 0<=seconds<=86400 or type(completed)!=bool:raise ValueError("Invalid progress")
     now=int(time.time()) if now is None else now

@@ -5,6 +5,7 @@ import payment_review as review
 from owner_controls import payments_open
 def init_release(db):
     db.executescript("""
+    CREATE TABLE IF NOT EXISTS free_previews(story_id TEXT REFERENCES stories(id),kind TEXT NOT NULL CHECK(kind IN ('audio','video')),number INTEGER NOT NULL,PRIMARY KEY(story_id,kind));
     CREATE TABLE IF NOT EXISTS miniapp_invoices(order_id TEXT PRIMARY KEY REFERENCES orders(id),created INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS support_tickets(id TEXT PRIMARY KEY,user_id INTEGER NOT NULL,topic TEXT NOT NULL,message TEXT NOT NULL,created INTEGER NOT NULL,state TEXT NOT NULL DEFAULT 'open',reply TEXT NOT NULL DEFAULT '',updated INTEGER NOT NULL);
     """)
@@ -48,3 +49,25 @@ def answer(db,actor,ident,reply):
         db.execute("BEGIN IMMEDIATE")
         if not db.execute("UPDATE support_tickets SET reply=?,state='answered',updated=? WHERE id=? AND state='open'",(reply.strip(),int(time.time()),ident)).rowcount:raise ValueError("Open ticket not found")
         audit(db,actor,"support_reply",ident,{"answered":True})
+
+def set_preview(db,actor,sid,kind,number,enabled):
+    from owner_controls import owner,audit
+    owner(actor)
+    if kind not in ("audio","video") or type(number)!=int or not 1<=number<=1000000 or type(enabled)!=bool:raise ValueError("Invalid preview")
+    table="visible_audio" if kind=="audio" else "visible_video"
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if enabled:
+            if not db.execute("SELECT 1 FROM stories s JOIN "+table+" e ON e.story_id=s.id WHERE s.id=? AND s.licensed=1 AND e.number=?",(sid,number)).fetchone():raise ValueError("Licensed visible episode required")
+            db.execute("INSERT INTO free_previews VALUES(?,?,?) ON CONFLICT(story_id,kind) DO UPDATE SET number=excluded.number",(sid,kind,number))
+        else:db.execute("DELETE FROM free_previews WHERE story_id=? AND kind=? AND number=?",(sid,kind,number))
+        audit(db,actor,"free_preview",sid,{"kind":kind,"episode":number,"enabled":enabled})
+def preview_allowed(db,uid,sid,kind,number):
+    from owner_controls import row,playback_open
+    if kind not in ("audio","video") or type(number)!=int:return False
+    if row(db,sid)["archived"] or not playback_open(db,uid,sid):return False
+    table="visible_audio" if kind=="audio" else "visible_video"
+    return bool(db.execute("SELECT 1 FROM free_previews p JOIN stories s ON s.id=p.story_id JOIN "+table+" e ON e.story_id=p.story_id AND e.number=p.number WHERE p.story_id=? AND p.kind=? AND p.number=? AND s.licensed=1",(sid,kind,number)).fetchone())
+def preview_list(db,sid,uid=None):
+    rows=[dict(r) for r in db.execute("SELECT kind,number FROM free_previews WHERE story_id=?",(sid,))]
+    return rows if uid is None else [r for r in rows if preview_allowed(db,uid,sid,r["kind"],r["number"])]
