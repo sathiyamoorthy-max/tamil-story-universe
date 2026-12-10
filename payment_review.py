@@ -66,6 +66,8 @@ def claim_checkout(db,order,query):
         if old:return old[0]==query
         target=db.execute("SELECT user_id,story_id,paid FROM orders WHERE id=?",(order,)).fetchone()
         if not target or target["paid"]:return False
+        from release_services import invoice_fresh
+        if not invoice_fresh(db,order):return False
         from business_controls import checkout_valid
         if not checkout_valid(db,order):return False
         from owner_controls import sale_open,playback_open,row

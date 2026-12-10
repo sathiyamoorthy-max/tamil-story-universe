@@ -16,6 +16,7 @@ import owner_controls as controls
 import business_controls as business
 import media_controls as media_control
 import customer_experience as customer
+import release_services as release
 from playback_access import access_state,guarded_stream
 from contextlib import closing
 
@@ -373,6 +374,48 @@ def set_series_package():
     uid=staff("pricing");v=action()
     try:
         with db() as c:review.set_package(c,uid,v.get("story_id"),v.get("plan"),v.get("rupees"),v.get("stars"))
+    except ValueError as e:return {"error":str(e)},400
+    return {"ok":True}
+@app.post("/api/checkout")
+def mini_checkout():
+    from telegram_vault import api as telegram_api
+    uid=user();v=action()
+    if session.get("method")!="telegram":abort(403)
+    try:
+        with closing(db()) as c:return release.invoice(c,uid,v.get("story_id"),v.get("plan"),v.get("stars"),telegram_api)
+    except ValueError as e:return {"error":str(e)},400
+    except Exception:return {"error":"Invoice creation unconfirmed; check My payments before retrying."},503
+@app.get("/api/renewal")
+def renewal_status():
+    uid=user()
+    with closing(db()) as c:
+        row=c.execute("SELECT enabled FROM renewal_preferences WHERE user_id=?",(uid,)).fetchone()
+        return {"enabled":bool(row and row[0]),"available":os.getenv("RENEWAL_REMINDERS_ENABLED","false")=="true"}
+@app.post("/api/renewal")
+def renewal_change():
+    uid=user();v=action()
+    if type(v.get("enabled"))!=bool:abort(400)
+    with db() as c:c.execute("INSERT INTO renewal_preferences VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled",(uid,int(v["enabled"])))
+    return {"enabled":v["enabled"]}
+@app.get("/api/tickets")
+def my_tickets():
+    uid=user()
+    with closing(db()) as c:return jsonify(release.my_tickets(c,uid))
+@app.post("/api/tickets")
+def create_ticket():
+    uid=user();v=action()
+    try:
+        with closing(db()) as c:return {"id":release.ticket(c,uid,v.get("topic"),v.get("message"))}
+    except ValueError as e:return {"error":str(e)},400
+@app.get("/api/owner/inbox")
+def owner_inbox():
+    uid=owner_user()
+    with closing(db()) as c:return release.inbox(c,uid)
+@app.post("/api/owner/inbox")
+def owner_reply():
+    uid=owner_user();v=action()
+    try:
+        with closing(db()) as c:release.answer(c,uid,v.get("id"),v.get("reply"))
     except ValueError as e:return {"error":str(e)},400
     return {"ok":True}
 @app.get("/api/myorders")
