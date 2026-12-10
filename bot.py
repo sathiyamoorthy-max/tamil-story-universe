@@ -14,7 +14,7 @@ URL=os.environ["MINIAPP_URL"]
 DB=os.getenv("STORY_DB","data/store.db")
 LIVE=os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true"
 RECURRING=False # New automatic renewals disabled while two-person review is required.
-CALENDAR=os.getenv("CALENDAR_MONTH_ENABLED","false").lower()=="true"
+CALENDAR=True # New monthly purchases always expire at next IST month boundary.
 MONTH_DAYS=-1 if CALENDAR else 30
 MONTH_LABEL="until next calendar month (India time)" if CALENDAR else "30 days"
 PRICES=json.loads(os.getenv("STAR_PRICES_JSON","{}"))

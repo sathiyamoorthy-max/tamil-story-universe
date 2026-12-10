@@ -12,6 +12,8 @@ import sms_auth
 import local_assistant
 import payment_review as review
 import video_library
+from playback_access import access_state,guarded_stream
+from contextlib import closing
 
 app=Flask(__name__)
 app.secret_key=os.environ["APP_SECRET"]
@@ -262,6 +264,33 @@ def payment_approval():
         with db() as c:state,customer=review.approve(c,uid,v.get("order_id"))
     except ValueError as e:return {"error":str(e)},400
     return {"state":state}
+@app.get("/api/access/<sid>")
+def playback_status(sid):
+    uid=user()
+    with closing(db()) as c: result=access_state(c,uid,sid)
+    result["session_until"]=session["until"]
+    return result
+def protected_media(response,uid,sid):
+    with closing(db()) as c: grant=access_state(c,uid,sid)
+    if not grant["allowed"]:
+        response.close();abort(403)
+    deadline=min(session["until"],grant["expires_at"] or session["until"])
+    session_id=session.get("sid","")
+    single=os.getenv("ONE_SESSION_ENABLED","false").lower()=="true"
+    def check():
+        try:
+            with closing(db()) as c:
+                if not allowed(c,uid,sid):return False
+                if single:
+                    row=c.execute("SELECT session_id FROM login_sessions WHERE user_id=?",(uid,)).fetchone()
+                    if not row or not secrets.compare_digest(row[0],session_id):return False
+            return True
+        except Exception:return False
+    original=response.response
+    response.response=guarded_stream(original,check,deadline=deadline)
+    response.direct_passthrough=False
+    if hasattr(original,"close"):response.call_on_close(original.close)
+    return response
 @app.get("/api/videos/<sid>")
 def videos(sid):
     uid=user()
@@ -279,7 +308,7 @@ def watch(sid,number):
         try:media=video_library.playback(c,sid,number)
         except (ValueError,OSError,RuntimeError):abort(503)
         if not allowed(c,uid,sid):abort(403)
-    return send_file(media,mimetype="video/mp4",conditional=True,as_attachment=False,download_name="episode.mp4")
+    return protected_media(send_file(media,mimetype="video/mp4",conditional=True,as_attachment=False,download_name="episode.mp4"),uid,sid)
 @app.get("/api/admin/vault")
 def vault_report():
     if str(user())!=os.getenv("ADMIN_TELEGRAM_ID","") or session.get("method")!="telegram": abort(403)
@@ -309,10 +338,10 @@ def listen(sid,number):
                 fmt=c.execute("SELECT mime FROM vault_audio_format WHERE story_id=? AND number=?",(sid,number)).fetchone()
                 if not allowed(c,uid,sid): abort(403)
         except (ValueError,OSError,RuntimeError): abort(503)
-        return send_file(audio,mimetype=fmt[0] if fmt else "audio/mpeg",conditional=True,as_attachment=False,download_name="episode.m4a" if fmt and fmt[0]=="audio/mp4" else "episode.mp3")
+        return protected_media(send_file(audio,mimetype=fmt[0] if fmt else "audio/mpeg",conditional=True,as_attachment=False,download_name="episode.m4a" if fmt and fmt[0]=="audio/mp4" else "episode.mp3"),uid,sid)
     p=(MEDIA/row["path"]).resolve()
     if not p.is_relative_to(MEDIA) or not p.is_file(): abort(404)
-    return send_file(p,mimetype="audio/mpeg",conditional=True,as_attachment=False)
+    return protected_media(send_file(p,mimetype="audio/mpeg",conditional=True,as_attachment=False),uid,sid)
 if __name__=="__main__":
     Path(DB).parent.mkdir(parents=True,exist_ok=True)
     with db() as c: init(c)
