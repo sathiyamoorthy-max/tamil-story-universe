@@ -53,3 +53,6 @@ Owner may designate one visible licensed audio episode and one video episode per
 
 ## Global customer checkout
 All Stories and Combo packages now appear in Account and use the same Mini App Stars invoice flow with server price and current eligibility checks. Combo membership is snapshotted into the order; owner changes cannot alter already purchased combos. Existing lifetime scope is checked and unresolved payments are not blindly retried. Still requires provider live verification. No real purchase made.
+
+## Release testing and verification
+Added HTTP preview isolation tests and optional Node syntax test for inline Mini App JavaScript. Existing active customers can open renewal package options. Current branch is a release candidate; do not interpret test success as live payment or production readiness. See RELEASE_CHECKLIST.md for remaining engineering and external dependencies.

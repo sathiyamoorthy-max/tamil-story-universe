@@ -8,7 +8,8 @@ def customer_orders(db,uid,now=None):
       FROM orders o LEFT JOIN stories s ON s.id=o.story_id LEFT JOIN payment_review p ON p.order_id=o.id
       LEFT JOIN grants g ON g.charge=p.charge AND g.user_id=o.user_id
       LEFT JOIN checkout_claims c ON c.order_id=o.id
-      WHERE o.user_id=? AND (p.order_id IS NOT NULL OR c.order_id IS NOT NULL OR o.paid=1)
+      LEFT JOIN miniapp_invoices i ON i.order_id=o.id
+      WHERE o.user_id=? AND (p.order_id IS NOT NULL OR c.order_id IS NOT NULL OR o.paid=1 OR i.created>strftime('%s','now')-900)
       ORDER BY COALESCE(p.received,0) DESC,o.rowid DESC LIMIT 50""",(uid,)).fetchall()
     out=[]
     for r in rows:

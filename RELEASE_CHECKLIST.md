@@ -1,0 +1,20 @@
+# Tamil Story Universe — release candidate checklist
+Updated 2026-12-10. Code does not equal live readiness.
+## Implemented in candidate (verify latest CI)
+- Customer: catalogue/search, audio/video/original filters, favorites, resume, auto-next, playback speed, sleep timer, library, account, order history, configured single/all/combo Stars checkout, owner-selected free previews, optional renewal reminders and support ticket inbox.
+- Commerce: rolling weekly 7 days/monthly 30 days/lifetime, genuine Stars receipt + independent admin then owner, refund-aware new renewal ledger, price snapshots, duplicate checkout, access expiry, per-customer block, no client-side access grant.
+- Owner: series drafts, renames, rights attestation, prices, sale/playback toggles, archive/restore, per-episode hide/restore, verified private destination and historic routes, authorized publisher alias mapping, review queue, permissions, audit, global offers, support replies.
+## Engineering not complete — do not claim otherwise
+- Provider-backed payment exception resolution and live refund reconciliation; abandoned claims are held, not blindly retried. Historical grants without ledger metadata may need manual reconciliation. No automatic recurring charges for new customers.
+- Direct private media replacement with versioning, permanent purge with backup and retention policy; current hide/restore is intentional safe removal.
+- Large media (Telegram cloud retrieval limit), local Bot API/private media gateway, streaming capacity/DRM limitations, independent complete remote media backup.
+- Independent website UPI QR checkout (not inside Telegram) and actual payment provider integration; no screenshot-only grants.
+- Full Tamil transliteration, polished browser/device UI testing, some staff delegation/report controls, provider/model tests and catalogue metadata.
+- Original studio inference/audio QA, long-form video rendering and external publishing validation; existing modules are partial.
+## External setup required for release
+1. Configure Oracle instance, HTTPS domain, private DB/media directory, offsite backup, server secrets, owner Telegram ID and distinct reviewer, bot token and public/authorized private channel memberships. No credentials in GitHub.
+2. Verify actual distribution rights and import authorized existing media; no scraping private bots or unauthorized provider accounts.
+3. Run CI, isolated staging migration/backup/restore and restart; confirm live Telegram media playback and expiry. Test with real permitted MP3/M4A/MP4 fixtures, range requests, hidden media, duplicate and permission boundaries.
+4. Configure verified Stars prices; run authorized test checkout and refund with real Telegram provider, validate dual approval, wrong amount and duplicate protection, review exception handling, verify payments off until merchant chooses launch.
+5. Configure original AI model endpoints only if hardware supports them; review Tamil narration and original rights before publishing. Official partner feeds/login are blocked until documented provider access is granted.
+6. Merge only after latest CI and deployment review; no claim of live publishing until observed on actual server.
