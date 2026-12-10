@@ -1,0 +1,97 @@
+"""Owner + independent admin review of genuine Telegram Stars receipts.
+User-provided screenshots and transaction numbers cannot grant access.
+"""
+import os,time,uuid
+def init_review(db):
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS series_packages(story_id TEXT REFERENCES stories(id),plan TEXT CHECK(plan IN ('monthly','lifetime')),rupees INTEGER NOT NULL CHECK(rupees>0),stars INTEGER NOT NULL CHECK(stars>0),enabled INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(story_id,plan));
+    CREATE TABLE IF NOT EXISTS payment_review(order_id TEXT PRIMARY KEY REFERENCES orders(id),user_id INTEGER NOT NULL,stars INTEGER NOT NULL,charge TEXT UNIQUE NOT NULL,received INTEGER NOT NULL,state TEXT NOT NULL DEFAULT 'pending',admin_by INTEGER,owner_by INTEGER,activated INTEGER);
+    CREATE TABLE IF NOT EXISTS checkout_claims(order_id TEXT PRIMARY KEY REFERENCES orders(id),query_id TEXT UNIQUE NOT NULL);
+    """)
+def identities():
+    owner=os.getenv("OWNER_TELEGRAM_ID") or os.getenv("ADMIN_TELEGRAM_ID","")
+    raw=os.getenv("PAYMENT_ADMIN_IDS","").split(",")
+    admins={int(x.strip()) for x in raw if x.strip().isdigit() and int(x.strip())>0}
+    if not owner.isdigit() or int(owner)<=0:return None,set()
+    owner=int(owner);return owner,admins-{owner}
+def role(uid):
+    owner,admins=identities()
+    return "owner" if uid==owner else "admin" if uid in admins else None
+def configured():
+    owner,admins=identities()
+    return owner is not None and bool(admins)
+def set_package(db,actor,sid,plan,rupees,stars):
+    if role(actor) not in ("owner","admin"):raise ValueError("Staff only")
+    if plan not in ("monthly","lifetime") or type(rupees)!=int or type(stars)!=int or not 1<=rupees<=1000000 or not 1<=stars<=100000:raise ValueError("Invalid price or plan")
+    if not db.execute("SELECT 1 FROM stories WHERE id=?",(sid,)).fetchone():raise ValueError("Unknown story")
+    with db:db.execute("INSERT INTO series_packages VALUES(?,?,?,?,1) ON CONFLICT(story_id,plan) DO UPDATE SET rupees=excluded.rupees,stars=excluded.stars,enabled=1",(sid,plan,rupees,stars))
+def packages(db,sid):
+    return [dict(r) for r in db.execute("SELECT plan,rupees,stars FROM series_packages WHERE story_id=? AND enabled=1 ORDER BY plan",(sid,))]
+def ready(db,sid):
+    return bool(db.execute("SELECT 1 FROM stories s WHERE s.id=? AND s.licensed=1 AND (EXISTS(SELECT 1 FROM episodes e WHERE e.story_id=s.id) OR EXISTS(SELECT 1 FROM video_assets v WHERE v.story_id=s.id))",(sid,)).fetchone())
+def create(db,uid,sid,plan,calendar=False):
+    if not configured():raise ValueError("Two distinct reviewers must be configured")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        row=db.execute("SELECT stars FROM series_packages WHERE story_id=? AND plan=? AND enabled=1",(sid,plan)).fetchone()
+        if not row or not ready(db,sid):raise ValueError("Package unavailable")
+        if db.execute("SELECT 1 FROM payment_review WHERE user_id=? AND state='pending' AND order_id IN (SELECT id FROM orders WHERE story_id=?)",(uid,sid)).fetchone():raise ValueError("Payment already under review")
+        order=uuid.uuid4().hex
+        days=(-1 if calendar else 30) if plan=="monthly" else 0
+        db.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,sid,row[0],days))
+        return order,row[0],days
+def claim_checkout(db,order,query):
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        old=db.execute("SELECT query_id FROM checkout_claims WHERE order_id=?",(order,)).fetchone()
+        if old:return old[0]==query
+        db.execute("INSERT INTO checkout_claims VALUES(?,?)",(order,query))
+        return True
+def record(db,uid,p,now=None):
+    now=int(time.time()) if now is None else now
+    charge=p.get("telegram_payment_charge_id");order=p.get("invoice_payload");stars=p.get("total_amount")
+    if p.get("currency")!="XTR" or not isinstance(charge,str) or not charge or type(stars)!=int or stars<=0 or not isinstance(order,str):return False
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        row=db.execute("SELECT * FROM orders WHERE id=? AND user_id=? AND stars=?",(order,uid,stars)).fetchone()
+        if not row or db.execute("SELECT 1 FROM refunds WHERE charge=?",(charge,)).fetchone():return False
+        prev=db.execute("SELECT * FROM payment_review WHERE order_id=?",(order,)).fetchone()
+        if prev:return prev["charge"]==charge and prev["user_id"]==uid and prev["state"]!="refunded"
+        if row["paid"] or db.execute("SELECT 1 FROM grants WHERE charge=?",(charge,)).fetchone() or db.execute("SELECT 1 FROM payment_review WHERE charge=?",(charge,)).fetchone():return False
+        db.execute("INSERT INTO payment_review(order_id,user_id,stars,charge,received) VALUES(?,?,?,?,?)",(order,uid,stars,charge,now))
+        return True
+def approve(db,actor,order,now=None):
+    from features import month_end
+    now=int(time.time()) if now is None else now
+    r=role(actor)
+    if not configured() or not r:raise ValueError("Independent reviewers required")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        row=db.execute("SELECT p.*,o.story_id,o.days,o.paid FROM payment_review p JOIN orders o ON o.id=p.order_id WHERE p.order_id=?",(order,)).fetchone()
+        if not row:raise ValueError("Payment not found")
+        if row["state"]=="active":return "active",row["user_id"]
+        if row["state"]!="pending" or row["paid"] or actor==row["user_id"]:raise ValueError("Payment cannot be approved")
+        if db.execute("SELECT 1 FROM refunds WHERE charge=?",(row["charge"],)).fetchone():raise ValueError("Payment refunded")
+        field="owner_by" if r=="owner" else "admin_by"
+        db.execute("UPDATE payment_review SET "+field+"=? WHERE order_id=?",(actor,order))
+        approvals=db.execute("SELECT admin_by,owner_by FROM payment_review WHERE order_id=?",(order,)).fetchone()
+        if not approvals[0] or not approvals[1] or approvals[0]==approvals[1]:return "pending",row["user_id"]
+        # Both approvals, exact genuine receipt, and current license are required.
+        sid=row["story_id"]
+        items=db.execute("SELECT story_id FROM combo_order_items WHERE order_id=?",(order,)).fetchall()
+        if sid.startswith("combo:"):
+            if not items or not all(ready(db,x[0]) for x in items):raise ValueError("Combo unavailable")
+        elif sid=="*":
+            if not db.execute("SELECT 1 FROM stories WHERE licensed=1 AND (EXISTS(SELECT 1 FROM episodes e WHERE e.story_id=stories.id) OR EXISTS(SELECT 1 FROM video_assets v WHERE v.story_id=stories.id))").fetchone():raise ValueError("No eligible stories")
+        elif not ready(db,sid):raise ValueError("Story unavailable")
+        expiry=None if row["days"]==0 else month_end(now) if row["days"]==-1 else now+row["days"]*86400
+        db.execute("INSERT INTO grants(user_id,story_id,expires,charge) VALUES(?,?,?,?)",(row["user_id"],sid,expiry,row["charge"]))
+        db.executemany("INSERT INTO combo_grant_items VALUES(?,?)",((row["charge"],x[0]) for x in items))
+        db.execute("UPDATE orders SET paid=1 WHERE id=?",(order,))
+        db.execute("UPDATE payment_review SET state='active',activated=? WHERE order_id=?",(now,order))
+        return "active",row["user_id"]
+def refunded(db,charge,uid):
+    with db:db.execute("UPDATE payment_review SET state='refunded' WHERE charge=? AND user_id=?",(charge,uid))
+def pending(db,actor):
+    if not role(actor):raise ValueError("Staff only")
+    return [dict(r) for r in db.execute("SELECT p.order_id,p.user_id,p.stars,p.admin_by,p.owner_by,p.received,o.story_id FROM payment_review p JOIN orders o ON o.id=p.order_id WHERE p.state='pending' ORDER BY received LIMIT 100")]

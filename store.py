@@ -55,6 +55,10 @@ def init(db):
     init_vault(db)
     from chat_library import init_chat
     init_chat(db)
+    from payment_review import init_review
+    init_review(db)
+    from video_library import init_video
+    init_video(db)
     from local_assistant import init_ai
     init_ai(db)
     db.commit()

@@ -10,6 +10,8 @@ from rewards import balance,redeem,claim_promo
 import email_auth
 import sms_auth
 import local_assistant
+import payment_review as review
+import video_library
 
 app=Flask(__name__)
 app.secret_key=os.environ["APP_SECRET"]
@@ -234,6 +236,50 @@ def promo_redeem():
     try:
         with db() as c: return {"story_id":claim_promo(c,uid,v.get("code"))}
     except ValueError: return {"error":"Code unavailable or already claimed"},400
+def staff():
+    uid=user()
+    if session.get("method")!="telegram" or not review.role(uid):abort(403)
+    return uid
+@app.get("/api/packages/<sid>")
+def series_packages(sid):
+    user()
+    with db() as c:return jsonify(review.packages(c,sid))
+@app.post("/api/admin/package")
+def set_series_package():
+    uid=staff();v=action()
+    try:
+        with db() as c:review.set_package(c,uid,v.get("story_id"),v.get("plan"),v.get("rupees"),v.get("stars"))
+    except ValueError as e:return {"error":str(e)},400
+    return {"ok":True}
+@app.get("/api/admin/payments")
+def payment_queue():
+    uid=staff()
+    with db() as c:return jsonify(review.pending(c,uid))
+@app.post("/api/admin/payment/approve")
+def payment_approval():
+    uid=staff();v=action()
+    try:
+        with db() as c:state,customer=review.approve(c,uid,v.get("order_id"))
+    except ValueError as e:return {"error":str(e)},400
+    return {"state":state}
+@app.get("/api/videos/<sid>")
+def videos(sid):
+    uid=user()
+    with db() as c:
+        if not allowed(c,uid,sid):abort(403)
+        a=request.args.get("start",1,type=int);b=request.args.get("end",a+9,type=int)
+        if not 1<=a<=b<=1000000 or b-a>99:abort(400)
+        return jsonify([dict(r) for r in c.execute("SELECT number FROM video_assets WHERE story_id=? AND number BETWEEN ? AND ? ORDER BY number",(sid,a,b))])
+@app.get("/watch/<sid>/<int:number>")
+def watch(sid,number):
+    uid=user()
+    with db() as c:
+        if not allowed(c,uid,sid):abort(403)
+        if not c.execute("SELECT 1 FROM video_assets WHERE story_id=? AND number=?",(sid,number)).fetchone():abort(404)
+        try:media=video_library.playback(c,sid,number)
+        except (ValueError,OSError,RuntimeError):abort(503)
+        if not allowed(c,uid,sid):abort(403)
+    return send_file(media,mimetype="video/mp4",conditional=True,as_attachment=False,download_name="episode.mp4")
 @app.get("/api/admin/vault")
 def vault_report():
     if str(user())!=os.getenv("ADMIN_TELEGRAM_ID","") or session.get("method")!="telegram": abort(403)
