@@ -6,6 +6,7 @@ from store import connect,init
 from import_episode import ingest
 from studio_qa import compare
 from studio_mix import mix_music
+from studio_guard import render_identity,check_render_identity
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -161,6 +162,13 @@ def process(job):
     atomic(job/"continuity.json",json.dumps(continuity,ensure_ascii=False).encode())
     if os.getenv("STUDIO_CONTINUITY_QA","false")=="true" and not continuity["passed"]:
         state(job,status="needs_revision",continuity=continuity);return
+    settings={k:os.getenv(k,"") for k in ("STUDIO_TTS_URL","STUDIO_VOICE_SPEED","STUDIO_BGM_TRACK","STUDIO_BGM_GAIN","STUDIO_BGM_RIGHTS_CONFIRMED")}
+    if settings["STUDIO_BGM_TRACK"]:
+        music_root=(ROOT/"licensed_music").resolve()
+        music=(music_root/settings["STUDIO_BGM_TRACK"]).resolve()
+        if not music.is_relative_to(music_root) or not music.is_file(): raise ValueError("Invalid track")
+        with music.open("rb") as f: settings["music_digest"]=hashlib.file_digest(f,"sha256").hexdigest()
+    check_render_identity(job,render_identity(text,settings))
     duration=synthesize(text,job) if not (job/"audio.mp3").exists() else None
     report=audio_qa(text,job)
     atomic(job/"qa.json",json.dumps(report,indent=2).encode())

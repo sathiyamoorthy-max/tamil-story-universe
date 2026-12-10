@@ -6,6 +6,7 @@ from pathlib import Path
 from store import connect,init,allowed
 from import_episode import ingest
 from source_trust import verify_manifest
+from genres import classify
 logging.basicConfig(level=logging.INFO)
 DB=Path(os.getenv("STORY_DB","data/store.db"))
 ROOT=DB.parent
@@ -20,7 +21,7 @@ def import_catalogue(db, source):
             if not title or len(title)>200 or s["kind"] not in ("human","ai","unknown") or s["plan"] not in ("monthly","lifetime") or type(s["price"]) is not int or s["price"]<0:
                 raise ValueError("Invalid catalogue record")
             sid=hashlib.sha256(title.casefold().encode()).hexdigest()[:20]
-            db.execute("INSERT INTO stories(id,title,kind,plan,price,author,studio,genre) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET author=excluded.author,studio=excluded.studio,genre=excluded.genre",(sid,title,s["kind"],s["plan"],s["price"],s.get("author"),s.get("studio"),s.get("genre")))
+            db.execute("INSERT INTO stories(id,title,kind,plan,price,author,studio,genre) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET author=COALESCE(excluded.author,stories.author),studio=COALESCE(excluded.studio,stories.studio),genre=COALESCE(stories.genre,excluded.genre)",(sid,title,s["kind"],s["plan"],s["price"],s.get("author"),s.get("studio"),s.get("genre") or classify(s.get("description"))))
             expected=s.get("expected_episodes",[])
             if not isinstance(expected,list) or len(expected)>100000 or any(type(n)!=int or not 0<n<=1000000 for n in expected): raise ValueError("Invalid expected episodes")
             db.executemany("INSERT OR IGNORE INTO expected_episodes VALUES(?,?)",((sid,n) for n in expected))

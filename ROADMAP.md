@@ -37,7 +37,7 @@ Status: Implemented = code exists, not live verified; Partial = further developm
 - Implemented: Favourite stories
 - Implemented: Listening history API
 - Implemented: Story request system
-- Pending: Automatic genre classification
+- Partial: Conservative automatic genre suggestions from trusted descriptions; semantic classifier pending
 - Partial: Author/studio directory UI, no dedicated profile pages
 - Implemented: Trending stories list UI/API
 
