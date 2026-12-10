@@ -1,0 +1,84 @@
+"""Tamil chat catalogue and episode selection; media stays in entitled Mini App."""
+import re,time,json,os
+from urllib.parse import urlsplit,urlunsplit,parse_qsl,urlencode
+from store import allowed
+PAGE=10
+def init_chat(db):
+    db.execute("CREATE TABLE IF NOT EXISTS chat_story_selection(user_id INTEGER PRIMARY KEY,story_id TEXT,expires INTEGER)")
+def range_value(text):
+    m=re.fullmatch(r"([0-9]{1,7})(?:\s*[-–]\s*([0-9]{1,7}))?",text.strip())
+    if not m: raise ValueError("Invalid range")
+    a,b=int(m[1]),int(m[2] or m[1])
+    if not 1<=a<=b<=1000000 or b-a>=100: raise ValueError("Choose 1–100 episodes")
+    return a,b
+def player_url(url,sid,a,b):
+    u=urlsplit(url)
+    if u.scheme!="https" or not u.hostname or u.username or u.password: raise ValueError("HTTPS player required")
+    query=[(k,v) for k,v in parse_qsl(u.query) if k not in ("story","start","end")]
+    return urlunsplit((u.scheme,u.netloc,u.path,urlencode(query+[("story",sid),("start",a),("end",b)]),""))
+def send(call,chat,text,buttons=None):
+    kw={"chat_id":chat,"text":text,"protect_content":True}
+    if buttons: kw["reply_markup"]={"inline_keyboard":buttons}
+    return call("sendMessage",**kw)
+def catalogue(db,uid,chat,call,page=0,search=None):
+    rows=db.execute("SELECT id,title FROM stories WHERE licensed=1 AND EXISTS(SELECT 1 FROM episodes e WHERE e.story_id=stories.id) ORDER BY title,id").fetchall()
+    if search: rows=[r for r in rows if search.casefold() in r["title"].casefold()]
+    page=max(0,min(page,max(0,(len(rows)-1)//PAGE)))
+    buttons=[[{"text":("🔓 " if allowed(db,uid,r["id"]) else "🔒 ")+r["title"][:65],"callback_data":"story:"+r["id"]}] for r in rows[page*PAGE:(page+1)*PAGE]]
+    if not search:
+        nav=[]
+        if page: nav.append({"text":"◀","callback_data":"lib:"+str(page-1)})
+        if (page+1)*PAGE<len(rows): nav.append({"text":"▶","callback_data":"lib:"+str(page+1)})
+        if nav: buttons.append(nav)
+    buttons.append([{"text":"My Library / Player","web_app":{"url":os.environ["MINIAPP_URL"]}}])
+    send(call,chat,"📚 தமிழ் Story Universe\nகதையைத் தேர்வு செய்யுங்கள் அல்லது பெயரை அனுப்புங்கள்.\nகிடைக்கும் கதைகள்: "+str(len(rows)),buttons)
+def card(db,uid,chat,sid,call):
+    row=db.execute("SELECT title FROM stories WHERE id=? AND licensed=1",(sid,)).fetchone()
+    if not row: send(call,chat,"கதை கிடைக்கவில்லை.");return
+    stats=db.execute("SELECT COUNT(*),MIN(number),MAX(number) FROM episodes WHERE story_id=?",(sid,)).fetchone()
+    unlocked=allowed(db,uid,sid)
+    prev=db.execute("SELECT episode FROM progress WHERE user_id=? AND story_id=? ORDER BY updated DESC LIMIT 1",(uid,sid)).fetchone() if unlocked else None
+    text="📖 "+row["title"]+"\n\nமொழி: தமிழ்\n🎧 Audio episodes: "+str(stats[0])
+    if stats[0]: text+=" (Ep "+str(stats[1])+" – "+str(stats[2])+")"
+    text+="\n"+("🔓 Access active" if unlocked else "🔒 Access required")
+    buttons=[]
+    if unlocked:
+        text+="\nகடைசியாக கேட்டது: "+("Ep "+str(prev[0]) if prev else "இன்னும் தொடங்கவில்லை")+"\n\nஎபிசோடு எண்ணை அனுப்பவும்: 1-10 அல்லது 505 (அதிகபட்சம் 100)."
+        with db: db.execute("INSERT INTO chat_story_selection VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET story_id=excluded.story_id,expires=excluded.expires",(uid,sid,int(time.time())+3600))
+    else:
+        with db: db.execute("DELETE FROM chat_story_selection WHERE user_id=?",(uid,))
+        text+="\nவாங்குவதற்கு /buy "+sid
+    buttons.append([{"text":"📚 Story list","callback_data":"lib:0"}])
+    # Optional operator-supplied Telegram photo ID, no external cover harvesting.
+    covers=json.loads(os.getenv("STORY_COVER_FILE_IDS_JSON","{}"))
+    cover=covers.get(sid) if isinstance(covers,dict) else None
+    if isinstance(cover,str) and re.fullmatch(r"[A-Za-z0-9_-]{10,512}",cover):
+        call("sendPhoto",chat_id=chat,photo=cover,caption=text[:1024],protect_content=True,reply_markup={"inline_keyboard":buttons})
+    else: send(call,chat,text,buttons)
+def callback(db,q,call):
+    m=q.get("message",{});uid=q.get("from",{}).get("id");chat=m.get("chat",{})
+    if chat.get("type")!="private" or chat.get("id")!=uid: return False
+    data=q.get("data","")
+    if not isinstance(data,str) or not (data.startswith("story:") or data.startswith("lib:")):return False
+    call("answerCallbackQuery",callback_query_id=q["id"])
+    if data.startswith("story:"):card(db,uid,uid,data[6:],call)
+    elif re.fullmatch(r"lib:\d{1,6}",data):catalogue(db,uid,uid,call,int(data[4:]))
+    return True
+def message(db,uid,chat,text,call):
+    text=text.strip()
+    if text=="/library" or text=="/start" or text.startswith("/start ref_"):
+        catalogue(db,uid,chat,call);return True
+    if not text or text.startswith("/"):return False
+    if re.fullmatch(r"[0-9\s–-]+",text):
+        row=db.execute("SELECT story_id FROM chat_story_selection WHERE user_id=? AND expires>?",(uid,int(time.time()))).fetchone()
+        if not row: send(call,chat,"முதலில் /library மூலம் கதையைத் தேர்வு செய்யுங்கள்.");return True
+        sid=row[0]
+        if not allowed(db,uid,sid):send(call,chat,"Access expired. Renew your story pass.");return True
+        try:a,b=range_value(text)
+        except ValueError:send(call,chat,"1-10 அல்லது 505 போல அனுப்புங்கள். அதிகபட்சம் 100.");return True
+        count=db.execute("SELECT COUNT(*) FROM episodes WHERE story_id=? AND number BETWEEN ? AND ?",(sid,a,b)).fetchone()[0]
+        if not count:send(call,chat,"இந்த range-ல் எபிசோடுகள் கிடைக்கவில்லை.");return True
+        send(call,chat,f"🎧 Ep {a}–{b}: {count} கிடைக்கும் எபிசோடுகள். கீழே Play அழுத்துங்கள்.",[[{"text":"▶ பாதுகாப்பான Player","web_app":{"url":player_url(os.environ["MINIAPP_URL"],sid,a,b)}}]])
+        return True
+    if len(text)<=150:catalogue(db,uid,chat,call,search=text);return True
+    return False

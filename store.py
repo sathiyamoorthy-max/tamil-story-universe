@@ -53,6 +53,8 @@ def init(db):
     init_recurring(db)
     from telegram_vault import init_vault
     init_vault(db)
+    from chat_library import init_chat
+    init_chat(db)
     from local_assistant import init_ai
     init_ai(db)
     db.commit()

@@ -5,6 +5,7 @@ from store import connect,init,settle,refund,allowed
 from combos import create_order,checkout_ready
 from subscriber_channel import invite,join
 import recurring
+import chat_library
 from telegram_vault import enqueue as vault_enqueue
 TOKEN=os.environ["TELEGRAM_BOT_TOKEN"]
 URL=os.environ["MINIAPP_URL"]
@@ -23,6 +24,8 @@ def call(method,**data):
     if not result["ok"]: raise RuntimeError(method)
     return result["result"]
 def handle(u,c):
+    if "callback_query" in u:
+        chat_library.callback(c,u["callback_query"],call);return
     if "channel_post" in u:
         vault_enqueue(c,u["channel_post"]);return
     if "chat_join_request" in u:
@@ -58,6 +61,7 @@ def handle(u,c):
         raw=text[1][4:]
         if raw.isdecimal() and len(raw)<=16 and int(raw)!=uid and not c.execute("SELECT 1 FROM orders WHERE user_id=?",(uid,)).fetchone():
             with c: c.execute("INSERT OR IGNORE INTO referrals VALUES(?,?)",(uid,int(raw)))
+    if chat_library.message(c,uid,chat,m.get("text",""),call): return
     if text and text[0]=="/referral":
         name=call("getMe")["username"]
         call("sendMessage",chat_id=chat,text="Your referral link: https://t.me/"+name+"?start=ref_"+str(uid));return
@@ -144,7 +148,7 @@ if __name__=="__main__":
     c=connect(DB);init(c);offset=0
     while True:
         try:
-            for u in call("getUpdates",offset=offset,timeout=25,allowed_updates=["message","pre_checkout_query","chat_join_request","channel_post"]):
+            for u in call("getUpdates",offset=offset,timeout=25,allowed_updates=["message","pre_checkout_query","chat_join_request","channel_post","callback_query"]):
                 handle(u,c);offset=u["update_id"]+1
         except Exception as e:
             print(type(e).__name__,flush=True);time.sleep(5)
