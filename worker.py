@@ -9,6 +9,7 @@ from source_trust import verify_manifest
 from genres import classify
 from subscriber_channel import revoke_expired,reminders,telegram_call
 from meta_marketing import tick as meta_tick
+from publisher_sync import tick as publisher_tick
 logging.basicConfig(level=logging.INFO)
 DB=Path(os.getenv("STORY_DB","data/store.db"))
 ROOT=DB.parent
@@ -90,6 +91,8 @@ def tick():
             revoke_expired(db,telegram_call)
             reminders(db,telegram_call)
         if os.getenv("AUTHORIZED_SOURCE_ENABLED","false").lower()!="true": return
+        try: publisher_tick(db,ROOT)
+        except Exception as exc: logging.warning("Publisher sync held: %s",type(exc).__name__)
         import_catalogue(db,ROOT/"authorized_catalogue.json")
         for manifest in sorted(inbox.glob("*.json")):
             try:

@@ -4,12 +4,12 @@ Status: Implemented = code exists, not live verified; Partial = further developm
 ## P0
 - Blocked: Pocket FM authorized API integration
 - Blocked: Pocket FM mobile/email official account login
-- Partial: All Tamil stories automatic discovery (trusted local feed)
+- Partial: Local catalogue and optional authenticated remote HTTPS publisher discovery; real publisher feed required
 - Partial: Complete AI & human catalogue (110 initial unique names; spelling/variants unverified)
-- Partial: Authenticated publisher manifest and trusted inbox; external source API pending
+- Partial: Authenticated remote publisher feed, signed media download with checksum, trusted inbox and retry/quarantine; provider integration pending
 - Partial: Optional ASR transcript comparison against authenticated reference text; live model and semantic matching unverified
 - Partial: Audio fingerprint (decoded PCM hash, no fuzzy matching)
-- Partial: Expected-episode feed ingestion and missing report; recovery requires provider
+- Partial: Expected-episode index, missing report and signed feed recovery for available media; real provider test pending
 
 ## P1
 - Partial: First-party email and optional Twilio SMS OTP for existing Telegram-linked users; provider tests/new-account onboarding pending
