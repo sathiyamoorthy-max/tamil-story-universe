@@ -15,12 +15,45 @@ def invoice(db,uid,sid,plan,stars,call,now=None):
     if type(stars)!=int or stars<1 or not isinstance(sid,str) or plan not in ("weekly","monthly","lifetime"):raise ValueError("Invalid package")
     if db.execute("""SELECT 1 FROM orders o JOIN miniapp_invoices i ON i.order_id=o.id LEFT JOIN payment_review p ON p.order_id=o.id WHERE o.user_id=? AND o.story_id=? AND o.paid=0 AND p.order_id IS NULL AND i.created>?""",(uid,sid,now-900)).fetchone():raise ValueError("An invoice was recently opened. Wait or check My payments before paying again.")
     order,amount,days=review.create(db,uid,sid,plan,expected_stars=stars)
-    with db:db.execute("INSERT INTO miniapp_invoices VALUES(?,?)",(order,now))
     title=db.execute("SELECT title FROM stories WHERE id=?",(sid,)).fetchone()[0]
+    return issue_invoice(db,order,amount,days,title,call,now)
+def issue_invoice(db,order,amount,days,title,call,now):
+    with db:db.execute("INSERT INTO miniapp_invoices VALUES(?,?)",(order,now))
     link=call("createInvoiceLink",title=title[:32],description=("Lifetime" if days==0 else str(days)+" days")+"; access after independent admin and owner approval",payload=order,provider_token="",currency="XTR",prices=[{"label":"Story access","amount":amount}])
     u=urlsplit(link if isinstance(link,str) else "")
     if u.scheme!="https" or u.netloc!="t.me" or not (u.path.startswith("/$") or u.path.startswith("/invoice/")):raise ValueError("Unexpected invoice URL")
     return {"order_id":order,"url":link,"stars":amount,"days":days}
+def public_offers(db,uid):
+    from business_controls import offers,PLANS
+    from owner_controls import sale_open,playback_open
+    out=[]
+    for kind in ("all","combo"):
+        for key,o in offers(db,kind).items():
+            if not o["enabled"]:continue
+            ids=o["stories"] if kind=="combo" else [x[0] for x in db.execute("SELECT id FROM stories WHERE licensed=1")]
+            eligible=[sid for sid in ids if review.ready(db,sid) and sale_open(db,sid) and playback_open(db,uid,sid)]
+            if not eligible or (kind=="combo" and len(eligible)!=len(ids)):continue
+            out.append({"kind":kind,"key":key,"plan":o["plan"],"stars":o["stars"],"days":PLANS[o["plan"]],"title":"All Stories" if kind=="all" else key,"story_titles":[db.execute("SELECT title FROM stories WHERE id=?",(sid,)).fetchone()[0] for sid in eligible] if kind=="combo" else []})
+    return out
+def global_invoice(db,uid,kind,key,stars,call,now=None):
+    from business_controls import offers,PLANS
+    from combos import create_order
+    import hashlib
+    now=int(time.time()) if now is None else now
+    if not payments_open(db,os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true") or not review.configured(db):raise ValueError("New payments unavailable")
+    if kind not in ("all","combo") or not isinstance(key,str) or type(stars)!=int:raise ValueError("Invalid offer")
+    current=next((o for o in public_offers(db,uid) if o["kind"]==kind and o["key"]==key),None)
+    if not current or current["stars"]!=stars:raise ValueError("Offer changed or unavailable")
+    offer=offers(db,kind)[key]
+    scope="*" if kind=="all" else "combo:"+key+":"+hashlib.sha256("\0".join(sorted(offer["stories"])).encode()).hexdigest()[:24]
+    if db.execute("SELECT 1 FROM grants WHERE user_id=? AND story_id IN (?, '*') AND revoked=0 AND expires IS NULL",(uid,scope)).fetchone():raise ValueError("You already own lifetime access")
+    if db.execute("""SELECT 1 FROM orders o LEFT JOIN payment_review p ON p.order_id=o.id LEFT JOIN checkout_claims c ON c.order_id=o.id LEFT JOIN miniapp_invoices i ON i.order_id=o.id WHERE o.user_id=? AND o.story_id=? AND o.paid=0 AND (p.state IN ('pending','held') OR (p.order_id IS NULL AND (c.order_id IS NOT NULL OR i.created>?)))""",(uid,scope,now-900)).fetchone():raise ValueError("Existing payment needs confirmation")
+    days=PLANS[offer["plan"]]
+    if kind=="combo":order,amount,_=create_order(db,uid,key,offer,30)
+    else:
+        order=uuid.uuid4().hex;amount=stars
+        with db:db.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,scope,amount,days))
+    return issue_invoice(db,order,amount,days,current["title"],call,now)
 def invoice_fresh(db,order,now=None):
     now=int(time.time()) if now is None else now
     row=db.execute("SELECT created FROM miniapp_invoices WHERE order_id=?",(order,)).fetchone()

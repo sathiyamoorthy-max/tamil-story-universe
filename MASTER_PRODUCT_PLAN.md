@@ -50,3 +50,6 @@ Mini App single-series Stars checkout uses provider createInvoiceLink and openIn
 
 ## Free preview safety
 Owner may designate one visible licensed audio episode and one video episode per series as free previews. Preview access requires a logged-in user, respects archive/hide/license/playback/user-block controls, and is checked during streaming and player heartbeat. It grants no subscription, no paid episode list, no auto-next and no paid history; explicit preview URLs are distinct. No previews enabled by default. A designated episode is a full free episode, not an automatically clipped excerpt.
+
+## Global customer checkout
+All Stories and Combo packages now appear in Account and use the same Mini App Stars invoice flow with server price and current eligibility checks. Combo membership is snapshotted into the order; owner changes cannot alter already purchased combos. Existing lifetime scope is checked and unresolved payments are not blindly retried. Still requires provider live verification. No real purchase made.

@@ -377,13 +377,19 @@ def set_series_package():
         with db() as c:review.set_package(c,uid,v.get("story_id"),v.get("plan"),v.get("rupees"),v.get("stars"))
     except ValueError as e:return {"error":str(e)},400
     return {"ok":True}
+@app.get("/api/offers")
+def customer_offers():
+    uid=user()
+    with closing(db()) as c:return jsonify(release.public_offers(c,uid))
 @app.post("/api/checkout")
 def mini_checkout():
     from telegram_vault import api as telegram_api
     uid=user();v=action()
     if session.get("method")!="telegram":abort(403)
     try:
-        with closing(db()) as c:return release.invoice(c,uid,v.get("story_id"),v.get("plan"),v.get("stars"),telegram_api)
+        with closing(db()) as c:
+            if v.get("kind") in ("all","combo"):return release.global_invoice(c,uid,v.get("kind"),v.get("key"),v.get("stars"),telegram_api)
+            return release.invoice(c,uid,v.get("story_id"),v.get("plan"),v.get("stars"),telegram_api)
     except ValueError as e:return {"error":str(e)},400
     except Exception:return {"error":"Invoice creation unconfirmed; check My payments before retrying."},503
 @app.get("/api/renewal")

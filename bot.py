@@ -57,7 +57,7 @@ def handle(u,c):
         if str(q.get("invoice_payload","")).startswith("sub_"):
             ok=recurring.precheckout(c,q,RECURRING)
             call("answerPreCheckoutQuery",pre_checkout_query_id=q["id"],ok=ok,**({} if ok else {"error_message":"Subscription checkout unavailable"}));return
-        row=c.execute("SELECT o.* FROM orders o WHERE o.id=? AND o.user_id=? AND o.stars=? AND o.paid=0 AND (o.story_id LIKE 'combo:%' OR EXISTS(SELECT 1 FROM stories s WHERE s.licensed=1 AND (o.story_id=s.id OR o.story_id='*') AND (EXISTS(SELECT 1 FROM episodes e WHERE e.story_id=s.id) OR EXISTS(SELECT 1 FROM video_assets v WHERE v.story_id=s.id))))",(q["invoice_payload"],q["from"]["id"],q["total_amount"])).fetchone()
+        row=c.execute("SELECT o.* FROM orders o WHERE o.id=? AND o.user_id=? AND o.stars=? AND o.paid=0 AND (o.story_id LIKE 'combo:%' OR EXISTS(SELECT 1 FROM stories s WHERE s.licensed=1 AND (o.story_id=s.id OR o.story_id='*') AND (EXISTS(SELECT 1 FROM visible_audio e WHERE e.story_id=s.id) OR EXISTS(SELECT 1 FROM visible_video v WHERE v.story_id=s.id))))",(q["invoice_payload"],q["from"]["id"],q["total_amount"])).fetchone()
         ok=bool(controls.payments_open(c,LIVE) and review.configured(c) and row and q["currency"]=="XTR")
         if ok and row["story_id"].startswith("combo:"): ok=checkout_ready(c,row["id"])
         if ok:ok=review.claim_checkout(c,row["id"],q["id"])
@@ -120,7 +120,7 @@ def handle(u,c):
         call("sendMessage",chat_id=chat,text="Your referral link: https://t.me/"+name+"?start=ref_"+str(uid));return
     if text and text[0]=="/all" and len(text)==2 and text[1] in PLAN_DAYS:
         plan=text[1];offer=business.offers(c,"all").get(plan,{});stars=offer.get("stars") if offer.get("enabled") else None
-        ready=c.execute("SELECT 1 FROM stories s JOIN episodes e ON e.story_id=s.id WHERE s.licensed=1 LIMIT 1").fetchone()
+        ready=any(review.ready(c,r[0]) and controls.sale_open(c,r[0]) for r in c.execute("SELECT id FROM stories WHERE licensed=1"))
         if not controls.payments_open(c,LIVE) or not review.configured(c) or not ready or type(stars)!=int or stars<=0:
             call("sendMessage",chat_id=chat,text="All-story offer not available.");return
         if CALENDAR and plan=="monthly" and c.execute("SELECT 1 FROM grants WHERE user_id=? AND story_id='*' AND revoked=0 AND (expires IS NULL OR expires>?)",(uid,int(time.time()))).fetchone():
