@@ -10,6 +10,7 @@ from genres import classify
 from subscriber_channel import revoke_expired,reminders,telegram_call
 from meta_marketing import tick as meta_tick
 from publisher_sync import tick as publisher_tick
+from local_assistant import remember_description,genre_tick
 logging.basicConfig(level=logging.INFO)
 DB=Path(os.getenv("STORY_DB","data/store.db"))
 ROOT=DB.parent
@@ -25,6 +26,7 @@ def import_catalogue(db, source):
                 raise ValueError("Invalid catalogue record")
             sid=hashlib.sha256(title.casefold().encode()).hexdigest()[:20]
             db.execute("INSERT INTO stories(id,title,kind,plan,price,author,studio,genre) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET author=COALESCE(excluded.author,stories.author),studio=COALESCE(excluded.studio,stories.studio),genre=COALESCE(stories.genre,excluded.genre)",(sid,title,s["kind"],s["plan"],s["price"],s.get("author"),s.get("studio"),s.get("genre") or classify(s.get("description"))))
+            remember_description(db,sid,s.get("description"))
             expected=s.get("expected_episodes",[])
             if not isinstance(expected,list) or len(expected)>100000 or any(type(n)!=int or not 0<n<=1000000 for n in expected): raise ValueError("Invalid expected episodes")
             db.executemany("INSERT OR IGNORE INTO expected_episodes VALUES(?,?)",((sid,n) for n in expected))
@@ -94,6 +96,8 @@ def tick():
         try: publisher_tick(db,ROOT)
         except Exception as exc: logging.warning("Publisher sync held: %s",type(exc).__name__)
         import_catalogue(db,ROOT/"authorized_catalogue.json")
+        try:genre_tick(db)
+        except Exception:logging.warning("Local genre processing held")
         for manifest in sorted(inbox.glob("*.json")):
             try:
                 if manifest.is_symlink(): raise ValueError("symlink")

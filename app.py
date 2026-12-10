@@ -9,6 +9,7 @@ from features import recommendations, support_answer
 from rewards import balance,redeem,claim_promo
 import email_auth
 import sms_auth
+import local_assistant
 
 app=Flask(__name__)
 app.secret_key=os.environ["APP_SECRET"]
@@ -176,7 +177,11 @@ def admin_queue():
 @app.get("/api/recommendations")
 def recommend():
     uid=user()
-    with db() as c: return jsonify(recommendations(c,uid))
+    with db() as c:
+        rows=recommendations(c,uid)
+        genres=[r[0] for r in c.execute("SELECT DISTINCT s.genre FROM favourites f JOIN stories s ON s.id=f.story_id WHERE f.user_id=? AND s.genre IS NOT NULL LIMIT 10",(uid,))]
+        if local_assistant.enabled() and local_assistant.claim(c,uid):rows=local_assistant.rerank(rows,genres)
+        return jsonify(rows)
 @app.get("/api/people")
 def people():
     user()
@@ -188,6 +193,14 @@ def people():
 def support():
     user()
     return {"answer":support_answer(request.args.get("topic",""))}
+@app.post("/api/support/question")
+def support_question():
+    uid=user();v=action();question=v.get("question")
+    if not isinstance(question,str) or not 1<=len(question)<=400:abort(400)
+    if not local_assistant.enabled():return {"answer":support_answer("")}
+    with db() as c:
+        if not local_assistant.claim(c,uid):abort(429)
+    return {"answer":local_assistant.support(question)}
 @app.get("/api/notifications")
 def notification_state():
     uid=user()

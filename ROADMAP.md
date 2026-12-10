@@ -24,10 +24,10 @@ Status: Implemented = code exists, not live verified; Partial = further developm
 - Implemented: Optional noncash points wallet and story redemption, operator-configured offers
 - Partial: Referral attribution and operator-reviewed noncash credit; automatic abuse checks and cash payouts not implemented
 - Implemented: Limited-use promo codes and fixed-membership Stars combo orders; live purchase test pending
-- Partial: Content-based recommendations, no AI model
+- Implemented: Content-based recommendations and optional local-model ranking of allowed catalogue candidates; real model test pending
 - Implemented: Optional opt-in episode notifications, at-most-once attempts; live test pending
 - Partial: Authenticated report and queue UI/API, CLI; full controls pending
-- Partial: FAQ support UI, no AI model
+- Implemented: FAQ support and optional local-model question classification with vetted answers; real model test pending
 - Implemented: Optional official Graph API Facebook text/Instagram image daily promotion with rights gate and duplicate prevention; live account test pending
 
 ## P3
@@ -37,7 +37,7 @@ Status: Implemented = code exists, not live verified; Partial = further developm
 - Implemented: Favourite stories
 - Implemented: Listening history API
 - Implemented: Story request system
-- Partial: Conservative automatic genre suggestions from trusted descriptions; semantic classifier pending
+- Implemented: Keyword suggestions and optional bounded local semantic genre classification; real model test pending
 - Partial: Author/studio directory UI, no dedicated profile pages
 - Implemented: Trending stories list UI/API
 

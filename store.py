@@ -51,6 +51,8 @@ def init(db):
     init_members(db)
     from recurring import init_recurring
     init_recurring(db)
+    from local_assistant import init_ai
+    init_ai(db)
     db.commit()
 
 def allowed(db,user,story,now=None):

@@ -7,6 +7,7 @@ from pathlib import Path
 from source_trust import verify_manifest
 from import_episode import ingest
 from genres import classify
+from local_assistant import remember_description
 LOG=logging.getLogger(__name__)
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):raise ValueError("Publisher redirect rejected")
@@ -41,7 +42,7 @@ def validate_catalogue(publisher,records):
         if total>200000:raise ValueError("Feed episode index too large")
         for field in ("author","studio","genre"):
             if r.get(field) is not None and (not isinstance(r[field],str) or len(r[field])>200):raise ValueError("Invalid metadata")
-        prepared.append((sid,title.strip(),kind,plan,price,r.get("author"),r.get("studio"),r.get("genre") or classify(r.get("description")),expected))
+        prepared.append((sid,title.strip(),kind,plan,price,r.get("author"),r.get("studio"),r.get("genre") or classify(r.get("description")),expected,r.get("description")))
     return prepared
 def apply(db,feed,publisher,key,host,token,media_root,download=None,limit=10,now=None):
     now=int(time.time()) if now is None else now
@@ -53,8 +54,9 @@ def apply(db,feed,publisher,key,host,token,media_root,download=None,limit=10,now
     if not isinstance(episodes,list) or len(episodes)>10000:raise ValueError("Invalid episode list")
     db.execute("""CREATE TABLE IF NOT EXISTS publisher_import_log(story_id TEXT,number INTEGER,digest TEXT,state TEXT,attempts INTEGER,next_retry INTEGER,PRIMARY KEY(story_id,number,digest))""")
     with db:
-        for sid,title,kind,plan,price,author,studio,genre,expected in records:
+        for sid,title,kind,plan,price,author,studio,genre,expected,description in records:
             db.execute("""INSERT INTO stories(id,title,kind,plan,price,author,studio,genre) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,author=COALESCE(excluded.author,stories.author),studio=COALESCE(excluded.studio,stories.studio),genre=COALESCE(stories.genre,excluded.genre)""",(sid,title,kind,plan,price,author,studio,genre))
+            remember_description(db,sid,description)
             db.executemany("INSERT OR IGNORE INTO expected_episodes VALUES(?,?)",((sid,n) for n in expected))
     attempts=0
     for item in episodes:
