@@ -117,7 +117,7 @@ def handle(u,c):
         offers=review.packages(c,text[1])
         if offers:
             call("sendMessage",chat_id=chat,text="\n".join(x["plan"]+" — "+str(x["stars"])+" Stars: /package "+text[1]+" "+x["plan"] for x in offers));return
-        s=c.execute("SELECT * FROM stories WHERE id=? AND licensed=1 AND EXISTS(SELECT 1 FROM episodes WHERE story_id=stories.id)",(text[1],)).fetchone()
+        s=c.execute("SELECT * FROM stories WHERE id=? AND licensed=1 AND (EXISTS(SELECT 1 FROM episodes WHERE story_id=stories.id) OR EXISTS(SELECT 1 FROM video_assets WHERE story_id=stories.id))",(text[1],)).fetchone()
         stars=PRICES.get(text[1])
         if not LIVE or not review.configured() or not s or type(stars)!=int or stars<=0:
             call("sendMessage",chat_id=chat,text="This offer is not available yet.");return

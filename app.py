@@ -112,7 +112,7 @@ def sms_finish(purpose):
 def stories():
     uid=user()
     with db() as c:
-        return jsonify([dict(r,unlocked=allowed(c,uid,r["id"])) for r in c.execute("SELECT id,title,kind,plan,price,licensed,author,studio,genre FROM stories ORDER BY title")])
+        return jsonify([dict(r,unlocked=allowed(c,uid,r["id"]),audio_count=c.execute("SELECT COUNT(*) FROM episodes WHERE story_id=?",(r["id"],)).fetchone()[0],video_count=c.execute("SELECT COUNT(*) FROM video_assets WHERE story_id=?",(r["id"],)).fetchone()[0]) for r in c.execute("SELECT id,title,kind,plan,price,licensed,author,studio,genre FROM stories ORDER BY title")])
 @app.get("/api/admin/report")
 def admin_report():
     uid=user()
@@ -306,9 +306,10 @@ def listen(sid,number):
             with db() as c:
                 if not allowed(c,uid,sid): abort(403)
                 audio=playback(c,sid,number,row["digest"])
+                fmt=c.execute("SELECT mime FROM vault_audio_format WHERE story_id=? AND number=?",(sid,number)).fetchone()
                 if not allowed(c,uid,sid): abort(403)
         except (ValueError,OSError,RuntimeError): abort(503)
-        return send_file(audio,mimetype="audio/mpeg",conditional=True,as_attachment=False,download_name="episode.mp3")
+        return send_file(audio,mimetype=fmt[0] if fmt else "audio/mpeg",conditional=True,as_attachment=False,download_name="episode.m4a" if fmt and fmt[0]=="audio/mp4" else "episode.mp3")
     p=(MEDIA/row["path"]).resolve()
     if not p.is_relative_to(MEDIA) or not p.is_file(): abort(404)
     return send_file(p,mimetype="audio/mpeg",conditional=True,as_attachment=False)

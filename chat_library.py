@@ -21,7 +21,7 @@ def send(call,chat,text,buttons=None):
     if buttons: kw["reply_markup"]={"inline_keyboard":buttons}
     return call("sendMessage",**kw)
 def catalogue(db,uid,chat,call,page=0,search=None):
-    rows=db.execute("SELECT id,title FROM stories WHERE licensed=1 AND EXISTS(SELECT 1 FROM episodes e WHERE e.story_id=stories.id) ORDER BY title,id").fetchall()
+    rows=db.execute("SELECT id,title FROM stories WHERE licensed=1 AND (EXISTS(SELECT 1 FROM episodes e WHERE e.story_id=stories.id) OR EXISTS(SELECT 1 FROM video_assets v WHERE v.story_id=stories.id)) ORDER BY title,id").fetchall()
     if search: rows=[r for r in rows if search.casefold() in r["title"].casefold()]
     page=max(0,min(page,max(0,(len(rows)-1)//PAGE)))
     buttons=[[{"text":("🔓 " if allowed(db,uid,r["id"]) else "🔒 ")+r["title"][:65],"callback_data":"story:"+r["id"]}] for r in rows[page*PAGE:(page+1)*PAGE]]
@@ -36,10 +36,13 @@ def card(db,uid,chat,sid,call):
     row=db.execute("SELECT title FROM stories WHERE id=? AND licensed=1",(sid,)).fetchone()
     if not row: send(call,chat,"கதை கிடைக்கவில்லை.");return
     stats=db.execute("SELECT COUNT(*),MIN(number),MAX(number) FROM episodes WHERE story_id=?",(sid,)).fetchone()
+    vstats=db.execute("SELECT COUNT(*),MIN(number),MAX(number) FROM video_assets WHERE story_id=?",(sid,)).fetchone()
     unlocked=allowed(db,uid,sid)
     prev=db.execute("SELECT episode FROM progress WHERE user_id=? AND story_id=? ORDER BY updated DESC LIMIT 1",(uid,sid)).fetchone() if unlocked else None
     text="📖 "+row["title"]+"\n\nமொழி: தமிழ்\n🎧 Audio episodes: "+str(stats[0])
     if stats[0]: text+=" (Ep "+str(stats[1])+" – "+str(stats[2])+")"
+    text+="\n🎬 Video episodes: "+str(vstats[0])
+    if vstats[0]:text+=" (Ep "+str(vstats[1])+" – "+str(vstats[2])+")"
     text+="\n"+("🔓 Access active" if unlocked else "🔒 Access required")
     buttons=[]
     if unlocked:
@@ -48,6 +51,7 @@ def card(db,uid,chat,sid,call):
     else:
         with db: db.execute("DELETE FROM chat_story_selection WHERE user_id=?",(uid,))
         text+="\nவாங்குவதற்கு /buy "+sid
+    if unlocked and vstats[0]:buttons.append([{"text":"🎬 Video Player","web_app":{"url":player_url(os.environ["MINIAPP_URL"],sid,vstats[1],min(vstats[2],vstats[1]+99))+"&mode=video"}}])
     buttons.append([{"text":"📚 Story list","callback_data":"lib:0"}])
     # Optional operator-supplied Telegram photo ID, no external cover harvesting.
     covers=json.loads(os.getenv("STORY_COVER_FILE_IDS_JSON","{}"))

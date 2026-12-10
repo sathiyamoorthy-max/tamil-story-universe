@@ -71,3 +71,8 @@ No live commerce is authorized by this checklist. No Pocket FM credential collec
 - Existing historical audio must be supplied through authorized reposts; protected third-party posts are held. Cloud file limit 20 MB. No general private bot history access. No absolute anti-copy guarantee.
 
 - Implemented: Hybrid Telegram vault routing using optional dedicated story-channel mapping, common fallback, in-place owned archive indexing and channel/story mismatch rejection. Live channels not configured.
+
+## All-in-one media and pricing
+- Code: separate audio/video episodes, MP3/M4A/MP4 vault detection, Mini App video playback and chat video mode; actual Telegram media test pending.
+- Code: series monthly/lifetime packages and genuine Stars receipt queue with two distinct owner/admin approvals; live payment/refund testing pending.
+- Pending: independent website QR checkout with bank reconciliation; no UPI checkout inside Telegram; new recurring plans temporarily disabled under strict verification.

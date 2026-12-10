@@ -43,7 +43,7 @@ def source_config(chat):
 def parse(caption,aliases):
     # Full explicit title and one episode number; no guessing from arbitrary numbers.
     s=norm(caption)
-    m=re.fullmatch(r"(.+?)\s*[-–:|]?\s+(?:episode|ep\.?|எபிசோடு|அத்தியாயம்)\s*[:#-]?\s*(\d{1,6})(?:\.mp3)?",s)
+    m=re.fullmatch(r"(.+?)\s*[-–:|]?\s+(?:episode|ep\.?|எபிசோடு|அத்தியாயம்)\s*[:#-]?\s*(\d{1,6})(?:\.(?:mp3|m4a|mp4))?",s)
     if not m: raise ValueError("Unrecognized episode label")
     name=m[1].strip(" -–:|")
     ids={v for k,v in aliases.items() if isinstance(k,str) and isinstance(v,str) and norm(k)==name}
@@ -55,14 +55,15 @@ def parse_source(caption,aliases,chat,common):
     owners={channel:story for story,channel in story_routes(common).items()}
     owner=owners.get(chat)
     if owner and owner in aliases.values():
-        m=re.fullmatch(r"(?:(?:episode|ep\.?|எபிசோடு|அத்தியாயம்)\s*[:#-]?\s*)?(\d{1,6})(?:\.mp3)?",norm(caption))
+        m=re.fullmatch(r"(?:(?:episode|ep\.?|எபிசோடு|அத்தியாயம்)\s*[:#-]?\s*)?(\d{1,6})(?:\.(?:mp3|m4a|mp4))?",norm(caption))
         if m and 1<=int(m[1])<=1000000:
             return owner,int(m[1])
     return parse(caption,aliases)
 def enqueue(db,m):
     chat=str(m.get("chat",{}).get("id",""))
     if not source_config(chat): return False
-    audio=m.get("audio") or m.get("document") or {}
+    audio=m.get("audio") or m.get("video") or m.get("document") or {}
+    kind="video" if m.get("video") or str(audio.get("mime_type","")).startswith("video/") or str(audio.get("file_name","")).lower().endswith(".mp4") else "audio"
     if not audio.get("file_id") or not audio.get("file_unique_id"): return False
     caption=m.get("caption") or audio.get("file_name") or ""
     if not isinstance(caption,str): return False
@@ -70,6 +71,7 @@ def enqueue(db,m):
     protected=bool(m.get("has_protected_content") or m.get("chat",{}).get("has_protected_content"))
     with db:
         db.execute("INSERT OR IGNORE INTO telegram_inbox(chat,message,caption,file_id,file_unique,size,protected) VALUES(?,?,?,?,?,?,?)",(chat,m["message_id"],caption[:1000],audio["file_id"],audio["file_unique_id"],size if type(size)==int else 0,int(protected)))
+        db.execute("INSERT OR IGNORE INTO vault_media_kind VALUES(?,?,?)",(chat,m["message_id"],kind))
     return True
 def api(method,**data):
     token=os.environ["TELEGRAM_BOT_TOKEN"]
@@ -97,7 +99,7 @@ def inspect_audio(data):
     return hashlib.sha256(data).hexdigest(),fingerprint
 def update(db,row,state,reason=""):
     with db: db.execute("UPDATE telegram_inbox SET state=?,reason=? WHERE chat=? AND message=?",(state,reason,row["chat"],row["message"]))
-def process(db,row,call=api,download=fetch_audio,inspect=inspect_audio):
+def process(db,row,call=api,download=fetch_audio,inspect=None):
     vault,_=config();entry=source_config(row["chat"])
     if not entry or not vault: raise ValueError("Source not approved")
     if row["size"]>LIMIT: raise ValueError("File exceeds cloud limit")
@@ -111,7 +113,11 @@ def process(db,row,call=api,download=fetch_audio,inspect=inspect_audio):
         raise ValueError("Same file labelled as another episode")
     if db.execute("SELECT 1 FROM episodes WHERE story_id=? AND number=?",(sid,n)).fetchone(): raise ValueError("Episode already exists; conflict review")
     data=download(row["file_id"])
-    sha,pcm=inspect(data)
+    if inspect is None:
+        from video_library import media_probe
+        sha,mime,pcm=media_probe(data,"audio")
+    else:
+        sha,pcm=inspect(data);mime="audio/mpeg"
     if db.execute("SELECT 1 FROM episodes WHERE digest=?",(sha,)).fetchone() or db.execute("SELECT 1 FROM audio_fingerprints WHERE digest=?",(pcm,)).fetchone(): raise ValueError("Duplicate audio content")
     # An unknown outcome is held rather than copying twice.
     update(db,row,"copying")
@@ -124,13 +130,19 @@ def process(db,row,call=api,download=fetch_audio,inspect=inspect_audio):
         db.execute("INSERT INTO episodes VALUES(?,?,?,?)",(sid,n,sha,"telegram:"+sha))
         db.execute("INSERT INTO telegram_audio VALUES(?,?,?,?,?,?)",(sid,n,row["file_id"],row["file_unique"],vault,mid))
         db.execute("INSERT INTO audio_fingerprints VALUES(?,?,?)",(pcm,sid,n))
+        db.execute("INSERT INTO vault_audio_format VALUES(?,?,?)",(sid,n,mime))
         db.execute("INSERT OR IGNORE INTO episode_events VALUES(?,?,?)",(sid,n,int(time.time())))
         db.execute("UPDATE telegram_inbox SET state='stored',reason='' WHERE chat=? AND message=?",(row["chat"],row["message"]))
 def tick(db):
     vault,_=config()
     if not vault:return
     for row in db.execute("SELECT * FROM telegram_inbox WHERE state='queued' ORDER BY rowid LIMIT 5").fetchall():
-        try: process(db,row)
+        try:
+            kind=db.execute("SELECT kind FROM vault_media_kind WHERE chat=? AND message=?",(row["chat"],row["message"])).fetchone()
+            if kind and kind[0]=="video":
+                from video_library import ingest
+                ingest(db,row,api,fetch_audio)
+            else:process(db,row)
         except Exception as exc:
             # No exception text from network calls (may contain bot token).
             update(db,row,"review",str(exc)[:160] if isinstance(exc,ValueError) else type(exc).__name__)
