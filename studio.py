@@ -8,6 +8,7 @@ from studio_qa import compare
 from studio_mix import mix_music
 from studio_guard import render_identity,check_render_identity
 from studio_release import eligible
+from studio_cast import plan as voice_plan
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -57,12 +58,12 @@ def write_episode(title,bible,number,previous):
         raise ValueError("Script too short or not Tamil")
     return text.strip()
 def synthesize(script,job):
-    pieces=chunks(script)
+    pieces=voice_plan(script,os.getenv("STUDIO_DIALOGUE_VOICES","false")=="true")
     if not pieces or len(pieces)>250: raise ValueError("Invalid chunk count")
-    for i,part in enumerate(pieces):
+    for i,(profile,part) in enumerate(pieces):
         path=job/("part-%04d.wav"%i)
         if path.exists(): continue
-        data=post(os.environ["STUDIO_TTS_URL"],{"text":part},os.environ["STUDIO_TTS_TOKEN"],timeout=600,cap=32*1024*1024)
+        data=post(os.environ["STUDIO_TTS_URL"],{"text":part,"profile":profile},os.environ["STUDIO_TTS_TOKEN"],timeout=600,cap=32*1024*1024)
         if len(data)<44 or data[:4]!=b"RIFF" or data[8:12]!=b"WAVE": raise ValueError("Invalid TTS audio")
         atomic(path,data)
     listing=job/"parts.txt"
@@ -163,7 +164,7 @@ def process(job):
     atomic(job/"continuity.json",json.dumps(continuity,ensure_ascii=False).encode())
     if os.getenv("STUDIO_CONTINUITY_QA","false")=="true" and not continuity["passed"]:
         state(job,status="needs_revision",continuity=continuity);return
-    settings={k:os.getenv(k,"") for k in ("STUDIO_TTS_URL","STUDIO_VOICE_SPEED","STUDIO_BGM_TRACK","STUDIO_BGM_GAIN","STUDIO_BGM_RIGHTS_CONFIRMED")}
+    settings={k:os.getenv(k,"") for k in ("STUDIO_TTS_URL","STUDIO_VOICE_SPEED","STUDIO_BGM_TRACK","STUDIO_BGM_GAIN","STUDIO_BGM_RIGHTS_CONFIRMED","STUDIO_DIALOGUE_VOICES")}
     if settings["STUDIO_BGM_TRACK"]:
         music_root=(ROOT/"licensed_music").resolve()
         music=(music_root/settings["STUDIO_BGM_TRACK"]).resolve()
