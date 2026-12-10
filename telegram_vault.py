@@ -1,0 +1,116 @@
+"""Authorized Telegram audio vault. No history scraping or protected-source copying."""
+import os,re,json,time,hashlib,unicodedata,urllib.request,io,subprocess
+from pathlib import Path
+LIMIT=20*1024*1024
+def init_vault(db):
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS telegram_inbox(chat TEXT,message INTEGER,caption TEXT,file_id TEXT,file_unique TEXT,size INTEGER,protected INTEGER,state TEXT DEFAULT 'queued',reason TEXT,PRIMARY KEY(chat,message));
+    CREATE TABLE IF NOT EXISTS telegram_audio(story_id TEXT,number INTEGER,file_id TEXT NOT NULL,file_unique TEXT UNIQUE NOT NULL,vault_chat TEXT NOT NULL,vault_message INTEGER NOT NULL,PRIMARY KEY(story_id,number),FOREIGN KEY(story_id,number) REFERENCES episodes(story_id,number));
+    CREATE INDEX IF NOT EXISTS tg_queue_state ON telegram_inbox(state);
+    """)
+def norm(s):
+    return " ".join(unicodedata.normalize("NFKC",s).casefold().split())
+def config():
+    if os.getenv("TELEGRAM_VAULT_ENABLED","false")!="true": return None,{}
+    vault=os.getenv("TELEGRAM_VAULT_CHAT_ID","")
+    if not re.fullmatch(r"-100\d+",vault): return None,{}
+    sources=json.loads(os.getenv("TELEGRAM_VAULT_SOURCES_JSON","{}"))
+    if not isinstance(sources,dict): raise ValueError("Invalid sources")
+    return vault,sources
+def source_config(chat):
+    vault,sources=config()
+    entry=sources.get(chat)
+    if not vault or not isinstance(entry,dict) or not entry.get("rights_reference") or not isinstance(entry.get("aliases"),dict): return None
+    return entry
+def parse(caption,aliases):
+    # Full explicit title and one episode number; no guessing from arbitrary numbers.
+    s=norm(caption)
+    m=re.fullmatch(r"(.+?)\s*[-–:|]?\s+(?:episode|ep\.?|எபிசோடு|அத்தியாயம்)\s*[:#-]?\s*(\d{1,6})(?:\.mp3)?",s)
+    if not m: raise ValueError("Unrecognized episode label")
+    name=m[1].strip(" -–:|")
+    ids={v for k,v in aliases.items() if isinstance(k,str) and isinstance(v,str) and norm(k)==name}
+    n=int(m[2])
+    if len(ids)!=1 or not 1<=n<=1000000: raise ValueError("Ambiguous story or episode")
+    return ids.pop(),n
+def enqueue(db,m):
+    chat=str(m.get("chat",{}).get("id",""))
+    if not source_config(chat): return False
+    audio=m.get("audio") or m.get("document") or {}
+    if not audio.get("file_id") or not audio.get("file_unique_id"): return False
+    caption=m.get("caption") or audio.get("file_name") or ""
+    if not isinstance(caption,str): return False
+    size=audio.get("file_size",0)
+    protected=bool(m.get("has_protected_content") or m.get("chat",{}).get("has_protected_content"))
+    with db:
+        db.execute("INSERT OR IGNORE INTO telegram_inbox(chat,message,caption,file_id,file_unique,size,protected) VALUES(?,?,?,?,?,?,?)",(chat,m["message_id"],caption[:1000],audio["file_id"],audio["file_unique_id"],size if type(size)==int else 0,int(protected)))
+    return True
+def api(method,**data):
+    token=os.environ["TELEGRAM_BOT_TOKEN"]
+    req=urllib.request.Request("https://api.telegram.org/bot"+token+"/"+method,data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
+    with urllib.request.urlopen(req,timeout=25) as r: obj=json.load(r)
+    if not obj.get("ok"): raise RuntimeError("Telegram API rejected")
+    return obj["result"]
+def fetch_audio(file_id,call=api):
+    obj=call("getFile",file_id=file_id)
+    path=obj.get("file_path","")
+    if not isinstance(path,str) or not re.fullmatch(r"[a-zA-Z0-9_./-]+",path) or path.startswith("/") or ".." in path.split("/"): raise ValueError("Invalid Telegram file path")
+    if obj.get("file_size",0)>LIMIT: raise ValueError("Telegram cloud download limit")
+    url="https://api.telegram.org/file/bot"+os.environ["TELEGRAM_BOT_TOKEN"]+"/"+path
+    with urllib.request.urlopen(url,timeout=40) as r: data=r.read(LIMIT+1)
+    if not data or len(data)>LIMIT: raise ValueError("Invalid audio size")
+    return data
+def inspect_audio(data):
+    if not data or len(data)>LIMIT: raise ValueError("Invalid audio size")
+    r=subprocess.run(["ffprobe","-v","error","-f","mp3","-show_entries","stream=codec_name,codec_type","-of","json","pipe:0"],input=data,capture_output=True,timeout=60,check=True)
+    streams=json.loads(r.stdout).get("streams",[])
+    if not streams or any(x.get("codec_type")!="audio" or x.get("codec_name")!="mp3" for x in streams): raise ValueError("MP3 required")
+    result=subprocess.run(["ffmpeg","-nostdin","-v","error","-xerror","-f","mp3","-i","pipe:0","-map","0:a:0","-ac","1","-ar","16000","-f","hash","-hash","sha256","-"],input=data,capture_output=True,timeout=90,check=True)
+    fingerprint=result.stdout.decode().strip().split("=")[-1]
+    if not re.fullmatch(r"[a-f0-9]{64}",fingerprint): raise ValueError("Audio fingerprint invalid")
+    return hashlib.sha256(data).hexdigest(),fingerprint
+def update(db,row,state,reason=""):
+    with db: db.execute("UPDATE telegram_inbox SET state=?,reason=? WHERE chat=? AND message=?",(state,reason,row["chat"],row["message"]))
+def process(db,row,call=api,download=fetch_audio,inspect=inspect_audio):
+    vault,_=config();entry=source_config(row["chat"])
+    if not entry or not vault: raise ValueError("Source not approved")
+    if row["protected"] and row["chat"]!=vault: raise ValueError("Protected external source; request publisher delivery")
+    if row["size"]>LIMIT: raise ValueError("File exceeds cloud limit")
+    sid,n=parse(row["caption"],entry["aliases"])
+    if not db.execute("SELECT 1 FROM stories WHERE id=? AND licensed=1",(sid,)).fetchone(): raise ValueError("Story not licensed")
+    old=db.execute("SELECT story_id,number FROM telegram_audio WHERE file_unique=?",(row["file_unique"],)).fetchone()
+    if old:
+        if (old[0],old[1])==(sid,n): update(db,row,"duplicate");return
+        raise ValueError("Same file labelled as another episode")
+    if db.execute("SELECT 1 FROM episodes WHERE story_id=? AND number=?",(sid,n)).fetchone(): raise ValueError("Episode already exists; conflict review")
+    data=download(row["file_id"])
+    sha,pcm=inspect(data)
+    if db.execute("SELECT 1 FROM episodes WHERE digest=?",(sha,)).fetchone() or db.execute("SELECT 1 FROM audio_fingerprints WHERE digest=?",(pcm,)).fetchone(): raise ValueError("Duplicate audio content")
+    # An unknown outcome is held rather than copying twice.
+    update(db,row,"copying")
+    mid=row["message"]
+    if row["chat"]!=vault:
+        result=call("copyMessage",chat_id=vault,from_chat_id=row["chat"],message_id=mid,protect_content=True)
+        mid=result["message_id"]
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("INSERT INTO episodes VALUES(?,?,?,?)",(sid,n,sha,"telegram:"+sha))
+        db.execute("INSERT INTO telegram_audio VALUES(?,?,?,?,?,?)",(sid,n,row["file_id"],row["file_unique"],vault,mid))
+        db.execute("INSERT INTO audio_fingerprints VALUES(?,?,?)",(pcm,sid,n))
+        db.execute("INSERT OR IGNORE INTO episode_events VALUES(?,?,?)",(sid,n,int(time.time())))
+        db.execute("UPDATE telegram_inbox SET state='stored',reason='' WHERE chat=? AND message=?",(row["chat"],row["message"]))
+def tick(db):
+    vault,_=config()
+    if not vault:return
+    for row in db.execute("SELECT * FROM telegram_inbox WHERE state='queued' ORDER BY rowid LIMIT 5").fetchall():
+        try: process(db,row)
+        except Exception as exc:
+            # No exception text from network calls (may contain bot token).
+            update(db,row,"review",str(exc)[:160] if isinstance(exc,ValueError) else type(exc).__name__)
+def playback(db,sid,n,sha):
+    vault,_=config()
+    if not vault: raise ValueError("Vault disabled")
+    row=db.execute("SELECT file_id,vault_chat FROM telegram_audio WHERE story_id=? AND number=?",(sid,n)).fetchone()
+    if not row or row["vault_chat"]!=vault: raise ValueError("Vault item missing")
+    data=fetch_audio(row["file_id"])
+    if hashlib.sha256(data).hexdigest()!=sha: raise ValueError("Vault audio checksum mismatch")
+    return io.BytesIO(data)

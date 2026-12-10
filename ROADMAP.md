@@ -65,3 +65,7 @@ No live commerce is authorized by this checklist. No Pocket FM credential collec
 - Partial: Stock Tamil dialogue/narration voice profiles preserving script; actual multi-character casting and voice quality test pending.
 - Partial: Optional keyword-triggered licensed sound effects, chunk-time cues, and mixing; real audio quality validation pending.
 - Partial: Same-host concurrent studio job leases (1–4 workers), internal exact/approximate duplicate script checks and review artifact integrity; distributed GPU benchmarking and external originality assurance unavailable.
+
+## Primary Telegram audio vault
+- Implemented: authorized channel-post queue, exact title/episode aliases, MP3 integrity and duplicate checks, protected private vault copy, entitled range playback without persistent server audio. Live configuration and tests pending.
+- Existing historical audio must be supplied through authorized reposts; protected third-party posts are held. Cloud file limit 20 MB. No general private bot history access. No absolute anti-copy guarantee.

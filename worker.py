@@ -74,6 +74,7 @@ def promotion(db):
             if not json.load(response).get("ok"): raise RuntimeError("Promotion rejected")
     except Exception: logging.warning("Promotion not confirmed; check channel before retry")
 def tick():
+    from telegram_vault import tick as vault_tick
     inbox=ROOT/"inbox";inbox.mkdir(exist_ok=True)
     backups=ROOT/"backups";backups.mkdir(exist_ok=True)
     day=time.strftime("%Y-%m-%d",time.gmtime())
@@ -85,6 +86,8 @@ def tick():
             with sqlite3.connect(tmp) as target: db.backup(target)
             os.replace(tmp,dest)
             for old in sorted(backups.glob("*.db"))[:-14]: old.unlink()
+        try: vault_tick(db)
+        except Exception: logging.warning("Telegram vault configuration held")
         promotion(db)
         try: meta_tick(db,ROOT)
         except Exception: logging.warning("Meta marketing configuration failed")

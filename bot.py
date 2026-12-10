@@ -5,6 +5,7 @@ from store import connect,init,settle,refund,allowed
 from combos import create_order,checkout_ready
 from subscriber_channel import invite,join
 import recurring
+from telegram_vault import enqueue as vault_enqueue
 TOKEN=os.environ["TELEGRAM_BOT_TOKEN"]
 URL=os.environ["MINIAPP_URL"]
 DB=os.getenv("STORY_DB","data/store.db")
@@ -22,6 +23,8 @@ def call(method,**data):
     if not result["ok"]: raise RuntimeError(method)
     return result["result"]
 def handle(u,c):
+    if "channel_post" in u:
+        vault_enqueue(c,u["channel_post"]);return
     if "chat_join_request" in u:
         join(c,u["chat_join_request"],call);return
     if "pre_checkout_query" in u:
@@ -141,7 +144,7 @@ if __name__=="__main__":
     c=connect(DB);init(c);offset=0
     while True:
         try:
-            for u in call("getUpdates",offset=offset,timeout=25,allowed_updates=["message","pre_checkout_query","chat_join_request"]):
+            for u in call("getUpdates",offset=offset,timeout=25,allowed_updates=["message","pre_checkout_query","chat_join_request","channel_post"]):
                 handle(u,c);offset=u["update_id"]+1
         except Exception as e:
             print(type(e).__name__,flush=True);time.sleep(5)

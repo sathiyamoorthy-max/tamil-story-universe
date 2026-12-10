@@ -239,14 +239,24 @@ def episodes(sid):
     uid=user()
     with db() as c:
         if not allowed(c,uid,sid): abort(403)
-        return jsonify([dict(r) for r in c.execute("SELECT number FROM episodes WHERE story_id=? ORDER BY number",(sid,))])
+        start=request.args.get("start",1,type=int);end=request.args.get("end",start+9,type=int)
+        if not 1<=start<=end<=1000000 or end-start>99: abort(400)
+        return jsonify([dict(r) for r in c.execute("SELECT number FROM episodes WHERE story_id=? AND number BETWEEN ? AND ? ORDER BY number",(sid,start,end))])
 @app.get("/listen/<sid>/<int:number>")
 def listen(sid,number):
     uid=user()
     with db() as c:
         if not allowed(c,uid,sid): abort(403)
-        row=c.execute("SELECT path FROM episodes WHERE story_id=? AND number=?",(sid,number)).fetchone()
+        row=c.execute("SELECT path,digest FROM episodes WHERE story_id=? AND number=?",(sid,number)).fetchone()
     if not row: abort(404)
+    if row["path"].startswith("telegram:"):
+        from telegram_vault import playback
+        try:
+            with db() as c:
+                if not allowed(c,uid,sid): abort(403)
+                audio=playback(c,sid,number,row["digest"])
+        except (ValueError,OSError,RuntimeError): abort(503)
+        return send_file(audio,mimetype="audio/mpeg",conditional=True,as_attachment=False,download_name="episode.mp3")
     p=(MEDIA/row["path"]).resolve()
     if not p.is_relative_to(MEDIA) or not p.is_file(): abort(404)
     return send_file(p,mimetype="audio/mpeg",conditional=True,as_attachment=False)
