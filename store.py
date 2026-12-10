@@ -30,6 +30,10 @@ def init(db):
     CREATE TABLE IF NOT EXISTS episode_notices(user_id INTEGER,story_id TEXT,number INTEGER,PRIMARY KEY(user_id,story_id,number));
     CREATE TABLE IF NOT EXISTS notification_preferences(user_id INTEGER PRIMARY KEY,enabled INTEGER NOT NULL,since INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS episode_events(story_id TEXT,number INTEGER,created INTEGER,PRIMARY KEY(story_id,number));
+    CREATE TABLE IF NOT EXISTS reward_offers(story_id TEXT PRIMARY KEY REFERENCES stories(id),points INTEGER NOT NULL CHECK(points>0),days INTEGER NOT NULL CHECK(days BETWEEN 1 AND 365),enabled INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS reward_spends(id TEXT PRIMARY KEY,user_id INTEGER,story_id TEXT,points INTEGER NOT NULL CHECK(points>0),created INTEGER);
+    CREATE TABLE IF NOT EXISTS promo_codes(digest TEXT PRIMARY KEY,story_id TEXT REFERENCES stories(id),days INTEGER NOT NULL CHECK(days BETWEEN 1 AND 365),expires INTEGER NOT NULL,max_uses INTEGER NOT NULL CHECK(max_uses>0),enabled INTEGER NOT NULL DEFAULT 1);
+    CREATE TABLE IF NOT EXISTS promo_claims(digest TEXT,user_id INTEGER,created INTEGER,PRIMARY KEY(digest,user_id));
     """)
     for s in json.loads(Path(__file__).with_name("catalogue.json").read_text())["stories"]:
         sid=hashlib.sha256(s["title"].casefold().encode()).hexdigest()[:20]
@@ -70,4 +74,5 @@ def refund(db,charge,user):
 def claim_daily(db,user,day):
     with db:
         db.execute("INSERT OR IGNORE INTO checkins VALUES(?,?,?)",(user,day,5))
-        return db.execute("SELECT COALESCE(SUM(points),0) FROM checkins WHERE user_id=?",(user,)).fetchone()[0]
+        from rewards import balance
+        return balance(db,user)

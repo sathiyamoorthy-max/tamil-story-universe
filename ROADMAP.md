@@ -21,9 +21,9 @@ Status: Implemented = code exists, not live verified; Partial = further developm
 - Pending: Secure Telegram channel access (Mini App playback exists)
 
 ## P2
-- Partial: Coin redemption/wallet (nonredeemable check-in points)
+- Implemented: Optional noncash points wallet and story redemption, operator-configured offers
 - Partial: Referral rewards/payout (attribution only)
-- Pending: Promo codes and combo offers
+- Partial: Limited-use expiring promo codes for story access; paid combos pending
 - Partial: Content-based recommendations, no AI model
 - Implemented: Optional opt-in episode notifications, at-most-once attempts; live test pending
 - Partial: Authenticated report and queue UI/API, CLI; full controls pending

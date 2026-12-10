@@ -6,6 +6,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from telegram_auth import authenticate
 from features import recommendations, support_answer
+from rewards import balance,redeem,claim_promo
 
 app=Flask(__name__)
 app.secret_key=os.environ["APP_SECRET"]
@@ -143,6 +144,26 @@ def notification_set():
     with db() as c:
         c.execute("INSERT INTO notification_preferences VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled,since=CASE WHEN notification_preferences.enabled=excluded.enabled THEN notification_preferences.since ELSE excluded.since END",(uid,int(v["enabled"]),int(time.time())))
     return {"enabled":v["enabled"]}
+@app.get("/api/rewards")
+def rewards_view():
+    uid=user()
+    with db() as c:
+        return {"points":balance(c,uid),"enabled":os.getenv("REWARDS_ENABLED","false")=="true","offers":[dict(r) for r in c.execute("SELECT o.story_id,s.title,o.points,o.days FROM reward_offers o JOIN stories s ON s.id=o.story_id WHERE o.enabled=1 AND s.licensed=1 AND EXISTS(SELECT 1 FROM episodes e WHERE e.story_id=s.id)")]}
+@app.post("/api/rewards/redeem")
+def rewards_redeem():
+    uid=user();v=action()
+    if os.getenv("REWARDS_ENABLED","false")!="true": abort(403)
+    if not isinstance(v.get("story_id"),str): abort(400)
+    try:
+        with db() as c: return {"points":redeem(c,uid,v["story_id"])}
+    except ValueError as e: return {"error":str(e)},400
+@app.post("/api/promo")
+def promo_redeem():
+    uid=user();v=action()
+    if os.getenv("PROMOS_ENABLED","false")!="true": abort(403)
+    try:
+        with db() as c: return {"story_id":claim_promo(c,uid,v.get("code"))}
+    except ValueError: return {"error":"Code unavailable or already claimed"},400
 @app.get("/api/episodes/<sid>")
 def episodes(sid):
     uid=user()
