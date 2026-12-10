@@ -1,5 +1,5 @@
 """Import only from an operator-authorized, independently verified manifest."""
-import argparse, hashlib, json, os, subprocess, shutil, tempfile
+import argparse, hashlib, json, os, subprocess, shutil, tempfile, time
 from pathlib import Path
 from store import connect,init
 
@@ -30,6 +30,7 @@ def ingest(db,manifest,audio,root):
             os.replace(tmp,dest)
             db.execute("INSERT INTO episodes VALUES(?,?,?,?)",(sid,number,digest,dest.name))
             db.execute("INSERT INTO audio_fingerprints VALUES(?,?,?)",(fingerprint,sid,number))
+            db.execute("INSERT OR IGNORE INTO episode_events VALUES(?,?,?)",(sid,number,int(time.time())))
     finally:
         if os.path.exists(tmp): os.unlink(tmp)
 

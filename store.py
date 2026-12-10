@@ -1,6 +1,9 @@
 """Persistent store and entitlement rules. SQLite WAL, UTC timestamps."""
 import sqlite3, time, json, hashlib
 from pathlib import Path
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from features import month_end
 
 def connect(path):
     db=sqlite3.connect(path,timeout=15)
@@ -24,6 +27,9 @@ def init(db):
     CREATE TABLE IF NOT EXISTS expected_episodes(story_id TEXT REFERENCES stories(id),number INTEGER CHECK(number>0),PRIMARY KEY(story_id,number));
     CREATE TABLE IF NOT EXISTS audio_fingerprints(digest TEXT PRIMARY KEY,story_id TEXT,number INTEGER,UNIQUE(story_id,number));
     CREATE TABLE IF NOT EXISTS login_sessions(user_id INTEGER PRIMARY KEY,session_id TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS episode_notices(user_id INTEGER,story_id TEXT,number INTEGER,PRIMARY KEY(user_id,story_id,number));
+    CREATE TABLE IF NOT EXISTS notification_preferences(user_id INTEGER PRIMARY KEY,enabled INTEGER NOT NULL,since INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS episode_events(story_id TEXT,number INTEGER,created INTEGER,PRIMARY KEY(story_id,number));
     """)
     for s in json.loads(Path(__file__).with_name("catalogue.json").read_text())["stories"]:
         sid=hashlib.sha256(s["title"].casefold().encode()).hexdigest()[:20]
@@ -46,7 +52,9 @@ def settle(db,order,user,stars,charge,now=None):
             return bool(db.execute("SELECT 1 FROM grants WHERE charge=? AND user_id=? AND story_id=?",(charge,user,row["story_id"])).fetchone())
         if db.execute("SELECT 1 FROM grants WHERE charge=?",(charge,)).fetchone(): return False
         expiry=None
-        if row["days"]:
+        if row["days"] == -1:
+            expiry=month_end(now)
+        elif row["days"] > 0:
             prev=db.execute("SELECT MAX(expires) FROM grants WHERE user_id=? AND story_id=? AND revoked=0",(user,row["story_id"])).fetchone()[0]
             expiry=max(now,prev or now)+row["days"]*86400
         db.execute("INSERT INTO grants(user_id,story_id,expires,charge) VALUES(?,?,?,?)",(user,row["story_id"],expiry,charge))

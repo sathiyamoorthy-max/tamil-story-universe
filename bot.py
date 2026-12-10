@@ -1,11 +1,14 @@
 """Telegram long-polling storefront. Stars prices explicitly configured by operator."""
 import os,json,time,uuid,urllib.request
 from pathlib import Path
-from store import connect,init,settle,refund
+from store import connect,init,settle,refund,allowed
 TOKEN=os.environ["TELEGRAM_BOT_TOKEN"]
 URL=os.environ["MINIAPP_URL"]
 DB=os.getenv("STORY_DB","data/store.db")
 LIVE=os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true"
+CALENDAR=os.getenv("CALENDAR_MONTH_ENABLED","false").lower()=="true"
+MONTH_DAYS=-1 if CALENDAR else 30
+MONTH_LABEL="until next calendar month (India time)" if CALENDAR else "30 days"
 PRICES=json.loads(os.getenv("STAR_PRICES_JSON","{}"))
 ALL_PRICES=json.loads(os.getenv("ALL_PLAN_STARS_JSON","{}"))
 def call(method,**data):
@@ -46,17 +49,21 @@ def handle(u,c):
         ready=c.execute("SELECT 1 FROM stories s JOIN episodes e ON e.story_id=s.id WHERE s.licensed=1 LIMIT 1").fetchone()
         if not LIVE or not ready or type(stars)!=int or stars<=0:
             call("sendMessage",chat_id=chat,text="All-story offer not available.");return
+        if CALENDAR and plan=="monthly" and c.execute("SELECT 1 FROM grants WHERE user_id=? AND story_id='*' AND revoked=0 AND (expires IS NULL OR expires>?)",(uid,int(time.time()))).fetchone():
+            call("sendMessage",chat_id=chat,text="You already have an active all-story pass.");return
         order=uuid.uuid4().hex
-        with c: c.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,"*",stars,30 if plan=="monthly" else 0))
-        call("sendInvoice",chat_id=chat,title="All Stories "+plan,description="Access to eligible licensed stories; monthly means 30 days",payload=order,currency="XTR",provider_token="",prices=[{"label":"All-story access","amount":stars}])
+        with c: c.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,"*",stars,MONTH_DAYS if plan=="monthly" else 0))
+        call("sendInvoice",chat_id=chat,title="All Stories "+plan,description="Access to eligible licensed stories; "+(MONTH_LABEL if plan=="monthly" else "lifetime"),payload=order,currency="XTR",provider_token="",prices=[{"label":"All-story access","amount":stars}])
     elif text and text[0]=="/buy" and len(text)==2:
         s=c.execute("SELECT * FROM stories WHERE id=? AND licensed=1 AND EXISTS(SELECT 1 FROM episodes WHERE story_id=stories.id)",(text[1],)).fetchone()
         stars=PRICES.get(text[1])
         if not LIVE or not s or type(stars)!=int or stars<=0:
             call("sendMessage",chat_id=chat,text="This offer is not available yet.");return
+        if CALENDAR and s["plan"]=="monthly" and allowed(c,uid,s["id"]):
+            call("sendMessage",chat_id=chat,text="You already have access to this story.");return
         order=uuid.uuid4().hex
-        with c:c.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,s["id"],stars,30 if s["plan"]=="monthly" else 0))
-        call("sendInvoice",chat_id=chat,title=s["title"][:32],description="Story access",payload=order,currency="XTR",provider_token="",prices=[{"label":"Story access","amount":stars}])
+        with c:c.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,s["id"],stars,MONTH_DAYS if s["plan"]=="monthly" else 0))
+        call("sendInvoice",chat_id=chat,title=s["title"][:32],description="Story access; "+(MONTH_LABEL if s["plan"]=="monthly" else "lifetime"),payload=order,currency="XTR",provider_token="",prices=[{"label":"Story access","amount":stars}])
     elif text and text[0]=="/paysupport":
         call("sendMessage",chat_id=chat,text="Payment support: @toonworldvsm2")
     elif text and text[0]=="/catalogue":

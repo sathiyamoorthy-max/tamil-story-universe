@@ -3,7 +3,7 @@ import os,time,json,sqlite3,logging,hashlib,urllib.request
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from pathlib import Path
-from store import connect,init
+from store import connect,init,allowed
 from import_episode import ingest
 logging.basicConfig(level=logging.INFO)
 DB=Path(os.getenv("STORY_DB","data/store.db"))
@@ -20,6 +20,34 @@ def import_catalogue(db, source):
                 raise ValueError("Invalid catalogue record")
             sid=hashlib.sha256(title.casefold().encode()).hexdigest()[:20]
             db.execute("INSERT INTO stories(id,title,kind,plan,price,author,studio,genre) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET author=excluded.author,studio=excluded.studio,genre=excluded.genre",(sid,title,s["kind"],s["plan"],s["price"],s.get("author"),s.get("studio"),s.get("genre")))
+            expected=s.get("expected_episodes",[])
+            if not isinstance(expected,list) or len(expected)>100000 or any(type(n)!=int or not 0<n<=1000000 for n in expected): raise ValueError("Invalid expected episodes")
+            db.executemany("INSERT OR IGNORE INTO expected_episodes VALUES(?,?)",((sid,n) for n in expected))
+def notify(db):
+    # Explicit opt-in, active access, new events only. At-most-once attempts.
+    if os.getenv("EPISODE_NOTICES_ENABLED","false").lower()!="true": return
+    token=os.getenv("TELEGRAM_BOT_TOKEN")
+    if not token: return
+    rows=db.execute("""SELECT DISTINCT n.user_id,e.story_id,e.number,s.title FROM episode_events e
+        JOIN stories s ON s.id=e.story_id AND s.licensed=1
+        JOIN notification_preferences n ON n.enabled=1 AND e.created>=n.since
+        JOIN grants g ON g.user_id=n.user_id AND (g.story_id=e.story_id OR g.story_id='*')
+          AND g.revoked=0 AND (g.expires IS NULL OR g.expires>?)
+        LEFT JOIN episode_notices x ON x.user_id=n.user_id AND x.story_id=e.story_id AND x.number=e.number
+        WHERE x.user_id IS NULL ORDER BY e.created LIMIT 50""",(int(time.time()),)).fetchall()
+    for row in rows:
+        uid,sid,num=row["user_id"],row["story_id"],row["number"]
+        if not allowed(db,uid,sid): continue
+        with db:
+            claimed=db.execute("INSERT OR IGNORE INTO episode_notices VALUES(?,?,?)",(uid,sid,num)).rowcount
+        if not claimed: continue
+        req=urllib.request.Request("https://api.telegram.org/bot"+token+"/sendMessage",data=json.dumps({"chat_id":uid,"text":row["title"]+" — new episode "+str(num)+" is available in your library."}).encode(),headers={"Content-Type":"application/json"})
+        try:
+            with urllib.request.urlopen(req,timeout=10) as r:
+                if not json.load(r).get("ok"): raise RuntimeError("Rejected")
+        except Exception: logging.warning("Notice delivery not confirmed")
+        time.sleep(.1)
+
 def promotion(db):
     if os.getenv("AUTO_MARKETING_ENABLED","false").lower()!="true": return
     token=os.getenv("TELEGRAM_BOT_TOKEN");channel=os.getenv("PUBLIC_CHANNEL")
@@ -51,6 +79,7 @@ def tick():
             os.replace(tmp,dest)
             for old in sorted(backups.glob("*.db"))[:-14]: old.unlink()
         promotion(db)
+        notify(db)
         if os.getenv("AUTHORIZED_SOURCE_ENABLED","false").lower()!="true": return
         import_catalogue(db,ROOT/"authorized_catalogue.json")
         for manifest in sorted(inbox.glob("*.json")):

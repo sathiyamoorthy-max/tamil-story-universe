@@ -5,6 +5,7 @@ from store import connect, init, allowed, claim_daily
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from telegram_auth import authenticate
+from features import recommendations, support_answer
 
 app=Flask(__name__)
 app.secret_key=os.environ["APP_SECRET"]
@@ -114,6 +115,34 @@ def admin_queue():
     with db() as c:
         return {"requests":[dict(r) for r in c.execute("SELECT id,title,status,created FROM requests ORDER BY created DESC LIMIT 200")],
           "missing":[dict(r) for r in c.execute("SELECT x.story_id,x.number FROM expected_episodes x LEFT JOIN episodes e ON e.story_id=x.story_id AND e.number=x.number WHERE e.number IS NULL ORDER BY x.story_id,x.number LIMIT 1000")]}
+@app.get("/api/recommendations")
+def recommend():
+    uid=user()
+    with db() as c: return jsonify(recommendations(c,uid))
+@app.get("/api/people")
+def people():
+    user()
+    field=request.args.get("kind","author")
+    if field not in ("author","studio"): abort(400)
+    with db() as c:
+        return jsonify([dict(r) for r in c.execute(f"SELECT {field} name,COUNT(*) stories FROM stories WHERE {field} IS NOT NULL AND {field}<>'' GROUP BY {field} ORDER BY {field} LIMIT 500")])
+@app.get("/api/support")
+def support():
+    user()
+    return {"answer":support_answer(request.args.get("topic",""))}
+@app.get("/api/notifications")
+def notification_state():
+    uid=user()
+    with db() as c:
+        row=c.execute("SELECT enabled FROM notification_preferences WHERE user_id=?",(uid,)).fetchone()
+        return {"enabled":bool(row and row[0])}
+@app.post("/api/notifications")
+def notification_set():
+    uid=user();v=action()
+    if type(v.get("enabled")) is not bool: abort(400)
+    with db() as c:
+        c.execute("INSERT INTO notification_preferences VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled,since=CASE WHEN notification_preferences.enabled=excluded.enabled THEN notification_preferences.since ELSE excluded.since END",(uid,int(v["enabled"]),int(time.time())))
+    return {"enabled":v["enabled"]}
 @app.get("/api/episodes/<sid>")
 def episodes(sid):
     uid=user()

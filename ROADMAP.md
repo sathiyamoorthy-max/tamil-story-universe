@@ -9,13 +9,13 @@ Status: Implemented = code exists, not live verified; Partial = further developm
 - Partial: Automatic new episode source sync (trusted inbox)
 - Pending: AI wrong-story and episode semantic detection
 - Partial: Audio fingerprint (decoded PCM hash, no fuzzy matching)
-- Partial: Missing episode detection (expected list API), automatic recovery requires provider
+- Partial: Expected-episode feed ingestion and missing report; recovery requires provider
 
 ## P1
 - Pending: Own mobile OTP/email login
 - Partial: Advanced streaming protection/DRM (session-gated HTTP, no DRM)
 - Partial: Device/session limit (optional single login)
-- Pending: Calendar-month subscription (currently 30 days)
+- Implemented: Optional India calendar-month subscription (default 30 days)
 - Pending: Automatic subscription renewal
 - Blocked: Live payment/refund test
 - Pending: Secure Telegram channel access (Mini App playback exists)
@@ -24,10 +24,10 @@ Status: Implemented = code exists, not live verified; Partial = further developm
 - Partial: Coin redemption/wallet (nonredeemable check-in points)
 - Partial: Referral rewards/payout (attribution only)
 - Pending: Promo codes and combo offers
-- Pending: AI recommendations
-- Pending: Automatic new episode notifications
-- Partial: Admin dashboard (authenticated reports/queue API, CLI)
-- Pending: AI customer support
+- Partial: Content-based recommendations, no AI model
+- Implemented: Optional opt-in episode notifications, at-most-once attempts; live test pending
+- Partial: Authenticated report and queue UI/API, CLI; full controls pending
+- Partial: FAQ support UI, no AI model
 - Pending: Instagram/Facebook marketing (Telegram only)
 
 ## P3
@@ -38,8 +38,8 @@ Status: Implemented = code exists, not live verified; Partial = further developm
 - Implemented: Listening history API
 - Implemented: Story request system
 - Pending: Automatic genre classification
-- Partial: Author/studio metadata search, no dedicated profile pages
-- Partial: Trending stories API, no frontend rankings
+- Partial: Author/studio directory UI, no dedicated profile pages
+- Implemented: Trending stories list UI/API
 
 ## P4
 - Blocked: Oracle live deployment
