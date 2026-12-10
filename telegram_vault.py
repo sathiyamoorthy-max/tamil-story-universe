@@ -50,6 +50,15 @@ def parse(caption,aliases):
     n=int(m[2])
     if len(ids)!=1 or not 1<=n<=1000000: raise ValueError("Ambiguous story or episode")
     return ids.pop(),n
+def parse_source(caption,aliases,chat,common):
+    """A bare episode number is safe only inside a mapped, authorized single-story archive."""
+    owners={channel:story for story,channel in story_routes(common).items()}
+    owner=owners.get(chat)
+    if owner and owner in aliases.values():
+        m=re.fullmatch(r"(?:(?:episode|ep\.?|எபிசோடு|அத்தியாயம்)\s*[:#-]?\s*)?(\d{1,6})(?:\.mp3)?",norm(caption))
+        if m and 1<=int(m[1])<=1000000:
+            return owner,int(m[1])
+    return parse(caption,aliases)
 def enqueue(db,m):
     chat=str(m.get("chat",{}).get("id",""))
     if not source_config(chat): return False
@@ -92,7 +101,7 @@ def process(db,row,call=api,download=fetch_audio,inspect=inspect_audio):
     vault,_=config();entry=source_config(row["chat"])
     if not entry or not vault: raise ValueError("Source not approved")
     if row["size"]>LIMIT: raise ValueError("File exceeds cloud limit")
-    sid,n=parse(row["caption"],entry["aliases"])
+    sid,n=parse_source(row["caption"],entry["aliases"],row["chat"],vault)
     vault=storage_target(vault,sid,row["chat"])
     if row["protected"] and row["chat"]!=vault: raise ValueError("Protected external source; request publisher delivery")
     if not db.execute("SELECT 1 FROM stories WHERE id=? AND licensed=1",(sid,)).fetchone(): raise ValueError("Story not licensed")

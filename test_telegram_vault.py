@@ -79,3 +79,17 @@ class VaultTests(unittest.TestCase):
                 self.assertEqual(playback(db,a,1,hashlib.sha256(b"audio").hexdigest()).read(),b"audio")
                 with patch.dict("os.environ",{"TELEGRAM_STORY_CHANNELS_JSON":"{}"}):
                     with self.assertRaises(ValueError):playback(db,a,1,hashlib.sha256(b"audio").hexdigest())
+
+    def test_dedicated_episode_only_labels(self):
+        from telegram_vault import parse_source
+        env={"TELEGRAM_STORY_CHANNELS_JSON":json.dumps({"alpha":"-1003"})}
+        with patch.dict("os.environ",env):
+            for label in ("1","Episode 1","Ep. 1.mp3","எபிசோடு 1","அத்தியாயம் 1"):
+                self.assertEqual(parse_source(label,{"Alpha":"alpha"},"-1003","-1002"),("alpha",1))
+            for chat in ("-1002","-1001"):
+                with self.assertRaises(ValueError):
+                    parse_source("1",{"Alpha":"alpha"},chat,"-1002")
+            with self.assertRaises(ValueError):
+                parse_source("1",{"Beta":"beta"},"-1003","-1002")
+            with self.assertRaises(ValueError):
+                parse_source("1-10",{"Alpha":"alpha"},"-1003","-1002")
