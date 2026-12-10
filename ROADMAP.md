@@ -6,7 +6,7 @@ Status: Implemented = code exists, not live verified; Partial = further developm
 - Blocked: Pocket FM mobile/email official account login
 - Partial: All Tamil stories automatic discovery (trusted local feed)
 - Partial: Complete AI & human catalogue (110 initial unique names; spelling/variants unverified)
-- Partial: Automatic new episode source sync (trusted inbox)
+- Partial: Authenticated publisher manifest and trusted inbox; external source API pending
 - Pending: AI wrong-story and episode semantic detection
 - Partial: Audio fingerprint (decoded PCM hash, no fuzzy matching)
 - Partial: Expected-episode feed ingestion and missing report; recovery requires provider

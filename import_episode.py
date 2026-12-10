@@ -2,8 +2,10 @@
 import argparse, hashlib, json, os, subprocess, shutil, tempfile, time
 from pathlib import Path
 from store import connect,init
+from source_trust import verify_manifest
 
 def ingest(db,manifest,audio,root):
+    verify_manifest(manifest,os.getenv("SOURCE_MANIFEST_KEY",""),os.getenv("REQUIRE_SIGNED_MANIFESTS","true").lower()=="true")
     if manifest.get("authorized") is not True: raise ValueError("Authorization missing")
     sid=manifest["story_id"]; number=manifest["episode"]
     if type(number)!=int or number<1: raise ValueError("Episode number invalid")

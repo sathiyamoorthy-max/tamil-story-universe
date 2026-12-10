@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 from pathlib import Path
 from store import connect,init,allowed
 from import_episode import ingest
+from source_trust import verify_manifest
 logging.basicConfig(level=logging.INFO)
 DB=Path(os.getenv("STORY_DB","data/store.db"))
 ROOT=DB.parent
@@ -88,6 +89,7 @@ def tick():
                 audio=manifest.with_suffix(".mp3")
                 if not audio.is_file() or audio.is_symlink(): continue
                 m=json.loads(manifest.read_text())
+                verify_manifest(m,os.getenv("SOURCE_MANIFEST_KEY",""),os.getenv("REQUIRE_SIGNED_MANIFESTS","true").lower()=="true")
                 existing=db.execute("SELECT digest FROM episodes WHERE story_id=? AND number=?",(m["story_id"],m["episode"])).fetchone()
                 if not existing or existing["digest"]!=m["sha256"]:
                     ingest(db,m,audio,os.getenv("MEDIA_ROOT",str(ROOT/"media")))
