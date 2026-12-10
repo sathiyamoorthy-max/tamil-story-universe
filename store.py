@@ -65,6 +65,8 @@ def init(db):
     init_controls(db)
     from media_controls import init_media
     init_media(db)
+    from customer_experience import init_customer
+    init_customer(db)
     from local_assistant import init_ai
     init_ai(db)
     db.commit()

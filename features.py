@@ -14,12 +14,14 @@ def recommendations(db,user):
     return [dict(r) for r in db.execute("""
         SELECT s.id,s.title,s.genre,s.kind
         FROM stories s
-        WHERE s.licensed=1 AND EXISTS(SELECT 1 FROM episodes e WHERE e.story_id=s.id)
+        WHERE s.licensed=1 AND (EXISTS(SELECT 1 FROM visible_audio e WHERE e.story_id=s.id) OR EXISTS(SELECT 1 FROM visible_video v WHERE v.story_id=s.id))
+          AND NOT EXISTS(SELECT 1 FROM story_controls c WHERE c.story_id=s.id AND (c.archived=1 OR c.playback=0))
           AND NOT EXISTS(SELECT 1 FROM progress p WHERE p.user_id=? AND p.story_id=s.id)
+          AND NOT EXISTS(SELECT 1 FROM playback_history h WHERE h.user_id=? AND h.story_id=s.id)
         ORDER BY CASE WHEN s.genre IS NOT NULL AND s.genre IN
           (SELECT f.genre FROM favourites v JOIN stories f ON f.id=v.story_id WHERE v.user_id=?) THEN 0 ELSE 1 END,
           s.title LIMIT 12
-    """,(user,user))]
+    """,(user,user,user))]
 
 def support_answer(topic):
     return {

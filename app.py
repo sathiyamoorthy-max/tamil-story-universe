@@ -15,6 +15,7 @@ import video_library
 import owner_controls as controls
 import business_controls as business
 import media_controls as media_control
+import customer_experience as customer
 from playback_access import access_state,guarded_stream
 from contextlib import closing
 
@@ -117,7 +118,7 @@ def sms_finish(purpose):
 def stories():
     uid=user()
     with db() as c:
-        return jsonify([dict(r,unlocked=allowed(c,uid,r["id"]),audio_count=c.execute("SELECT COUNT(*) FROM visible_audio WHERE story_id=?",(r["id"],)).fetchone()[0],video_count=c.execute("SELECT COUNT(*) FROM visible_video WHERE story_id=?",(r["id"],)).fetchone()[0]) for r in c.execute("SELECT id,title,kind,plan,price,licensed,author,studio,genre FROM stories ORDER BY title") if not controls.row(c,r["id"])["archived"] or allowed(c,uid,r["id"])])
+        return jsonify([dict(r,**customer.metadata(c,r["id"]),unlocked=allowed(c,uid,r["id"]),audio_count=c.execute("SELECT COUNT(*) FROM visible_audio WHERE story_id=?",(r["id"],)).fetchone()[0],video_count=c.execute("SELECT COUNT(*) FROM visible_video WHERE story_id=?",(r["id"],)).fetchone()[0]) for r in c.execute("SELECT id,title,kind,plan,price,licensed,author,studio,genre FROM stories ORDER BY title") if not controls.row(c,r["id"])["archived"] or allowed(c,uid,r["id"])])
 @app.get("/api/admin/report")
 def admin_report():
     uid=user()
@@ -143,7 +144,7 @@ def library():
     uid=user()
     with db() as c:
         return {"favourites":[r[0] for r in c.execute("SELECT story_id FROM favourites WHERE user_id=?",(uid,))],
-          "progress":[dict(r) for r in c.execute("SELECT story_id,episode,seconds,updated FROM progress WHERE user_id=? ORDER BY updated DESC LIMIT 200",(uid,))]}
+          "progress":[dict(r) for r in c.execute("SELECT story_id,episode,seconds,updated FROM progress WHERE user_id=? ORDER BY updated DESC LIMIT 200",(uid,))], "recent":customer.recent(c,uid)}
 @app.post("/api/favourite")
 def favourite():
     uid=user();v=action();sid=v.get("story_id")
@@ -155,13 +156,34 @@ def favourite():
     return {"ok":True}
 @app.post("/api/progress")
 def progress():
-    uid=user();v=action();sid=v.get("story_id");ep=v.get("episode");sec=v.get("seconds")
-    if not isinstance(sid,str) or type(ep)!=int or type(sec)!=int or not 0<=sec<=86400 or not 0<ep<=1000000: abort(400)
-    with db() as c:
-        if not allowed(c,uid,sid): abort(403)
-        if not c.execute("SELECT 1 FROM episodes WHERE story_id=? AND number=?",(sid,ep)).fetchone(): abort(404)
-        c.execute("INSERT INTO progress VALUES(?,?,?,?,?) ON CONFLICT(user_id,story_id,episode) DO UPDATE SET seconds=excluded.seconds,updated=excluded.updated",(uid,sid,ep,sec,int(time.time())))
+    uid=user();v=action()
+    try:
+        with closing(db()) as c:customer.save(c,uid,v.get("story_id"),v.get("kind","audio"),v.get("episode"),v.get("seconds"),v.get("completed",False))
+    except ValueError:abort(400)
+    except PermissionError:abort(403)
+    except LookupError:abort(404)
     return {"ok":True}
+@app.get("/api/next/<sid>/<kind>/<int:number>")
+def next_media(sid,kind,number):
+    uid=user()
+    try:
+        with closing(db()) as c:return {"next":customer.next_episode(c,uid,sid,kind,number)}
+    except ValueError:abort(400)
+    except PermissionError:abort(403)
+    except LookupError:abort(404)
+@app.get("/api/episode-progress/<sid>/<kind>/<int:number>")
+def episode_progress(sid,kind,number):
+    uid=user()
+    if kind not in ("audio","video"):abort(400)
+    with closing(db()) as c:
+        if not allowed(c,uid,sid):abort(403)
+        table="visible_audio" if kind=="audio" else "visible_video"
+        if not c.execute("SELECT 1 FROM "+table+" WHERE story_id=? AND number=?",(sid,number)).fetchone():abort(404)
+        row=c.execute("SELECT seconds,completed FROM playback_history WHERE user_id=? AND story_id=? AND kind=? AND episode=?",(uid,sid,kind,number)).fetchone()
+        if row:return dict(row)
+        if kind=="audio":
+            row=c.execute("SELECT seconds FROM progress WHERE user_id=? AND story_id=? AND episode=?",(uid,sid,number)).fetchone()
+        return {"seconds":row[0] if row else 0,"completed":0}
 @app.post("/api/request")
 def story_request():
     uid=user();v=action();title=v.get("title")

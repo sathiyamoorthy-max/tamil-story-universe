@@ -24,7 +24,9 @@ def send(call,chat,text,buttons=None):
 def catalogue(db,uid,chat,call,page=0,search=None):
     rows=db.execute("SELECT id,title FROM stories WHERE licensed=1 AND (EXISTS(SELECT 1 FROM visible_audio e WHERE e.story_id=stories.id) OR EXISTS(SELECT 1 FROM visible_video v WHERE v.story_id=stories.id)) ORDER BY title,id").fetchall()
     rows=[r for r in rows if not control_row(db,r["id"])["archived"] or allowed(db,uid,r["id"])]
-    if search: rows=[r for r in rows if search.casefold() in r["title"].casefold() or any(search.casefold() in a[0].casefold() for a in db.execute("SELECT alias FROM story_title_aliases WHERE story_id=?",(r["id"],)))]
+    if search:
+        from customer_experience import matches
+        rows=[r for r in rows if matches(search,r["title"],*[a[0] for a in db.execute("SELECT alias FROM story_title_aliases WHERE story_id=?",(r["id"],))])]
     page=max(0,min(page,max(0,(len(rows)-1)//PAGE)))
     buttons=[[{"text":("🔓 " if allowed(db,uid,r["id"]) else "🔒 ")+r["title"][:65],"callback_data":"story:"+r["id"]}] for r in rows[page*PAGE:(page+1)*PAGE]]
     if not search:
