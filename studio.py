@@ -7,6 +7,7 @@ from import_episode import ingest
 from studio_qa import compare
 from studio_mix import mix_music
 from studio_guard import render_identity,check_render_identity
+from studio_release import eligible
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -201,9 +202,13 @@ def loop():
             if not (job/"state.json").is_file(): continue
             try:
                 status=json.loads((job/"state.json").read_text())["status"]
-                if status not in ("queued","working"): continue
-                state(job,status="working")
-                process(job)
+                if status in ("queued","working"):
+                    state(job,status="working")
+                    process(job)
+                if os.getenv("STUDIO_AUTO_PUBLISH","false")=="true":
+                    cfg=ROOT/"series.json"
+                    if cfg.is_file() and eligible(json.loads((job/"job.json").read_text()),json.loads((job/"state.json").read_text()),json.loads(cfg.read_text()),True):
+                        publish(job)
             except Exception as e:
                 LOG.error("Studio job %s stopped: %s",job.name,type(e).__name__)
                 state(job,status="failed",error=type(e).__name__)

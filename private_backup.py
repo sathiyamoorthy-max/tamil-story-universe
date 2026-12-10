@@ -1,0 +1,48 @@
+"""Copy a consistent database snapshot and immutable media to a private backup directory.
+Run on the server with a separate backup volume mounted, not on public storage.
+No destructive pruning, uploads, or secret export.
+"""
+import os,sqlite3,hashlib,tempfile,shutil,json,time
+from pathlib import Path
+from store import connect
+
+def digest(path):
+    with path.open("rb") as f: return hashlib.file_digest(f,"sha256").hexdigest()
+
+def backup(db_path,media_root,destination):
+    source=Path(db_path).resolve();media=Path(media_root).resolve();dest=Path(destination).resolve()
+    if dest==source.parent or dest.is_relative_to(source.parent) or dest.is_relative_to(media): raise ValueError("Use a separate backup directory")
+    if not dest.is_dir() or not source.is_file(): raise ValueError("Backup destination or database unavailable")
+    if os.stat(dest).st_dev==os.stat(source).st_dev: raise ValueError("Backup must use a separate filesystem")
+    os.umask(0o077)
+    snap=Path(tempfile.mkdtemp(prefix=".snapshot-",dir=dest))
+    try:
+        with connect(source) as db,sqlite3.connect(snap/"store.db") as target: db.backup(target)
+        with sqlite3.connect(snap/"store.db") as target:
+            if target.execute("PRAGMA integrity_check").fetchone()[0]!="ok": raise ValueError("Database integrity check failed")
+            rows=target.execute("SELECT path,digest FROM episodes").fetchall()
+        blob=dest/"media";blob.mkdir(exist_ok=True)
+        for rel,expected in rows:
+            if len(expected)!=64 or any(c not in "0123456789abcdef" for c in expected): raise ValueError("Invalid digest")
+            src=(media/rel).resolve()
+            if not src.is_relative_to(media) or not src.is_file(): raise ValueError("Missing audio")
+            out=blob/(expected+".mp3")
+            if out.exists():
+                if digest(out)!=expected: raise ValueError("Backup audio corrupted")
+                continue
+            fd,tmp=tempfile.mkstemp(dir=blob);os.close(fd);temp=Path(tmp)
+            try:
+                shutil.copyfile(src,temp)
+                if digest(temp)!=expected: raise ValueError("Media checksum mismatch")
+                os.replace(temp,out)
+            finally: temp.unlink(missing_ok=True)
+        (snap/"manifest.json").write_text(json.dumps({"episodes":len(rows),"database_sha256":digest(snap/"store.db"),"created":int(time.time())}))
+        final=dest/("snapshot-"+time.strftime("%Y%m%dT%H%M%SZ",time.gmtime())+"-"+snap.name[-8:])
+        snap.rename(final)
+        return final
+    except Exception:
+        shutil.rmtree(snap)
+        raise
+
+if __name__=="__main__":
+    print(backup(os.environ["STORY_DB"],os.environ["MEDIA_ROOT"],os.environ["PRIVATE_BACKUP_DIR"]))

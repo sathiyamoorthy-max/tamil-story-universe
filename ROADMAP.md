@@ -47,7 +47,7 @@ Status: Implemented = code exists, not live verified; Partial = further developm
 - Blocked: Telegram bot token setup
 - Blocked: Public/main channel integration
 - Blocked: Automatic GitHub deployment live test
-- Partial: Audio storage and backup (local media, database backup; offsite media backup pending)
+- Partial: Verified private separate-filesystem backup CLI for database and audio; scheduling/offsite restore test pending
 - Partial: CI Docker restart smoke test configured; live recovery still pending
 - Partial: CI functional and Docker unauthorized-access smoke tests configured; production load/security testing pending
 - Blocked: End-to-end real customer purchase
@@ -61,4 +61,5 @@ No live commerce is authorized by this checklist. No Pocket FM credential collec
 - Blocked: Pocket FM and Kuku FM documented partner catalogue/audio and official delegated login APIs.
 - Partial: Optional private faster-whisper ASR transcript matching, daily original series scheduling, admin bot status. Real model tests pending.
 - Partial: Separate model continuity review and optional rights-cleared BGM mixing; production inference and audio review pending.
-- Pending: Unattended publish, multi-character voice, sound effects, scalable GPU scheduling, independent originality verification.
+- Partial: Opt-in original-only unattended release requires two passing QA checks and per-series rights approval; live model testing pending.
+- Pending: Multi-character voice, sound effects, scalable GPU scheduling, independent originality verification.

@@ -21,3 +21,5 @@ Optional continuity review: STUDIO_CONTINUITY_QA=true calls the configured writi
 New rendering identity binds script and selected audio settings to cached audio. A changed script, voice endpoint, speed or BGM is held instead of silently reusing mismatched chunks. Existing legacy audio is held on retry unless reviewed/regenerated. Remove old cached audio files and render_identity only when intentionally regenerating on the private server; do not alter published jobs.
 
 Original studio release manifests now include the original script for optional IMPORT_TRANSCRIPT_QA. If that gate is enabled, the signed manifest and audio transcript must pass the same check at import time.
+
+Optional unattended ORIGINALS release: STUDIO_AUTO_PUBLISH=true plus explicit auto_publish_approved=true on an enabled original_rights_confirmed series with matching story bible. Both ASR and continuity reports must pass; failed or disabled checks keep the review gate. Defaults off; do not enable until real narration and continuity tests are satisfactory. This cannot certify originality or guarantee model accuracy. No third-party imports use this release path.
