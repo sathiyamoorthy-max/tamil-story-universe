@@ -64,4 +64,4 @@ No live commerce is authorized by this checklist. No Pocket FM credential collec
 - Partial: Opt-in original-only unattended release requires two passing QA checks and per-series rights approval; live model testing pending.
 - Partial: Stock Tamil dialogue/narration voice profiles preserving script; actual multi-character casting and voice quality test pending.
 - Partial: Optional keyword-triggered licensed sound effects, chunk-time cues, and mixing; real audio quality validation pending.
-- Pending: Scalable GPU scheduling and independent originality verification.
+- Partial: Same-host concurrent studio job leases (1–4 workers), internal exact/approximate duplicate script checks and review artifact integrity; distributed GPU benchmarking and external originality assurance unavailable.

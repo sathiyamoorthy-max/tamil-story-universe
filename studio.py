@@ -8,6 +8,7 @@ from studio_qa import compare
 from studio_mix import mix_music
 from studio_guard import render_identity,check_render_identity
 from studio_release import eligible
+from studio_jobs import lock,reserve,artifact_hashes,matches
 from studio_cast import plan as voice_plan
 import studio_sfx
 from datetime import datetime
@@ -172,6 +173,10 @@ def process(job):
     if not script_path.exists():
         atomic(script_path,write_episode(meta["title"],meta["bible"],number,prior).encode())
     text=script_path.read_text()
+    originality=reserve(ROOT,meta["story_id"]+":"+str(number),text)
+    atomic(job/"originality.json",json.dumps(originality).encode())
+    if not originality["passed"]:
+        state(job,status="needs_revision",originality=originality);return
     continuity=continuity_review(meta,prior,text)
     atomic(job/"continuity.json",json.dumps(continuity,ensure_ascii=False).encode())
     if os.getenv("STUDIO_CONTINUITY_QA","false")=="true" and not continuity["passed"]:
@@ -187,11 +192,13 @@ def process(job):
     duration=synthesize(text,job) if not (job/"audio.mp3").exists() else None
     report=audio_qa(text,job)
     atomic(job/"qa.json",json.dumps(report,indent=2).encode())
-    state(job,status="review",duration_seconds=duration,qa=report,continuity=continuity)
+    state(job,status="review",duration_seconds=duration,qa=report,continuity=continuity,originality=originality,artifacts=artifact_hashes(job))
 def publish(job):
     """Operator must explicitly approve listening/continuity QA before release."""
     meta=json.loads((job/"job.json").read_text())
-    if json.loads((job/"state.json").read_text())["status"]!="review": raise ValueError("Job not ready")
+    review=json.loads((job/"state.json").read_text())
+    if review["status"]!="review": raise ValueError("Job not ready")
+    if "artifacts" in review and not matches(job,review): raise ValueError("Reviewed artifacts changed")
     if meta.get("original") is not True or not meta["story_id"].startswith("own-"): raise ValueError("Not original")
     key=os.environ["SOURCE_MANIFEST_KEY"]
     if len(key)<32: raise ValueError("Configure manifest signing key")
@@ -210,22 +217,27 @@ def publish(job):
 def loop():
     ROOT.mkdir(parents=True,exist_ok=True)
     while True:
-        try: schedule()
-        except Exception as e: LOG.error("Schedule failed: %s",type(e).__name__)
+        try:
+            with lock(ROOT/".schedule.lock") as acquired:
+                if acquired:schedule()
+        except Exception as e:LOG.error("Schedule failed: %s",type(e).__name__)
         for job in sorted(ROOT.glob("own-*/*"),key=lambda p:(p.parent.name,int(p.name) if p.name.isdecimal() else 0)):
-            if not (job/"state.json").is_file(): continue
-            try:
-                status=json.loads((job/"state.json").read_text())["status"]
-                if status in ("queued","working"):
-                    state(job,status="working")
-                    process(job)
-                if os.getenv("STUDIO_AUTO_PUBLISH","false")=="true":
-                    cfg=ROOT/"series.json"
-                    if cfg.is_file() and eligible(json.loads((job/"job.json").read_text()),json.loads((job/"state.json").read_text()),json.loads(cfg.read_text()),True):
-                        publish(job)
-            except Exception as e:
-                LOG.error("Studio job %s stopped: %s",job.name,type(e).__name__)
-                state(job,status="failed",error=type(e).__name__)
+            if not (job/"state.json").is_file():continue
+            with lock(job/".job.lock") as acquired:
+                if not acquired:continue
+                try:
+                    status=json.loads((job/"state.json").read_text())["status"]
+                    if status in ("queued","working"):
+                        state(job,status="working")
+                        process(job)
+                    if os.getenv("STUDIO_AUTO_PUBLISH","false")=="true":
+                        cfg=ROOT/"series.json"
+                        review=json.loads((job/"state.json").read_text())
+                        if cfg.is_file() and review.get("originality",{}).get("passed") is True and matches(job,review) and eligible(json.loads((job/"job.json").read_text()),review,json.loads(cfg.read_text()),True):
+                            publish(job)
+                except Exception as e:
+                    LOG.error("Studio job %s stopped: %s",job.name,type(e).__name__)
+                    state(job,status="failed",error=type(e).__name__)
         time.sleep(30)
 if __name__=="__main__":
     logging.basicConfig(level=logging.INFO)
@@ -241,5 +253,7 @@ if __name__=="__main__":
     else:
         job=Path(args.job).resolve()
         if not job.is_relative_to(ROOT.resolve()) or not (job/"job.json").is_file(): raise SystemExit("Invalid job")
-        if args.cmd=="publish": publish(job)
-        elif json.loads((job/"state.json").read_text())["status"] in ("failed","needs_revision"): state(job,status="queued")
+        with lock(job/".job.lock") as acquired:
+            if not acquired: raise SystemExit("Job is being processed")
+            if args.cmd=="publish": publish(job)
+            elif json.loads((job/"state.json").read_text())["status"] in ("failed","needs_revision"): state(job,status="queued")

@@ -25,7 +25,8 @@ else
   echo "Bot disabled: set Telegram token and public HTTPS Mini App URL first."
 fi
 if grep -qx 'STUDIO_ENABLED=true' .env; then
-  docker compose --profile studio up -d --build --wait studio
+  workers="$(sed -n 's/^STUDIO_WORKERS=\([1-4]\)$/\1/p' .env | tail -n 1)"
+  docker compose --profile studio up -d --build --wait --scale "studio=${workers:-1}" studio
 else
   echo "Original story studio disabled until model endpoints configured."
 fi

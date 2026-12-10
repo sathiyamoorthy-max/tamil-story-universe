@@ -4,6 +4,8 @@ x-common: &common
   restart: unless-stopped
   volumes:
     - story-data:/data
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
   cap_drop: [ALL]
   security_opt:
     - no-new-privileges:true
