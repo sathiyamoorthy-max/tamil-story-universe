@@ -13,4 +13,11 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m compileall -q .
       - run: python -m unittest -v
-      - run: bash -n run_all.sh update_all.sh enable_updates.sh
+      - run: bash -n run_all.sh update_all.sh enable_updates.sh smoke_test.sh
+
+  docker-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash smoke_test.sh

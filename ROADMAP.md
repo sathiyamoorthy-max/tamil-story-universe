@@ -48,8 +48,8 @@ Status: Implemented = code exists, not live verified; Partial = further developm
 - Blocked: Public/main channel integration
 - Blocked: Automatic GitHub deployment live test
 - Partial: Audio storage and backup (local media, database backup; offsite media backup pending)
-- Partial: Automatic error recovery testing
-- Partial: Security/load testing (CI functional tests only)
+- Partial: CI Docker restart smoke test configured; live recovery still pending
+- Partial: CI functional and Docker unauthorized-access smoke tests configured; production load/security testing pending
 - Blocked: End-to-end real customer purchase
 
 No live commerce is authorized by this checklist. No Pocket FM credential collection, scraping, or unauthorized access. 
