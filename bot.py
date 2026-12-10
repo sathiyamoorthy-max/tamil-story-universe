@@ -2,6 +2,7 @@
 import os,json,time,uuid,urllib.request
 from pathlib import Path
 from store import connect,init,settle,refund,allowed
+from combos import create_order,checkout_ready
 TOKEN=os.environ["TELEGRAM_BOT_TOKEN"]
 URL=os.environ["MINIAPP_URL"]
 DB=os.getenv("STORY_DB","data/store.db")
@@ -11,6 +12,7 @@ MONTH_DAYS=-1 if CALENDAR else 30
 MONTH_LABEL="until next calendar month (India time)" if CALENDAR else "30 days"
 PRICES=json.loads(os.getenv("STAR_PRICES_JSON","{}"))
 ALL_PRICES=json.loads(os.getenv("ALL_PLAN_STARS_JSON","{}"))
+COMBOS=json.loads(os.getenv("COMBO_OFFERS_JSON","{}"))
 def call(method,**data):
     req=urllib.request.Request("https://api.telegram.org/bot"+TOKEN+"/"+method,data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
     with urllib.request.urlopen(req,timeout=40) as r: result=json.load(r)
@@ -19,8 +21,9 @@ def call(method,**data):
 def handle(u,c):
     if "pre_checkout_query" in u:
         q=u["pre_checkout_query"]
-        row=c.execute("SELECT o.* FROM orders o WHERE o.id=? AND o.user_id=? AND o.stars=? AND o.paid=0 AND EXISTS(SELECT 1 FROM stories s JOIN episodes e ON e.story_id=s.id WHERE s.licensed=1 AND (o.story_id=s.id OR o.story_id='*'))",(q["invoice_payload"],q["from"]["id"],q["total_amount"])).fetchone()
+        row=c.execute("SELECT o.* FROM orders o WHERE o.id=? AND o.user_id=? AND o.stars=? AND o.paid=0 AND (o.story_id LIKE 'combo:%' OR EXISTS(SELECT 1 FROM stories s JOIN episodes e ON e.story_id=s.id WHERE s.licensed=1 AND (o.story_id=s.id OR o.story_id='*')))",(q["invoice_payload"],q["from"]["id"],q["total_amount"])).fetchone()
         ok=bool(LIVE and row and q["currency"]=="XTR")
+        if ok and row["story_id"].startswith("combo:"): ok=checkout_ready(c,row["id"])
         call("answerPreCheckoutQuery",pre_checkout_query_id=q["id"],ok=ok,**({} if ok else {"error_message":"Order unavailable"}))
         return
     m=u.get("message",{})
@@ -54,6 +57,15 @@ def handle(u,c):
         order=uuid.uuid4().hex
         with c: c.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,"*",stars,MONTH_DAYS if plan=="monthly" else 0))
         call("sendInvoice",chat_id=chat,title="All Stories "+plan,description="Access to eligible licensed stories; "+(MONTH_LABEL if plan=="monthly" else "lifetime"),payload=order,currency="XTR",provider_token="",prices=[{"label":"All-story access","amount":stars}])
+    elif text and text[0]=="/combos":
+        call("sendMessage",chat_id=chat,text=("Combo offers:\n"+"\n".join("/combo "+k for k in COMBOS))[:4000] if LIVE and COMBOS else "No combo offers enabled.")
+    elif text and text[0]=="/combo" and len(text)==2:
+        if not LIVE:
+            call("sendMessage",chat_id=chat,text="Payments disabled.");return
+        try: order,stars,plan=create_order(c,uid,text[1],COMBOS.get(text[1]),MONTH_DAYS)
+        except ValueError:
+            call("sendMessage",chat_id=chat,text="Combo unavailable.");return
+        call("sendInvoice",chat_id=chat,title=("Combo "+text[1])[:32],description="Selected licensed stories; "+(MONTH_LABEL if plan=="monthly" else "lifetime"),payload=order,currency="XTR",provider_token="",prices=[{"label":"Combo access","amount":stars}])
     elif text and text[0]=="/buy" and len(text)==2:
         s=c.execute("SELECT * FROM stories WHERE id=? AND licensed=1 AND EXISTS(SELECT 1 FROM episodes WHERE story_id=stories.id)",(text[1],)).fetchone()
         stars=PRICES.get(text[1])

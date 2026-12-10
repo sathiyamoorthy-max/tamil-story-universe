@@ -34,6 +34,10 @@ def init(db):
     CREATE TABLE IF NOT EXISTS reward_spends(id TEXT PRIMARY KEY,user_id INTEGER,story_id TEXT,points INTEGER NOT NULL CHECK(points>0),created INTEGER);
     CREATE TABLE IF NOT EXISTS promo_codes(digest TEXT PRIMARY KEY,story_id TEXT REFERENCES stories(id),days INTEGER NOT NULL CHECK(days BETWEEN 1 AND 365),expires INTEGER NOT NULL,max_uses INTEGER NOT NULL CHECK(max_uses>0),enabled INTEGER NOT NULL DEFAULT 1);
     CREATE TABLE IF NOT EXISTS promo_claims(digest TEXT,user_id INTEGER,created INTEGER,PRIMARY KEY(digest,user_id));
+    CREATE TABLE IF NOT EXISTS combo_order_items(order_id TEXT REFERENCES orders(id),story_id TEXT REFERENCES stories(id),PRIMARY KEY(order_id,story_id));
+    CREATE TABLE IF NOT EXISTS combo_grant_items(charge TEXT REFERENCES grants(charge),story_id TEXT REFERENCES stories(id),PRIMARY KEY(charge,story_id));
+    CREATE INDEX IF NOT EXISTS idx_grants_user ON grants(user_id,story_id,revoked,expires);
+    CREATE INDEX IF NOT EXISTS idx_combo_story ON combo_grant_items(story_id,charge);
     """)
     for s in json.loads(Path(__file__).with_name("catalogue.json").read_text())["stories"]:
         sid=hashlib.sha256(s["title"].casefold().encode()).hexdigest()[:20]
@@ -44,7 +48,7 @@ def init(db):
 
 def allowed(db,user,story,now=None):
     now=int(time.time()) if now is None else now
-    return bool(db.execute("""SELECT 1 FROM stories s JOIN grants g ON (g.story_id=s.id OR g.story_id='*')
+    return bool(db.execute("""SELECT 1 FROM stories s JOIN grants g ON (g.story_id=s.id OR g.story_id='*' OR EXISTS(SELECT 1 FROM combo_grant_items i WHERE i.charge=g.charge AND i.story_id=s.id))
         WHERE s.id=? AND s.licensed=1 AND g.user_id=? AND g.revoked=0 AND (g.expires IS NULL OR g.expires>?)""",(story,user,now)).fetchone())
 
 def settle(db,order,user,stars,charge,now=None):
@@ -57,6 +61,8 @@ def settle(db,order,user,stars,charge,now=None):
         if row["paid"]:
             return bool(db.execute("SELECT 1 FROM grants WHERE charge=? AND user_id=? AND story_id=?",(charge,user,row["story_id"])).fetchone())
         if db.execute("SELECT 1 FROM grants WHERE charge=?",(charge,)).fetchone(): return False
+        items=db.execute("SELECT story_id FROM combo_order_items WHERE order_id=?",(order,)).fetchall()
+        if row["story_id"].startswith("combo:") and not items: return False
         expiry=None
         if row["days"] == -1:
             expiry=month_end(now)
@@ -64,6 +70,7 @@ def settle(db,order,user,stars,charge,now=None):
             prev=db.execute("SELECT MAX(expires) FROM grants WHERE user_id=? AND story_id=? AND revoked=0",(user,row["story_id"])).fetchone()[0]
             expiry=max(now,prev or now)+row["days"]*86400
         db.execute("INSERT INTO grants(user_id,story_id,expires,charge) VALUES(?,?,?,?)",(user,row["story_id"],expiry,charge))
+        db.executemany("INSERT INTO combo_grant_items VALUES(?,?)",((charge,i[0]) for i in items))
         db.execute("UPDATE orders SET paid=1 WHERE id=?",(order,))
         return True
 

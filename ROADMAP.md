@@ -23,7 +23,7 @@ Status: Implemented = code exists, not live verified; Partial = further developm
 ## P2
 - Implemented: Optional noncash points wallet and story redemption, operator-configured offers
 - Partial: Referral rewards/payout (attribution only)
-- Partial: Limited-use expiring promo codes for story access; paid combos pending
+- Implemented: Limited-use promo codes and fixed-membership Stars combo orders; live purchase test pending
 - Partial: Content-based recommendations, no AI model
 - Implemented: Optional opt-in episode notifications, at-most-once attempts; live test pending
 - Partial: Authenticated report and queue UI/API, CLI; full controls pending

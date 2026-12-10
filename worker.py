@@ -33,7 +33,7 @@ def notify(db):
     rows=db.execute("""SELECT DISTINCT n.user_id,e.story_id,e.number,s.title FROM episode_events e
         JOIN stories s ON s.id=e.story_id AND s.licensed=1
         JOIN notification_preferences n ON n.enabled=1 AND e.created>=n.since
-        JOIN grants g ON g.user_id=n.user_id AND (g.story_id=e.story_id OR g.story_id='*')
+        JOIN grants g ON g.user_id=n.user_id AND (g.story_id=e.story_id OR g.story_id='*' OR EXISTS(SELECT 1 FROM combo_grant_items i WHERE i.charge=g.charge AND i.story_id=e.story_id))
           AND g.revoked=0 AND (g.expires IS NULL OR g.expires>?)
         LEFT JOIN episode_notices x ON x.user_id=n.user_id AND x.story_id=e.story_id AND x.number=e.number
         WHERE x.user_id IS NULL ORDER BY e.created LIMIT 50""",(int(time.time()),)).fetchall()
