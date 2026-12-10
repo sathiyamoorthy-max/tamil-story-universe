@@ -5,8 +5,9 @@ import hashlib,secrets,time
 
 def balance(db,user):
     return db.execute("""SELECT
-      (SELECT COALESCE(SUM(points),0) FROM checkins WHERE user_id=?)-
-      (SELECT COALESCE(SUM(points),0) FROM reward_spends WHERE user_id=?)""",(user,user)).fetchone()[0]
+      (SELECT COALESCE(SUM(points),0) FROM checkins WHERE user_id=?)+
+      (SELECT COALESCE(SUM(r.points),0) FROM referral_credits r JOIN grants g ON g.charge=r.charge WHERE r.referrer=? AND g.revoked=0)-
+      (SELECT COALESCE(SUM(points),0) FROM reward_spends WHERE user_id=?)""",(user,user,user)).fetchone()[0]
 
 def available(db,story):
     return bool(db.execute("""SELECT 1 FROM stories s WHERE s.id=? AND s.licensed=1

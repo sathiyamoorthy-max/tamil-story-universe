@@ -36,6 +36,7 @@ def init(db):
     CREATE TABLE IF NOT EXISTS promo_claims(digest TEXT,user_id INTEGER,created INTEGER,PRIMARY KEY(digest,user_id));
     CREATE TABLE IF NOT EXISTS combo_order_items(order_id TEXT REFERENCES orders(id),story_id TEXT REFERENCES stories(id),PRIMARY KEY(order_id,story_id));
     CREATE TABLE IF NOT EXISTS combo_grant_items(charge TEXT REFERENCES grants(charge),story_id TEXT REFERENCES stories(id),PRIMARY KEY(charge,story_id));
+    CREATE TABLE IF NOT EXISTS referral_credits(invited_user INTEGER PRIMARY KEY REFERENCES referrals(invited_user),referrer INTEGER NOT NULL,charge TEXT UNIQUE NOT NULL REFERENCES grants(charge),points INTEGER NOT NULL CHECK(points BETWEEN 1 AND 10000),created INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS idx_grants_user ON grants(user_id,story_id,revoked,expires);
     CREATE INDEX IF NOT EXISTS idx_combo_story ON combo_grant_items(story_id,charge);
     """)
