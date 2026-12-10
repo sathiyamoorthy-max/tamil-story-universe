@@ -75,21 +75,24 @@ def synthesize(script,job):
     subprocess.run(["ffmpeg","-nostdin","-v","error","-xerror","-y","-f","concat","-safe","1","-i",str(listing),"-af",f"atempo={speed},loudnorm=I=-18:TP=-1.5:LRA=11","-c:a","libmp3lame","-b:a","96k",str(tmp)],check=True,timeout=600)
     duration=float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(tmp)],text=True,timeout=30))
     if not 120<=duration<=1800: raise ValueError("Audio duration outside 2–30 min")
+    ready=tmp
     track=os.getenv("STUDIO_BGM_TRACK","")
     if track:
         if os.getenv("STUDIO_BGM_RIGHTS_CONFIRMED","false")!="true": raise ValueError("BGM rights not confirmed")
         mixed=job/"mixed.tmp.mp3"
-        mix_music(tmp,mixed,ROOT/"licensed_music",track,float(os.getenv("STUDIO_BGM_GAIN",".10")))
-        os.replace(mixed,job/"audio.mp3");tmp.unlink()
-    else: os.replace(tmp,job/"audio.mp3")
+        mix_music(ready,mixed,ROOT/"licensed_music",track,float(os.getenv("STUDIO_BGM_GAIN",".10")))
+        ready=mixed
     if os.getenv("STUDIO_SFX_ENABLED","false")=="true":
         rules=studio_sfx.load_rules(ROOT/"licensed_sfx")
         timings=[studio_sfx.duration(job/("part-%04d.wav"%i)) for i in range(len(pieces))]
         cue_list=studio_sfx.cues(pieces,timings,rules,speed)
         if cue_list:
             out=job/"sfx.tmp.mp3"
-            studio_sfx.mix(job/"audio.mp3",out,cue_list)
-            os.replace(out,job/"audio.mp3")
+            studio_sfx.mix(ready,out,cue_list)
+            ready=out
+    os.replace(ready,job/"audio.mp3")
+    for intermediate in (tmp,job/"mixed.tmp.mp3",job/"sfx.tmp.mp3"):
+        intermediate.unlink(missing_ok=True)
     return duration
 def audio_qa(script,job):
     url=os.getenv("STUDIO_ASR_URL")
