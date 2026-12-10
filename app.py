@@ -284,11 +284,15 @@ def owner_new_series():
         with closing(db()) as c:sid=media_control.create_series(c,uid,v.get("title"),v.get("kind"),v.get("reference"))
     except ValueError as e:return {"error":str(e)},400
     return {"story_id":sid}
+@app.get("/api/owner/media/queue")
+def owner_media_queue():
+    uid=owner_user()
+    with closing(db()) as c:return jsonify(media_control.review_queue(c,uid))
 @app.get("/api/owner/media/<sid>")
 def owner_media(sid):
     uid=owner_user()
     try:
-        with closing(db()) as c:return {"route":media_control.route_detail(c,uid,sid),"episodes":media_control.inventory(c,uid,sid,request.args.get("kind","audio"),request.args.get("start",1,type=int),request.args.get("end",100,type=int))}
+        with closing(db()) as c:return {"route":media_control.route_detail(c,uid,sid),"sources":media_control.source_list(c,uid,sid),"episodes":media_control.inventory(c,uid,sid,request.args.get("kind","audio"),request.args.get("start",1,type=int),request.args.get("end",100,type=int))}
     except ValueError as e:return {"error":str(e)},400
 @app.post("/api/owner/media/<sid>")
 def owner_media_change(sid):
@@ -296,6 +300,7 @@ def owner_media_change(sid):
     try:
         with closing(db()) as c:
             if v.get("field")=="route":media_control.set_route(c,uid,sid,v.get("chat"),v.get("reference"))
+            elif v.get("field")=="source":media_control.set_source(c,uid,sid,v.get("chat"),v.get("alias"),v.get("reference"),v.get("enabled"))
             elif v.get("field")=="license":media_control.license_series(c,uid,sid,v.get("enabled"))
             elif v.get("field")=="episode":media_control.hide_episode(c,uid,sid,v.get("kind"),v.get("number"),v.get("hidden"),v.get("reason"))
             else:raise ValueError("Unknown media control")

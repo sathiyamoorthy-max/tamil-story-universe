@@ -1,7 +1,8 @@
 """Owner-managed series drafts, media visibility and verified dedicated vault routing."""
-import uuid,re,unicodedata,time
+import uuid,re,unicodedata,time,json
 def init_media(db):
     db.executescript("""
+    CREATE TABLE IF NOT EXISTS managed_publisher_sources(chat TEXT PRIMARY KEY,reference TEXT NOT NULL,aliases TEXT NOT NULL,enabled INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS series_rights(story_id TEXT PRIMARY KEY REFERENCES stories(id),reference TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS hidden_episodes(story_id TEXT REFERENCES stories(id),kind TEXT CHECK(kind IN ('audio','video')),number INTEGER,reason TEXT NOT NULL,PRIMARY KEY(story_id,kind,number));
     CREATE TABLE IF NOT EXISTS managed_vault_routes(story_id TEXT PRIMARY KEY REFERENCES stories(id),chat TEXT NOT NULL,rights_reference TEXT NOT NULL);
@@ -78,6 +79,8 @@ def set_route(db,actor,sid,chat,reference,call=None):
             if db.execute("SELECT 1 FROM retired_vault_routes WHERE chat=? AND story_id<>?",(chat,sid)).fetchone():raise ValueError("Channel belongs to another historical series")
             if any(db.execute("SELECT 1 FROM "+table+" WHERE vault_chat=? AND story_id<>?",(chat,sid)).fetchone() for table in ("telegram_audio","video_assets")):raise ValueError("Channel contains another series")
             entry=sources.get(chat,{})
+            managed=db.execute("SELECT aliases FROM managed_publisher_sources WHERE chat=?",(chat,)).fetchone()
+            if managed and any(v!=sid for v in json.loads(managed[0]).values()):raise ValueError("Shared managed publisher source cannot become a dedicated archive")
             if isinstance(entry,dict) and any(v!=sid for v in entry.get("aliases",{}).values()):raise ValueError("Shared publisher source cannot become a dedicated archive")
         if old and old!=chat:
             db.execute("INSERT OR IGNORE INTO retired_vault_routes VALUES(?,?)",(old,sid))
@@ -93,3 +96,47 @@ def route_detail(db,actor,sid):
     owner(actor)
     common,_=config()
     return {"enabled":bool(common),"active_channel":story_routes(common,db).get(sid,"") if common else "","historical_channels":[r[0] for r in db.execute("SELECT chat FROM retired_vault_routes WHERE story_id=?",(sid,))],"rights_record":bool(db.execute("SELECT 1 FROM series_rights WHERE story_id=?",(sid,)).fetchone())}
+
+def set_source(db,actor,sid,chat,alias,reference,enabled,call=None):
+    from owner_controls import owner,audit,ensure
+    from telegram_vault import config,story_routes,source_config,norm,api
+    owner(actor)
+    common,_=config()
+    if not common:raise ValueError("Vault disabled")
+    if not isinstance(chat,str) or not re.fullmatch(r"-100\d{1,18}",chat) or not isinstance(alias,str) or not 1<=len(alias.strip())<=120 or not isinstance(reference,str) or not 1<=len(reference.strip())<=240 or type(enabled)!=bool:raise ValueError("Invalid source mapping")
+    alias=alias.strip()
+    if enabled:
+        call=call or api
+        try:
+            info=call("getChat",chat_id=chat);me=call("getMe")
+            member=call("getChatMember",chat_id=chat,user_id=me["id"])
+        except Exception:raise ValueError("Cannot verify source channel membership") from None
+        if str(info.get("id"))!=chat or info.get("type")!="channel" or member.get("status")!="administrator":raise ValueError("Authorized source channel and bot admin required")
+    with db:
+        db.execute("BEGIN IMMEDIATE");ensure(db,sid)
+        if chat==common or chat in story_routes(common,db).values() or db.execute("SELECT 1 FROM retired_vault_routes WHERE chat=?",(chat,)).fetchone():raise ValueError("Use separate authorized publisher channel")
+        current=source_config(chat,db)
+        aliases=dict(current["aliases"]) if current else {}
+        if any(norm(k)==norm(alias) and v!=sid for k,v in aliases.items()):raise ValueError("Alias belongs to another series")
+        if enabled:aliases[alias]=sid
+        else:aliases={k:v for k,v in aliases.items() if not (norm(k)==norm(alias) and v==sid)}
+        db.execute("INSERT INTO managed_publisher_sources VALUES(?,?,?,?) ON CONFLICT(chat) DO UPDATE SET reference=excluded.reference,aliases=excluded.aliases,enabled=excluded.enabled",(chat,reference.strip(),json.dumps(aliases,ensure_ascii=False),int(bool(aliases))))
+        audit(db,actor,"source_alias",sid,{"chat":chat,"alias":alias,"enabled":enabled})
+def source_list(db,actor,sid):
+    from owner_controls import owner
+    from telegram_vault import config,source_config,story_routes
+    owner(actor)
+    common,env=config()
+    if not common:return []
+    chats=set(env)|{r[0] for r in db.execute("SELECT chat FROM managed_publisher_sources")}
+    result=[]
+    for chat in sorted(chats):
+        if chat==common or chat in story_routes(common,db).values():continue
+        current=source_config(chat,db)
+        if current:
+            result.extend({"chat":chat,"alias":k} for k,v in current["aliases"].items() if v==sid)
+    return result
+def review_queue(db,actor):
+    from owner_controls import owner
+    owner(actor)
+    return [dict(r) for r in db.execute("SELECT chat,message,caption,state,reason FROM telegram_inbox WHERE state IN ('review','copying') ORDER BY rowid DESC LIMIT 100")]

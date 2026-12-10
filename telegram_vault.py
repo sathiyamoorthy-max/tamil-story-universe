@@ -48,6 +48,8 @@ def source_config(chat,db=None):
             sid=route[0];names=[r[0] for r in db.execute("SELECT title FROM stories WHERE id=? UNION SELECT alias FROM story_title_aliases WHERE story_id=?",(sid,sid))]
             return {"rights_reference":route[1],"aliases":{name:sid for name in names}}
         if db.execute("SELECT 1 FROM retired_vault_routes WHERE chat=?",(chat,)).fetchone():return None
+        managed=db.execute("SELECT reference,aliases,enabled FROM managed_publisher_sources WHERE chat=?",(chat,)).fetchone()
+        if managed:return {"rights_reference":managed[0],"aliases":json.loads(managed[1])} if managed[2] else None
     entry=sources.get(chat)
     if not vault or not isinstance(entry,dict) or not entry.get("rights_reference") or not isinstance(entry.get("aliases"),dict): return None
     return entry
