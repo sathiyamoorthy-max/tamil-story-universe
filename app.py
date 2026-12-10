@@ -1,0 +1,61 @@
+import os, time, secrets, json
+from pathlib import Path
+from flask import Flask, request, jsonify, send_file, abort, session
+from store import connect, init, allowed
+from telegram_auth import authenticate
+
+app=Flask(__name__)
+app.secret_key=os.environ["APP_SECRET"]
+app.config.update(SESSION_COOKIE_SECURE=True, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", MAX_CONTENT_LENGTH=16384)
+DB=os.getenv("STORY_DB","data/store.db")
+MEDIA=Path(os.getenv("MEDIA_ROOT","data/media")).resolve()
+def db():
+    return connect(DB)
+def user():
+    uid=session.get("uid")
+    if not uid or session.get("until",0)<time.time(): abort(401)
+    return uid
+@app.after_request
+def headers(r):
+    r.headers["Cache-Control"]="no-store"
+    r.headers["X-Content-Type-Options"]="nosniff"
+    r.headers["Referrer-Policy"]="no-referrer"
+    return r
+@app.get("/")
+def index():
+    return send_file(Path(__file__).with_name("miniapp.html"))
+@app.get("/health")
+def health():
+    return {"status":"ok"}
+@app.post("/login")
+def login():
+    try:
+        uid=authenticate(request.get_json()["initData"],os.getenv("TELEGRAM_BOT_TOKEN",""))
+    except (ValueError,KeyError,TypeError): abort(401)
+    session.clear();session["uid"]=uid;session["until"]=int(time.time())+3600
+    return {"ok":True}
+@app.get("/api/stories")
+def stories():
+    uid=user()
+    with db() as c:
+        return jsonify([dict(r,unlocked=allowed(c,uid,r["id"])) for r in c.execute("SELECT id,title,kind,plan,price,licensed,author,studio,genre FROM stories ORDER BY title")])
+@app.get("/api/episodes/<sid>")
+def episodes(sid):
+    uid=user()
+    with db() as c:
+        if not allowed(c,uid,sid): abort(403)
+        return jsonify([dict(r) for r in c.execute("SELECT number FROM episodes WHERE story_id=? ORDER BY number",(sid,))])
+@app.get("/listen/<sid>/<int:number>")
+def listen(sid,number):
+    uid=user()
+    with db() as c:
+        if not allowed(c,uid,sid): abort(403)
+        row=c.execute("SELECT path FROM episodes WHERE story_id=? AND number=?",(sid,number)).fetchone()
+    if not row: abort(404)
+    p=(MEDIA/row["path"]).resolve()
+    if not p.is_relative_to(MEDIA) or not p.is_file(): abort(404)
+    return send_file(p,mimetype="audio/mpeg",conditional=True,as_attachment=False)
+if __name__=="__main__":
+    Path(DB).parent.mkdir(parents=True,exist_ok=True)
+    with db() as c: init(c)
+    app.run(host="0.0.0.0",port=8091)
