@@ -20,10 +20,14 @@ def backup(db_path,media_root,destination):
         with connect(source) as db,sqlite3.connect(snap/"store.db") as target: db.backup(target)
         with sqlite3.connect(snap/"store.db") as target:
             if target.execute("PRAGMA integrity_check").fetchone()[0]!="ok": raise ValueError("Database integrity check failed")
-            rows=target.execute("SELECT path,digest FROM episodes").fetchall()
+            rows=target.execute("SELECT e.path,e.digest,t.file_id FROM episodes e LEFT JOIN telegram_audio t ON t.story_id=e.story_id AND t.number=e.number").fetchall()
         blob=dest/"media";blob.mkdir(exist_ok=True)
-        for rel,expected in rows:
+        remote=0
+        for rel,expected,file_id in rows:
             if len(expected)!=64 or any(c not in "0123456789abcdef" for c in expected): raise ValueError("Invalid digest")
+            if rel=="telegram:"+expected:
+                if not file_id: raise ValueError("Vault reference missing")
+                remote+=1;continue
             src=(media/rel).resolve()
             if not src.is_relative_to(media) or not src.is_file(): raise ValueError("Missing audio")
             out=blob/(expected+".mp3")
@@ -36,7 +40,7 @@ def backup(db_path,media_root,destination):
                 if digest(temp)!=expected: raise ValueError("Media checksum mismatch")
                 os.replace(temp,out)
             finally: temp.unlink(missing_ok=True)
-        (snap/"manifest.json").write_text(json.dumps({"episodes":len(rows),"database_sha256":digest(snap/"store.db"),"created":int(time.time())}))
+        (snap/"manifest.json").write_text(json.dumps({"episodes":len(rows),"telegram_references":remote,"database_sha256":digest(snap/"store.db"),"created":int(time.time())}))
         final=dest/("snapshot-"+time.strftime("%Y%m%dT%H%M%SZ",time.gmtime())+"-"+snap.name[-8:])
         snap.rename(final)
         return final

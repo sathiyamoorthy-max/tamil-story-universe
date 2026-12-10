@@ -234,6 +234,11 @@ def promo_redeem():
     try:
         with db() as c: return {"story_id":claim_promo(c,uid,v.get("code"))}
     except ValueError: return {"error":"Code unavailable or already claimed"},400
+@app.get("/api/admin/vault")
+def vault_report():
+    if str(user())!=os.getenv("ADMIN_TELEGRAM_ID","") or session.get("method")!="telegram": abort(403)
+    with db() as c:
+        return {"stored":c.execute("SELECT COUNT(*) FROM telegram_audio").fetchone()[0],"queue":[dict(r) for r in c.execute("SELECT state,COUNT(*) count FROM telegram_inbox GROUP BY state")],"held":[dict(r) for r in c.execute("SELECT caption,state,reason FROM telegram_inbox WHERE state IN ('review','copying') ORDER BY rowid DESC LIMIT 100")]}
 @app.get("/api/episodes/<sid>")
 def episodes(sid):
     uid=user()
@@ -255,6 +260,7 @@ def listen(sid,number):
             with db() as c:
                 if not allowed(c,uid,sid): abort(403)
                 audio=playback(c,sid,number,row["digest"])
+                if not allowed(c,uid,sid): abort(403)
         except (ValueError,OSError,RuntimeError): abort(503)
         return send_file(audio,mimetype="audio/mpeg",conditional=True,as_attachment=False,download_name="episode.mp3")
     p=(MEDIA/row["path"]).resolve()

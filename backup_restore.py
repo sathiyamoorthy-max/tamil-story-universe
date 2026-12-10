@@ -16,16 +16,22 @@ def inspect(snapshot):
         raise ValueError("Database checksum mismatch")
     with closing(sqlite3.connect(source.as_uri()+"?mode=ro&immutable=1",uri=True)) as db:
         if db.execute("PRAGMA integrity_check").fetchone()[0]!="ok": raise ValueError("Database integrity failed")
-        rows=db.execute("SELECT path,digest FROM episodes").fetchall()
+        has_vault=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='telegram_audio'").fetchone()
+        rows=db.execute("SELECT e.path,e.digest,t.file_id FROM episodes e LEFT JOIN telegram_audio t ON t.story_id=e.story_id AND t.number=e.number" if has_vault else "SELECT path,digest,NULL FROM episodes").fetchall()
     if len(rows)!=m["episodes"]: raise ValueError("Episode count mismatch")
     root=(snap.parent/"media").resolve()
     records=[]
-    for rel,sha in rows:
+    remote=0
+    for rel,sha,file_id in rows:
         if not isinstance(sha,str) or not re.fullmatch("[a-f0-9]{64}",sha): raise ValueError("Invalid digest")
+        if rel=="telegram:"+sha:
+            if not file_id: raise ValueError("Vault reference missing")
+            remote+=1;continue
         if rel!=sha+".mp3": raise ValueError("Unexpected media path")
         blob=(root/(sha+".mp3")).resolve()
         if not blob.is_relative_to(root) or not blob.is_file() or digest(blob)!=sha: raise ValueError("Media missing or corrupted")
         records.append((blob,rel,sha))
+    if remote!=m.get("telegram_references",0): raise ValueError("Vault reference count mismatch")
     return source,records,m
 
 def restore(snapshot,target):
@@ -47,7 +53,7 @@ def restore(snapshot,target):
         dest.mkdir(mode=0o700,exist_ok=False)
         for child in stage.iterdir(): child.rename(dest/child.name)
         stage.rmdir()
-        return {"episodes":len(records),"destination":str(dest)}
+        return {"episodes":m["episodes"],"local_audio_verified":len(records),"telegram_references_only":m.get("telegram_references",0),"destination":str(dest)}
     finally:
         if stage.exists(): shutil.rmtree(stage)
 
@@ -56,5 +62,5 @@ if __name__=="__main__":
     a=p.parse_args()
     if a.restore_to: print(json.dumps(restore(a.snapshot,a.restore_to)))
     else:
-        _,records,_=inspect(a.snapshot)
-        print(json.dumps({"verified":True,"episodes":len(records)}))
+        _,records,m=inspect(a.snapshot)
+        print(json.dumps({"verified":True,"episodes":m["episodes"],"local_audio_verified":len(records),"telegram_references_only":m.get("telegram_references",0)}))

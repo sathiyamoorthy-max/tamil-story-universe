@@ -28,3 +28,20 @@ class VaultTests(unittest.TestCase):
             enqueue(db,m);row=db.execute("SELECT * FROM telegram_inbox WHERE message=2").fetchone()
             with self.assertRaises(ValueError):process(db,row,call,lambda f:b"test",lambda x:("c"*64,"d"*64))
             self.assertEqual(len(calls),1)
+
+    def test_remote_backup_metadata(self):
+        import tempfile,hashlib
+        from pathlib import Path
+        from backup_restore import inspect,restore,digest
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);snap=root/"snapshot";snap.mkdir()
+            db=sqlite3.connect(snap/"store.db");init(db)
+            sid=db.execute("SELECT id FROM stories LIMIT 1").fetchone()[0]
+            sha="a"*64
+            db.execute("INSERT INTO episodes VALUES(?,1,?,?)",(sid,sha,"telegram:"+sha))
+            db.execute("INSERT INTO telegram_audio VALUES(?,1,'file','unique','-1002',1)",(sid,))
+            db.commit();db.close()
+            (snap/"manifest.json").write_text(json.dumps({"episodes":1,"telegram_references":1,"database_sha256":digest(snap/"store.db")}))
+            _,records,m=inspect(snap)
+            self.assertEqual(records,[])
+            self.assertEqual(restore(snap,root/"restored")["telegram_references_only"],1)
