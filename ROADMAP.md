@@ -60,4 +60,5 @@ No live commerce is authorized by this checklist. No Pocket FM credential collec
 - Partial: Original episode publishing into the existing licensed library after operator approval.
 - Blocked: Pocket FM and Kuku FM documented partner catalogue/audio and official delegated login APIs.
 - Partial: Optional private faster-whisper ASR transcript matching, daily original series scheduling, admin bot status. Real model tests pending.
-- Pending: Independent AI continuity and originality gate, unattended publish, licensed music/effects, scalable GPU scheduling.
+- Partial: Separate model continuity review and optional rights-cleared BGM mixing; production inference and audio review pending.
+- Pending: Unattended publish, multi-character voice, sound effects, scalable GPU scheduling, independent originality verification.
