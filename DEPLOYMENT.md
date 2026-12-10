@@ -24,3 +24,5 @@ First-party email login is optional and disabled by default. Set EMAIL_LOGIN_ENA
 Trusted catalogue descriptions can suggest genres using conservative English/Tamil keyword matching. Ambiguous or sparse descriptions remain unclassified. Existing curated genres are preserved. This is not an AI semantic classifier.
 
 Combo offers: COMBO_OFFERS_JSON is an operator-provided map from offer key to {stories: [story IDs], stars: integer, plan: monthly or lifetime}. Bot /combos and /combo KEY use a server-side membership snapshot. Refunding the charge revokes all stories in that combo. Payment remains disabled; live checkout, duplicate invoice/renewal and refund reconciliation still require validation.
+
+IMPORT_TRANSCRIPT_QA=true adds a fail-closed audio transcript comparison against reference_text in a signed publisher manifest. Requires private ASR endpoint, token and rights-cleared reference text. Missing or mismatching reference holds the episode. This verifies approximate transcript fidelity, not the publisher's legal rights or independently inferred story identity. Existing already imported files are not reverified. Defaults disabled until tested.

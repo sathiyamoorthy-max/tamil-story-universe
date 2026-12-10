@@ -7,7 +7,7 @@ Status: Implemented = code exists, not live verified; Partial = further developm
 - Partial: All Tamil stories automatic discovery (trusted local feed)
 - Partial: Complete AI & human catalogue (110 initial unique names; spelling/variants unverified)
 - Partial: Authenticated publisher manifest and trusted inbox; external source API pending
-- Pending: AI wrong-story and episode semantic detection
+- Partial: Optional ASR transcript comparison against authenticated reference text; live model and semantic matching unverified
 - Partial: Audio fingerprint (decoded PCM hash, no fuzzy matching)
 - Partial: Expected-episode feed ingestion and missing report; recovery requires provider
 

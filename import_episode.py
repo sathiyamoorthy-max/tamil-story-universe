@@ -3,9 +3,12 @@ import argparse, hashlib, json, os, subprocess, shutil, tempfile, time
 from pathlib import Path
 from store import connect,init
 from source_trust import verify_manifest
+from import_qa import verify_transcript
 
 def ingest(db,manifest,audio,root):
     verify_manifest(manifest,os.getenv("SOURCE_MANIFEST_KEY",""),os.getenv("REQUIRE_SIGNED_MANIFESTS","true").lower()=="true")
+    if os.getenv("IMPORT_TRANSCRIPT_QA","false")=="true":
+        verify_manifest(manifest,os.getenv("SOURCE_MANIFEST_KEY",""),True)
     if manifest.get("authorized") is not True: raise ValueError("Authorization missing")
     sid=manifest["story_id"]; number=manifest["episode"]
     if type(number)!=int or number<1: raise ValueError("Episode number invalid")
@@ -24,6 +27,7 @@ def ingest(db,manifest,audio,root):
         result=subprocess.run(["ffmpeg","-nostdin","-v","error","-xerror","-i",tmp,"-map","0:a:0","-ac","1","-ar","16000","-f","hash","-hash","sha256","-"],check=True,timeout=600,capture_output=True,text=True)
         fingerprint=result.stdout.strip().split("=",1)[-1]
         if len(fingerprint)!=64: raise ValueError("Audio checksum invalid")
+        if os.getenv("IMPORT_TRANSCRIPT_QA","false")=="true": verify_transcript(tmp,manifest)
         with db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT 1 FROM episodes WHERE digest=? OR (story_id=? AND number=?)",(digest,sid,number)).fetchone(): raise ValueError("Duplicate episode")

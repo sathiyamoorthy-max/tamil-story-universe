@@ -181,7 +181,7 @@ def publish(job):
     key=os.environ["SOURCE_MANIFEST_KEY"]
     if len(key)<32: raise ValueError("Configure manifest signing key")
     audio=job/"audio.mp3";digest=hashlib.sha256(audio.read_bytes()).hexdigest()
-    m={"authorized":True,"story_id":meta["story_id"],"episode":meta["episode"],"sha256":digest}
+    m={"authorized":True,"story_id":meta["story_id"],"episode":meta["episode"],"sha256":digest,"reference_text":(job/"script.txt").read_text()}
     m["signature"]=hmac.new(key.encode(),canonical(m),hashlib.sha256).hexdigest()
     with connect(DB) as db:
         init(db)
