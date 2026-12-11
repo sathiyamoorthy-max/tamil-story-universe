@@ -73,7 +73,7 @@ def detail(db,uid,call,sid):
     route=media.route_detail(db,uid,sid)
     plans="\n".join(p["plan"]+": "+str(p["stars"])+" Stars "+("ON" if p["enabled"] else "OFF") for p in s["plans"]) or "No configured plans"
     text=f"📖 {s['title']}\nID: {sid}\nRights: {'ON' if s['licensed'] else 'OFF'}\nAudio: {audio} · Video: {video}\nSales: {'ON' if s['sales'] else 'OFF'} · Playback: {'ON' if s['playback'] else 'OFF'}\nArchived: {'YES' if s['archived'] else 'NO'}\nStorage: {route['active_channel'] or 'Common / not configured'}\n\n{plans}"
-    send(call,uid,text,[[btn("✏️ Rename","e:rename:"+sid),btn("🔗 Info link","e:link:"+sid)],[btn("💵 Set price","e:price:"+sid),btn("📋 Plan ON/OFF","e:plan:"+sid)],[btn("📦 Set storage","e:route:"+sid),btn("🔍 Episodes","e:episodes:"+sid)],[btn("📄 Rights record","e:rights:"+sid),btn("Rights ON/OFF","e:license:"+sid)],[btn("🔗 Source mapping","e:source:"+sid),btn("👤 Customer access","e:block:"+sid)],[btn("🎧 Episode visibility","e:visibility:"+sid),btn("🎁 Free preview","e:preview:"+sid)],[btn("Sales ON/OFF","e:sales:"+sid),btn("Playback ON/OFF","e:playback:"+sid)],[btn("Archive / Restore","e:archived:"+sid),btn("⬅ Series","series:0")]])
+    send(call,uid,text,[[btn("✏️ Rename","e:rename:"+sid),btn("🔗 Info link","e:link:"+sid)],[btn("💵 Set price","e:price:"+sid),btn("📋 Plan ON/OFF","e:plan:"+sid)],[btn("📦 Set storage","e:route:"+sid),btn("🔍 Episodes","e:episodes:"+sid)],[btn("📥 Import files","upload:"+sid)],[btn("📄 Rights record","e:rights:"+sid),btn("Rights ON/OFF","e:license:"+sid)],[btn("🔗 Source mapping","e:source:"+sid),btn("👤 Customer access","e:block:"+sid)],[btn("🎧 Episode visibility","e:visibility:"+sid),btn("🎁 Free preview","e:preview:"+sid)],[btn("Sales ON/OFF","e:sales:"+sid),btn("Playback ON/OFF","e:playback:"+sid)],[btn("Archive / Restore","e:archived:"+sid),btn("⬅ Series","series:0")]])
 PROMPTS={
 "new":"Enter series details in ONE message:\nTitle | original / human / ai | ownership or distribution rights reference\nExample: சிவரூபம் | original | Own original script\nCreates an unlicensed draft. /cancel to exit.",
 "rename":"Enter new series title.",
@@ -184,13 +184,19 @@ def action(db,uid,call,code):
     elif code=="osearch":prompt(db,uid,call,"osearch")
     elif re.fullmatch(r"seriesq?:\d{1,4}",code):series(db,uid,call,int(code.split(":")[1]),code.startswith("seriesq:"))
     elif re.fullmatch(r"s:[A-Za-z0-9_-]{1,40}",code):detail(db,uid,call,code[2:])
+    elif re.fullmatch(r"upload:[A-Za-z0-9_-]{1,40}",code):
+        from owner_media_intake import series_target
+        sid=code.split(":")[1];title,target=series_target(db,sid)
+        remember(db,uid,"ownerupload",sid)
+        send(call,uid,"📥 Import files — "+title+"\nSend your authorized, unprotected audio/video files here. Caption: Episode 1 (or matching story + Episode number). Matching audio title and performer metadata also accepted. 20 MB limit. Selection lasts 10 minutes. /cancel to finish.",[[btn("⬅ Series","s:"+sid)]])
     elif code.startswith("e:"):
         _,a,sid=code.split(":",2)
         if a not in ("rename","link","price","plan","route","episodes","rights","license","sales","playback","archived","source","block","visibility","preview"):raise ValueError("Unknown action")
         controls.detail(db,uid,sid);prompt(db,uid,call,a,sid)
     elif code=="storage":
         q=media.review_queue(db,uid)
-        send(call,uid,"📦 Storage & Imports\nHeld items: "+str(len(q))+"\n"+("\n".join(str(x["chat"])+"/"+str(x["message"])+" • "+str(x["reason"]) for x in q[:10]) or "No held imports.")+"\nSelect a series to configure its archive.",[[btn("📂 Select series","series:0"),btn("⬅ Owner","owner")]])
+        counts=", ".join(str(r[0])+": "+str(r[1]) for r in db.execute("SELECT state,COUNT(*) FROM telegram_inbox GROUP BY state")) or "No imports"
+        send(call,uid,"📦 Storage & Imports\n"+counts+"\nHeld items: "+str(len(q))+"\n"+("\n".join(str(x["chat"])+"/"+str(x["message"])+" • "+str(x["reason"]) for x in q[:10]) or "No held imports.")+"\nSelect a series to configure its archive.",[[btn("📂 Select series","series:0"),btn("⬅ Owner","owner")]])
     elif code=="exceptions":
         from order_status import exceptions
         rows=exceptions(db,uid)

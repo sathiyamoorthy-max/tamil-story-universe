@@ -30,10 +30,12 @@ def media_probe(data,kind):
         return hashlib.sha256(data).hexdigest(),mime,fp
 def ingest(db,row,call,download,probe=media_probe):
     from telegram_vault import config,source_config,parse_source,storage_target,update,LIMIT
-    common,_=config();entry=source_config(row["chat"],db)
-    if not common or not entry:raise ValueError("Source not approved")
+    from owner_media_intake import resolve
+    owned=resolve(db,row)
+    common,_=config();entry=source_config(row["chat"],db) if not owned else None
+    if not common or (not owned and not entry):raise ValueError("Source not approved")
     if row["size"]>LIMIT:raise ValueError("File exceeds cloud limit")
-    sid,n=parse_source(row["caption"],entry["aliases"],row["chat"],common,db)
+    sid,n=owned or parse_source(row["caption"],entry["aliases"],row["chat"],common,db)
     vault=storage_target(common,sid,row["chat"],db)
     if row["protected"] and row["chat"]!=vault:raise ValueError("Protected external source; request publisher delivery")
     if not db.execute("SELECT 1 FROM stories WHERE id=? AND licensed=1",(sid,)).fetchone():raise ValueError("Story not licensed")
@@ -44,7 +46,7 @@ def ingest(db,row,call,download,probe=media_probe):
     if mime!="video/mp4" or db.execute("SELECT 1 FROM video_assets WHERE digest=?",(sha,)).fetchone():raise ValueError("Duplicate or invalid video")
     update(db,row,"copying")
     mid=row["message"]
-    if row["chat"]!=vault:mid=call("copyMessage",chat_id=vault,from_chat_id=row["chat"],message_id=mid,protect_content=True)["message_id"]
+    if row["chat"]!=vault:mid=call("copyMessage",chat_id=vault,from_chat_id=row["chat"],message_id=mid,protect_content=True,**({"caption":row["caption"]} if owned else {}))["message_id"]
     with db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("INSERT INTO video_assets VALUES(?,?,?,?,?,?,?)",(sid,n,sha,row["file_id"],row["file_unique"],vault,mid))

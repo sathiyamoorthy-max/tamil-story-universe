@@ -1,0 +1,89 @@
+"""Owner-only intake of lawfully delivered, unprotected media. No upstream account access."""
+import re,time
+from chat_protection import owner_chat
+from owner_controls import owner,audit,row as controls
+from telegram_vault import config,story_routes,norm,parse,LIMIT
+
+def init_intake(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS owner_media_intake(
+        chat TEXT NOT NULL,message INTEGER NOT NULL,story_id TEXT NOT NULL REFERENCES stories(id),
+        number INTEGER NOT NULL,destination TEXT NOT NULL,PRIMARY KEY(chat,message))""")
+
+def series_target(db,sid):
+    common,_=config()
+    if not common:raise ValueError("Enable Telegram storage first.")
+    story=db.execute("SELECT title,licensed FROM stories WHERE id=?",(sid,)).fetchone()
+    if not story or not story[1] or not db.execute("SELECT 1 FROM series_rights WHERE story_id=?",(sid,)).fetchone():
+        raise ValueError("Record and confirm distribution rights first.")
+    if controls(db,sid)["archived"]:raise ValueError("Restore the series before importing.")
+    target=story_routes(common,db).get(sid)
+    if not target:raise ValueError("Set a dedicated private storage channel first.")
+    return story[0],target
+
+def resolve(db,queued):
+    entry=db.execute("SELECT story_id,number,destination FROM owner_media_intake WHERE chat=? AND message=?",(queued["chat"],queued["message"])).fetchone()
+    if not entry:return None
+    sid,n,target=entry
+    if not owner_chat(queued["chat"]) or queued["protected"]:raise ValueError("Owner intake not authorized")
+    title,current=series_target(db,sid)
+    if current!=target:raise ValueError("Storage changed since intake; review required")
+    return sid,n
+
+def queue(db,uid,sid,m):
+    owner(uid)
+    if m.get("chat",{}).get("type")!="private" or m["chat"].get("id")!=uid or m.get("from",{}).get("id")!=uid:
+        raise ValueError("Owner private chat only.")
+    if m.get("has_protected_content") or m["chat"].get("has_protected_content"):
+        raise ValueError("Protected media cannot be imported.")
+    title,target=series_target(db,sid)
+    media=m.get("audio") or m.get("video") or m.get("document") or {}
+    if not media.get("file_id") or not media.get("file_unique_id"):raise ValueError("Send an audio or video file.")
+    size=media.get("file_size",0)
+    if type(size)!=int or size<0 or size>LIMIT:raise ValueError("File exceeds the current 20 MB limit.")
+    kind="video" if m.get("video") or str(media.get("mime_type","")).startswith("video/") or str(media.get("file_name","")).lower().endswith(".mp4") else "audio"
+    if not m.get("audio") and not m.get("video") and not str(media.get("mime_type","")).startswith(("audio/","video/")) and not str(media.get("file_name","")).lower().endswith((".mp3",".m4a",".mp4")):
+        raise ValueError("MP3, M4A or MP4 required.")
+    aliases={title:sid}
+    aliases.update({r[0]:sid for r in db.execute("SELECT alias FROM story_title_aliases WHERE story_id=?",(sid,))})
+    caption=m.get("caption") or ""
+    if caption:
+        try:_,n=parse(caption,aliases)
+        except ValueError:
+            match=re.fullmatch(r"(?:(?:episode|ep\\.?|எபிசோடு|அத்தியாயம்)\\s*[:#-]?\\s*)?(\\d{1,6})",norm(caption))
+            if not match:raise ValueError("Use exact story name + Episode number, or Episode number only for selected series.") from None
+            n=int(match[1])
+    else:
+        performer=media.get("performer","")
+        label=media.get("title","")
+        if norm(performer) not in {norm(a) for a in aliases}:raise ValueError("Missing matching story metadata. Send with caption: Episode 1")
+        match=re.fullmatch(r"(?:episode|ep\\.?)\\s*[:#-]?\\s*(\\d{1,6})(?:\\s*[-–:]\\s*.+)?",norm(label))
+        if not match:raise ValueError("Missing explicit episode number. Send with caption: Episode 1")
+        n=int(match[1])
+    if not 1<=n<=1000000:raise ValueError("Invalid episode number.")
+    if m.get("audio") and media.get("performer") and norm(media["performer"]) not in {norm(a) for a in aliases}:
+        raise ValueError("Audio story metadata does not match the selected series.")
+    chat=str(uid);mid=m["message_id"]
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        old=db.execute("SELECT story_id,number FROM owner_media_intake WHERE chat=? AND message=?",(chat,mid)).fetchone()
+        if old:
+            if tuple(old)!=(sid,n):raise ValueError("Message already queued for a different episode.")
+            return n,False
+        db.execute("INSERT INTO owner_media_intake VALUES(?,?,?,?,?)",(chat,mid,sid,n,target))
+        db.execute("INSERT INTO telegram_inbox(chat,message,caption,file_id,file_unique,size,protected) VALUES(?,?,?,?,?,?,0)",(chat,mid,f"{title} - Episode {n}",media["file_id"],media["file_unique_id"],size))
+        db.execute("INSERT INTO vault_media_kind VALUES(?,?,?)",(chat,mid,kind))
+        audit(db,uid,"owner_media_queue",sid,{"episode":n,"kind":kind,"message":mid})
+    return n,True
+
+def handle(db,uid,m,call):
+    if not any(m.get(k) for k in ("audio","video","document")) or not owner_chat(uid):return False
+    state=db.execute("SELECT story_id FROM native_menu_state WHERE user_id=? AND action='ownerupload' AND expires>?",(uid,int(time.time()))).fetchone()
+    if not state:
+        call("sendMessage",chat_id=uid,text="Open Owner Panel > Manage series > Import files first.")
+        return True
+    try:
+        n,new=queue(db,uid,state[0],m)
+        call("sendMessage",chat_id=uid,text=f"Episode {n}: "+("queued for verification and private storage." if new else "already queued.")+" Check Storage & Imports for status. /cancel to finish.")
+    except ValueError as exc:
+        call("sendMessage",chat_id=uid,text=str(exc))
+    return True

@@ -88,6 +88,8 @@ def handle(u,c):
             payment_cards.notify(c,p["invoice_payload"],call)
         else: call("sendMessage",chat_id=chat,text="Payment needs support review. Contact @toonworldvsm2.")
         return
+    from owner_media_intake import handle as handle_owner_media
+    if handle_owner_media(c,uid,m,call):return
     if not isinstance(m.get("text"),str) or not m["text"].strip():
         call("sendMessage",chat_id=chat,text="Use /menu to choose an action. Private media uploads are not enabled here.",protect_content=protect_for(chat));return
     text=m["text"].split()

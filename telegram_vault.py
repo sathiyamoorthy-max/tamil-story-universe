@@ -8,6 +8,8 @@ def init_vault(db):
     CREATE TABLE IF NOT EXISTS telegram_audio(story_id TEXT,number INTEGER,file_id TEXT NOT NULL,file_unique TEXT UNIQUE NOT NULL,vault_chat TEXT NOT NULL,vault_message INTEGER NOT NULL,PRIMARY KEY(story_id,number),FOREIGN KEY(story_id,number) REFERENCES episodes(story_id,number));
     CREATE INDEX IF NOT EXISTS tg_queue_state ON telegram_inbox(state);
     """)
+    from owner_media_intake import init_intake
+    init_intake(db)
 def norm(s):
     return " ".join(unicodedata.normalize("NFKC",s).casefold().split())
 def config():
@@ -113,10 +115,12 @@ def inspect_audio(data):
 def update(db,row,state,reason=""):
     with db: db.execute("UPDATE telegram_inbox SET state=?,reason=? WHERE chat=? AND message=?",(state,reason,row["chat"],row["message"]))
 def process(db,row,call=api,download=fetch_audio,inspect=None):
-    vault,_=config();entry=source_config(row["chat"],db)
-    if not entry or not vault: raise ValueError("Source not approved")
+    from owner_media_intake import resolve
+    owned=resolve(db,row)
+    vault,_=config();entry=source_config(row["chat"],db) if not owned else None
+    if not vault or (not owned and not entry): raise ValueError("Source not approved")
     if row["size"]>LIMIT: raise ValueError("File exceeds cloud limit")
-    sid,n=parse_source(row["caption"],entry["aliases"],row["chat"],vault,db)
+    sid,n=owned or parse_source(row["caption"],entry["aliases"],row["chat"],vault,db)
     vault=storage_target(vault,sid,row["chat"],db)
     if row["protected"] and row["chat"]!=vault: raise ValueError("Protected external source; request publisher delivery")
     if not db.execute("SELECT 1 FROM stories WHERE id=? AND licensed=1",(sid,)).fetchone(): raise ValueError("Story not licensed")
@@ -136,7 +140,7 @@ def process(db,row,call=api,download=fetch_audio,inspect=None):
     update(db,row,"copying")
     mid=row["message"]
     if row["chat"]!=vault:
-        result=call("copyMessage",chat_id=vault,from_chat_id=row["chat"],message_id=mid,protect_content=True)
+        result=call("copyMessage",chat_id=vault,from_chat_id=row["chat"],message_id=mid,protect_content=True,**({"caption":row["caption"]} if owned else {}))
         mid=result["message_id"]
     with db:
         db.execute("BEGIN IMMEDIATE")
