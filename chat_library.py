@@ -5,7 +5,8 @@ from store import allowed
 from owner_controls import row as control_row,sale_open
 from miniapp_mode import miniapp_url
 from chat_protection import protect_for
-PAGE=10
+from navigation_ui import compact_rows,edit_panel
+PAGE=6
 def init_chat(db):
     from native_menu import init_menu
     init_menu(db)
@@ -32,12 +33,16 @@ def catalogue(db,uid,chat,call,page=0,search=None):
         from customer_experience import matches
         rows=[r for r in rows if matches(search,r["title"],*[a[0] for a in db.execute("SELECT alias FROM story_title_aliases WHERE story_id=?",(r["id"],))])]
     page=max(0,min(page,max(0,(len(rows)-1)//PAGE)))
-    buttons=[[{"text":("🔓 " if allowed(db,uid,r["id"]) else "🔒 ")+r["title"][:65],"callback_data":"story:"+r["id"]}] for r in rows[page*PAGE:(page+1)*PAGE]]
-    if not search:
-        nav=[]
-        if page: nav.append({"text":"◀","callback_data":"lib:"+str(page-1)})
-        if (page+1)*PAGE<len(rows): nav.append({"text":"▶","callback_data":"lib:"+str(page+1)})
-        if nav: buttons.append(nav)
+    buttons=compact_rows([{"text":("🔓 " if allowed(db,uid,r["id"]) else "🔒 ")+r["title"][:36],"callback_data":"story:"+r["id"]} for r in rows[page*PAGE:(page+1)*PAGE]])
+    prefix="libq:" if search else "lib:"
+    if search:
+        with db:db.execute("INSERT INTO native_menu_filter VALUES(?,'customer',?) ON CONFLICT(user_id,scope) DO UPDATE SET query=excluded.query",(uid,search))
+    nav=[]
+    if page:nav.append({"text":"◀ Prev","callback_data":prefix+str(page-1)})
+    nav.append({"text":f"{page+1}/{max(1,(len(rows)+PAGE-1)//PAGE)}","callback_data":"nav:noop"})
+    if (page+1)*PAGE<len(rows):nav.append({"text":"Next ▶","callback_data":prefix+str(page+1)})
+    buttons.append(nav)
+    buttons.append([{"text":"🔎 Search","callback_data":"nav:search"},{"text":"🏠 Home","callback_data":"nav:home"}])
     if miniapp_url():buttons.append([{"text":"My Library / Player","web_app":{"url":miniapp_url()}}])
     send(call,chat,"📚 தமிழ் Story Universe\nகதையைத் தேர்வு செய்யுங்கள் அல்லது பெயரை அனுப்புங்கள்.\nகிடைக்கும் கதைகள்: "+str(len(rows)),buttons)
 def card(db,uid,chat,sid,call):
@@ -84,10 +89,13 @@ def callback(db,q,call):
     m=q.get("message",{});uid=q.get("from",{}).get("id");chat=m.get("chat",{})
     if chat.get("type")!="private" or chat.get("id")!=uid: return False
     data=q.get("data","")
-    if not isinstance(data,str) or not (data.startswith("story:") or data.startswith("lib:")):return False
+    if not isinstance(data,str) or not (data.startswith("story:") or data.startswith("lib:") or data.startswith("libq:")):return False
     call("answerCallbackQuery",callback_query_id=q["id"])
-    if data.startswith("story:"):card(db,uid,uid,data[6:],call)
-    elif re.fullmatch(r"lib:\d{1,6}",data):catalogue(db,uid,uid,call,int(data[4:]))
+    panel=edit_panel(call,q,uid)
+    if data.startswith("story:"):card(db,uid,uid,data[6:],panel)
+    elif re.fullmatch(r"libq?:\d{1,6}",data):
+        r=db.execute("SELECT query FROM native_menu_filter WHERE user_id=? AND scope='customer'",(uid,)).fetchone() if data.startswith("libq:") else None
+        catalogue(db,uid,uid,panel,int(data.split(":")[1]),r[0] if r else None)
     return True
 def message(db,uid,chat,text,call):
     text=text.strip()

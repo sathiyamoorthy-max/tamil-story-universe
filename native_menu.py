@@ -1,5 +1,6 @@
 """Native Telegram storefront and owner dashboard, independent of Web App."""
-import time,re,os
+import time,re,os,sqlite3,urllib.error
+from navigation_ui import compact_rows,edit_panel
 from chat_protection import protect_for,owner_chat
 import chat_library as library
 import owner_controls as controls
@@ -9,9 +10,10 @@ import payment_review as review
 import business_controls as business
 import release_services as support
 
-CUSTOMER=[["📚 Stories","🔎 Search"],["🎧 My Library","💳 My Plan"],["🧾 My Payments","🎁 Packages"],["🔔 Alerts","💬 Support"],["🏠 Home"]]
-OWNER=[["⚙️ Owner Panel","📚 Stories"],["➕ New Series","📂 Manage Series"],["📦 Storage","💰 Payments"],["📊 Reports","💬 Support"],["🏠 Home","🔎 Search"]]
+CUSTOMER=[["📚 Stories","🔎 Search"],["🎧 My Library","💳 My Plan"],["🏠 Home","💬 Support"]]
+OWNER=[["⚙️ Owner Panel","📚 Stories"],["📂 Manage Series","🔎 Search"],["🏠 Home","💬 Support"]]
 def init_menu(db):
+    db.execute("CREATE TABLE IF NOT EXISTS native_menu_filter(user_id INTEGER,scope TEXT,query TEXT NOT NULL,PRIMARY KEY(user_id,scope))")
     db.execute("CREATE TABLE IF NOT EXISTS native_menu_state(user_id INTEGER PRIMARY KEY,action TEXT NOT NULL,story_id TEXT NOT NULL,expires INTEGER NOT NULL)")
 def clear(db,uid):
     with db:db.execute("DELETE FROM native_menu_state WHERE user_id=?",(uid,))
@@ -39,15 +41,24 @@ def dashboard(db,uid,call):
     audio=db.execute("SELECT COUNT(*) FROM visible_audio").fetchone()[0]
     video=db.execute("SELECT COUNT(*) FROM visible_video").fetchone()[0]
     send(call,uid,f"👑 OWNER CONTROL CENTRE\n━━━━━━━━━━━━━━━━\n📚 Catalogue records: {count[0]}\n✅ Rights enabled: {count[1]}\n🎧 Audio: {audio} | 🎬 Video: {video}\n💰 Pending payments: {d['payments']}\n⚠️ Held imports: {d['imports']}\n💬 Open tickets (first 100): {len(d['tickets'])}\n\nSelect an action:",[[btn("➕ New series","new"),btn("📂 Manage series","series:0")],[btn("📦 Storage","storage"),btn("💰 Payment reviews","payments")],[btn("👥 Staff","staff"),btn("📊 Reports","reports")],[btn("🎁 Global packages","global"),btn("💬 Support inbox","inbox")],[btn("⚙️ Sales settings","sales"),btn("🏠 Home","home")]])
-def series(db,uid,call,page=0):
-    data=controls.list_series(db,uid,"",page)
-    rows=[[btn(("✅ " if s["licensed"] else "📝 ")+s["title"][:54],"s:"+s["id"])] for s in data["items"]]
+def series(db,uid,call,page=0,filtered=False):
+    query=""
+    if filtered:
+        r=db.execute("SELECT query FROM native_menu_filter WHERE user_id=? AND scope='owner'",(uid,)).fetchone()
+        query=r[0] if r else ""
+    data=controls.list_series(db,uid,query,page,page_size=6)
+    pages=max(1,(data["total"]+5)//6)
+    if page>=pages:page=pages-1;data=controls.list_series(db,uid,query,page,page_size=6)
+    prefix="seriesq:" if filtered else "series:"
+    rows=compact_rows([btn(("✅ " if s["licensed"] else "📝 ")+s["title"][:36],"s:"+s["id"]) for s in data["items"]])
     nav=[]
-    if page>0:nav.append(btn("◀ Previous","series:"+str(page-1)))
-    if (page+1)*20<data["total"]:nav.append(btn("Next ▶","series:"+str(page+1)))
-    if nav:rows.append(nav)
-    rows.append([btn("➕ New series","new"),btn("⬅ Owner","owner")])
-    send(call,uid,"📂 Manage Series • "+str(data["total"])+" catalogue records\n📝 Draft/unlicensed · ✅ Rights enabled\nSelect a series.",rows)
+    if page>0:nav.append(btn("◀ Prev",prefix+str(page-1)))
+    nav.append(btn(f"{page+1}/{pages}","noop"))
+    if page+1<pages:nav.append(btn("Next ▶",prefix+str(page+1)))
+    rows.insert(0,[btn("🔎 Find series","osearch"),btn("All series","series:0")])
+    rows.append(nav)
+    rows.append([btn("➕ New","new"),btn("⬅ Owner","owner")])
+    send(call,uid,f"📂 Manage Series\nPage {page+1}/{pages} • {data['total']} records\n📝 Draft · ✅ Rights recorded"+("\nSearch: "+query if filtered else "")+("\nNo matches." if not data["items"] else ""),rows)
 def detail(db,uid,call,sid):
     s=controls.detail(db,uid,sid)
     audio=db.execute("SELECT COUNT(*) FROM visible_audio WHERE story_id=?",(sid,)).fetchone()[0]
@@ -70,6 +81,7 @@ PROMPTS={
 "playback":"Type on or off for series playback.",
 "archived":"Type on to archive or off to restore.",
 "search":"Type a story title in Tamil or English.",
+"osearch":"Type a series name to search all owner records, including drafts.",
 "ticket":"Enter topic | issue (payment, access, audio, video, other). Do not send passwords or OTPs.",
 "reply":"Enter ticket ID | reply.",
 "salesglobal":"Type on or off. Server safety and HTTPS gates still apply.",
@@ -78,17 +90,37 @@ PROMPTS={
 }
 def prompt(db,uid,call,action,sid=""):
     remember(db,uid,action,sid)
-    send(call,uid,PROMPTS[action]+"\n/cancel to return.",[[btn("❌ Cancel","home")]])
+    rows=[]
+    if action in ("sales","playback","archived","salesglobal"):
+        label="Archive" if action=="archived" else "Enable"
+        off="Restore" if action=="archived" else "Disable"
+        rows.append([btn("✅ "+label,"value:on"),btn("⛔ "+off,"value:off")])
+    if action=="license":rows.append([btn("Suspend rights","value:off")])
+    rows.append([btn("❌ Cancel","s:"+sid if sid else "owner" if owner_chat(uid) else "home")])
+    send(call,uid,PROMPTS[action]+"\n/cancel to return.",rows)
 def action(db,uid,call,code):
+    if code=="noop":return
     if code=="home":home(db,uid,call);return
+    if code in ("value:on","value:off"):
+        controls.owner(uid)
+        st=db.execute("SELECT * FROM native_menu_state WHERE user_id=? AND expires>?",(uid,int(time.time()))).fetchone()
+        if not st or st["action"] not in ("sales","playback","archived","salesglobal","license") or (st["action"]=="license" and code!="value:off"):raise ValueError("Setting expired. Open the setting again.")
+        input_value(db,uid,call,st,code.split(":")[1]);return
     clear(db,uid)
     if code=="stories":library.catalogue(db,uid,uid,call);return
     if code=="search":prompt(db,uid,call,"search");return
-    if code=="library":
+    if code=="library" or re.fullmatch(r"library:\d{1,4}",code):
         rows=db.execute("SELECT id,title FROM stories WHERE licensed=1 ORDER BY title").fetchall()
         from store import allowed
         found=[r for r in rows if allowed(db,uid,r["id"])]
-        send(call,uid,"🎧 My Library\n"+("Choose your story." if found else "No active story access yet."),[[("📖 "+r["title"][:55],"story:"+r["id"])] for r in found[:30]]+[[btn("🏠 Home","home")]])
+        page=int(code.split(":")[1]) if ":" in code else 0
+        pages=max(1,(len(found)+5)//6);page=min(page,pages-1)
+        rows=compact_rows([("📖 "+r["title"][:36],"story:"+r["id"]) for r in found[page*6:(page+1)*6]])
+        nav=[]
+        if page:nav.append(btn("◀ Prev","library:"+str(page-1)))
+        nav.append(btn(f"{page+1}/{pages}","noop"))
+        if page+1<pages:nav.append(btn("Next ▶","library:"+str(page+1)))
+        send(call,uid,f"🎧 My Library • {len(found)} stories\n"+("Choose your story." if found else "No active story access yet."),rows+[nav,[btn("🏠 Home","home")]])
         return
     if code=="plan":payment_cards.plan(db,uid,call);return
     if code=="orders":payment_cards.orders(db,uid,call);return
@@ -113,7 +145,8 @@ def action(db,uid,call,code):
     controls.owner(uid)
     if code=="owner":dashboard(db,uid,call)
     elif code=="new":prompt(db,uid,call,"new")
-    elif re.fullmatch(r"series:\d{1,4}",code):series(db,uid,call,int(code.split(":")[1]))
+    elif code=="osearch":prompt(db,uid,call,"osearch")
+    elif re.fullmatch(r"seriesq?:\d{1,4}",code):series(db,uid,call,int(code.split(":")[1]),code.startswith("seriesq:"))
     elif re.fullmatch(r"s:[A-Za-z0-9_-]{1,40}",code):detail(db,uid,call,code[2:])
     elif code.startswith("e:"):
         _,a,sid=code.split(":",2)
@@ -125,7 +158,12 @@ def action(db,uid,call,code):
     elif code=="payments":
         rows=review.pending(db,uid)
         send(call,uid,"💰 Pending payment reviews\n"+("\n".join(x["order_id"]+" • "+str(x["stars"])+" Stars" for x in rows)[:3300] or "No pending receipts.")+"\nUse /approve ORDER after independent review.",[[btn("⬅ Owner","owner")]])
-    elif code=="reports":dashboard(db,uid,call)
+    elif code=="reports":
+        total=db.execute("SELECT COUNT(*) FROM stories").fetchone()[0]
+        licensed=db.execute("SELECT COUNT(*) FROM stories WHERE licensed=1").fetchone()[0]
+        pending=db.execute("SELECT COUNT(*) FROM payment_review WHERE state='pending'").fetchone()[0]
+        active=db.execute("SELECT COUNT(DISTINCT user_id) FROM grants WHERE revoked=0 AND (expires IS NULL OR expires>?)",(int(time.time()),)).fetchone()[0]
+        send(call,uid,f"📊 Reports\nCatalogue: {total}\nRights enabled: {licensed}\nActive grant holders: {active}\nPending receipts: {pending}\nCounts are database records, not revenue.",[[btn("🔄 Refresh","reports"),btn("⬅ Owner","owner")]])
     elif code=="staff":
         staff=business.staff_map(db)
         send(call,uid,"👥 Staff permissions\n"+("\n".join(str(k)+" • "+", ".join(p for p,v in perms.items() if v) for k,perms in staff.items()) or "No independent staff."),[[btn("Edit staff permissions","staffedit"),btn("⬅ Owner","owner")]])
@@ -135,7 +173,11 @@ def action(db,uid,call,code):
         tickets=support.inbox(db,uid)["tickets"]
         send(call,uid,"💬 Support inbox\n"+("\n\n".join(x["id"]+" • "+x["topic"]+"\n"+x["message"] for x in tickets[:8]) or "No open tickets"),[[btn("Reply to ticket","reply"),btn("⬅ Owner","owner")]])
     elif code=="sales":
-        send(call,uid,"⚙️ Sales settings\nNew payments require server enablement and HTTPS.",[[btn("Change sales switch","salesglobal"),btn("⬅ Owner","owner")]])
+        from miniapp_mode import miniapp_url
+        r=db.execute("SELECT value FROM owner_settings WHERE key='payments'").fetchone()
+        hard=os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true"
+        effective=bool(miniapp_url()) and controls.payments_open(db,hard)
+        send(call,uid,"⚙️ Sales settings\nOwner switch: "+("ON" if not r or r[0]=="on" else "OFF")+"\nServer payments: "+("ON" if hard else "OFF")+"\nProtected player: "+("Configured" if miniapp_url() else "Not configured")+"\nEffective checkout: "+("ON" if effective else "OFF")+"\nOwner switch cannot override server safety.",[[btn("Change sales switch","salesglobal"),btn("⬅ Owner","owner")]])
     elif code in ("reply","salesglobal","staffedit","globaledit"):prompt(db,uid,call,code)
     else:raise ValueError("Unknown menu action")
 def onoff(s):
@@ -149,6 +191,10 @@ def input_value(db,uid,call,state,text):
         if len(parts)!=2:raise ValueError("Use topic | issue")
         ident=support.ticket(db,uid,*parts);clear(db,uid);send(call,uid,"Ticket created: "+ident);return
     controls.owner(uid)
+    if a=="osearch":
+        query=text[:120]
+        with db:db.execute("INSERT INTO native_menu_filter VALUES(?,'owner',?) ON CONFLICT(user_id,scope) DO UPDATE SET query=excluded.query",(uid,query))
+        clear(db,uid);series(db,uid,call,0,True);return
     if a=="new" and len(parts)==3:
         sid=media.create_series(db,uid,*parts)
     elif a=="rename":controls.update(db,uid,sid,"title",text)
@@ -182,12 +228,14 @@ def message(db,uid,chat,text,call):
     if uid!=chat:return False
     text=text.strip()
     code="home" if text=="/start" or text.startswith("/start ") else KEYS.get(text)
+    if code=="search" and owner_chat(uid):code="osearch"
     try:
         if code:action(db,uid,call,code);return True
         if text.startswith("/"):clear(db,uid);return False
         state=db.execute("SELECT * FROM native_menu_state WHERE user_id=? AND expires>?",(uid,int(time.time()))).fetchone()
         if state:input_value(db,uid,call,state,text);return True
     except (ValueError,TypeError,OverflowError) as e:send(call,uid,str(e)[:350]);return True
+    except (sqlite3.Error,urllib.error.URLError):send(call,uid,"Request could not be completed. Please reopen the menu.");return True
     return False
 def callback(db,q,call):
     code=q.get("data","")
@@ -196,8 +244,9 @@ def callback(db,q,call):
     if chat.get("type")!="private" or chat.get("id")!=uid:
         call("answerCallbackQuery",callback_query_id=q["id"],text="Private chat only");return True
     call("answerCallbackQuery",callback_query_id=q["id"])
-    try:action(db,uid,call,code[4:])
+    try:action(db,uid,edit_panel(call,q,uid),code[4:])
     except (ValueError,TypeError,OverflowError) as e:send(call,uid,str(e)[:350])
+    except (sqlite3.Error,urllib.error.URLError):send(call,uid,"Request could not be completed. Please reopen the menu.")
     return True
 def register_commands(call):
     commands=[{"command":a,"description":b} for a,b in [("start","Main menu"),("menu","Show buttons"),("library","Browse stories"),("myplan","Subscription status"),("myorders","Payment history"),("support","Customer support"),("whoami","My Telegram ID and role"),("cancel","Cancel current action")]]

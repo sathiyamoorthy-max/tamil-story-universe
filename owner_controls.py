@@ -76,11 +76,13 @@ def block(db,uid,sid,customer,enabled,reason):
         if enabled:db.execute("INSERT INTO story_user_blocks VALUES(?,?,?) ON CONFLICT(story_id,user_id) DO UPDATE SET reason=excluded.reason",(sid,customer,reason.strip()))
         else:db.execute("DELETE FROM story_user_blocks WHERE story_id=? AND user_id=?",(sid,customer))
         audit(db,uid,"customer_block",sid,{"user":customer,"blocked":enabled,"reason":reason.strip()})
-def list_series(db,uid,search="",page=0):
+def list_series(db,uid,search="",page=0,page_size=20):
     owner(uid)
     if not isinstance(search,str) or len(search)>120 or type(page)!=int or not 0<=page<=100000:raise ValueError("Invalid search")
-    rows=[dict(r) for r in db.execute("SELECT id,title,licensed FROM stories ORDER BY title,id") if search.casefold() in r["title"].casefold()]
-    return {"total":len(rows),"items":[dict(r,**row(db,r["id"])) for r in rows[page*20:(page+1)*20]]}
+    if type(page_size)!=int or not 1<=page_size<=20:raise ValueError("Invalid page size")
+    from customer_experience import matches
+    rows=[dict(r) for r in db.execute("SELECT id,title,licensed FROM stories ORDER BY title,id") if matches(search,r["title"],*[a[0] for a in db.execute("SELECT alias FROM story_title_aliases WHERE story_id=?",(r["id"],))])]
+    return {"total":len(rows),"items":[dict(r,**row(db,r["id"])) for r in rows[page*page_size:(page+1)*page_size]]}
 def detail(db,uid,sid):
     owner(uid)
     s=db.execute("SELECT id,title,licensed FROM stories WHERE id=?",(sid,)).fetchone()
