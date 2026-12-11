@@ -3,6 +3,7 @@ import re,time,json,os
 from urllib.parse import urlsplit,urlunsplit,parse_qsl,urlencode
 from store import allowed
 from owner_controls import row as control_row,sale_open
+from miniapp_mode import miniapp_url
 PAGE=10
 def init_chat(db):
     db.execute("CREATE TABLE IF NOT EXISTS chat_story_selection(user_id INTEGER PRIMARY KEY,story_id TEXT,expires INTEGER)")
@@ -34,7 +35,7 @@ def catalogue(db,uid,chat,call,page=0,search=None):
         if page: nav.append({"text":"◀","callback_data":"lib:"+str(page-1)})
         if (page+1)*PAGE<len(rows): nav.append({"text":"▶","callback_data":"lib:"+str(page+1)})
         if nav: buttons.append(nav)
-    buttons.append([{"text":"My Library / Player","web_app":{"url":os.environ["MINIAPP_URL"]}}])
+    if miniapp_url():buttons.append([{"text":"My Library / Player","web_app":{"url":miniapp_url()}}])
     send(call,chat,"📚 தமிழ் Story Universe\nகதையைத் தேர்வு செய்யுங்கள் அல்லது பெயரை அனுப்புங்கள்.\nகிடைக்கும் கதைகள்: "+str(len(rows)),buttons)
 def card(db,uid,chat,sid,call):
     row=db.execute("SELECT title FROM stories WHERE id=? AND licensed=1",(sid,)).fetchone()
@@ -63,7 +64,10 @@ def card(db,uid,chat,sid,call):
             if len(payload.encode())<=64:buttons.append([{"text":labels[offer["plan"]]+" — "+str(offer["stars"])+" ⭐","callback_data":payload}])
         if not unlocked and not buttons and sale_open(db,sid) and not control_row(db,sid)["managed_packages"]:text+="\nவாங்குவதற்கு /buy "+sid
         elif not unlocked and not buttons:text+="\nபுதிய விற்பனை தற்போது கிடைக்கவில்லை."
-    if unlocked and vstats[0]:buttons.append([{"text":"🎬 Video Player","web_app":{"url":player_url(os.environ["MINIAPP_URL"],sid,vstats[1],min(vstats[2],vstats[1]+99))+"&mode=video"}}])
+    if unlocked and vstats[0] and miniapp_url():buttons.append([{"text":"🎬 Video Player","web_app":{"url":player_url(miniapp_url(),sid,vstats[1],min(vstats[2],vstats[1]+99))+"&mode=video"}}])
+    if not miniapp_url():
+        buttons=[b for b in buttons if not any(x.get("callback_data","").startswith("offer:") for x in b)]
+        text+="\nProtected player and new purchases are not enabled yet."
     public_link=control_row(db,sid)["public_link"]
     if public_link:buttons.append([{"text":"Series information","url":public_link}])
     buttons.append([{"text":"📚 Story list","callback_data":"lib:0"}])
@@ -96,6 +100,8 @@ def message(db,uid,chat,text,call):
         except ValueError:send(call,chat,"1-10 அல்லது 505 போல அனுப்புங்கள். அதிகபட்சம் 100.");return True
         count=db.execute("SELECT COUNT(*) FROM visible_audio WHERE story_id=? AND number BETWEEN ? AND ?",(sid,a,b)).fetchone()[0]
         if not count:send(call,chat,"இந்த range-ல் எபிசோடுகள் கிடைக்கவில்லை.");return True
+        if not miniapp_url():
+            send(call,chat,f"Ep {a}–{b}: {count} available. Protected playback is not enabled yet.");return True
         send(call,chat,f"🎧 Ep {a}–{b}: {count} கிடைக்கும் எபிசோடுகள். கீழே Play அழுத்துங்கள்.",[[{"text":"▶ பாதுகாப்பான Player","web_app":{"url":player_url(os.environ["MINIAPP_URL"],sid,a,b)}}]])
         return True
     if len(text)<=150:catalogue(db,uid,chat,call,search=text);return True

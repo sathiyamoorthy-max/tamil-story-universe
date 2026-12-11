@@ -92,7 +92,11 @@ def command(db,uid,text,call):
     try:
         owner(uid)
         if words[0]=="/owner":
-            call("sendMessage",chat_id=uid,text="Owner control centre. Manage series, plans, access and payment settings.",protect_content=True,reply_markup={"inline_keyboard":[[{"text":"Open Owner Panel","web_app":{"url":os.environ["MINIAPP_URL"]}}]]});return True
+            from miniapp_mode import miniapp_url
+            url=miniapp_url()
+            if url:call("sendMessage",chat_id=uid,text="Owner control centre. Manage series, plans, access and payment settings.",protect_content=True,reply_markup={"inline_keyboard":[[{"text":"Open Owner Panel","web_app":{"url":url}}]]})
+            else:call("sendMessage",chat_id=uid,text="Owner chat mode.\n/manage [search]\n/rename SID NAME\n/serieslink SID LINK|clear\n/seriescontrol SID archived|sales|playback on|off\n/plancontrol SID PLAN on|off\n/customerblock SID USER_ID on|off REASON\n/salescontrol on|off\n/setpackage SID PLAN INR STARS\n/payments\nMini App panel is disabled.",protect_content=True)
+            return True
         if words[0]=="/manage":
             result=list_series(db,uid," ".join(words[1:]))
             out="\n".join(r["title"]+" | "+r["id"] for r in result["items"]) or "No series found"

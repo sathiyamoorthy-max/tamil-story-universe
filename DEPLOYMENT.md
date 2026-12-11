@@ -57,3 +57,6 @@ New reviewed rolling passes record renewal dependencies. Refunds automatically r
 
 ### Full vault backup (optional)
 On a host/container with a separate private backup volume mounted, run `PRIVATE_BACKUP_REMOTE_ENABLED=true python private_backup.py` with configured STORY_DB, MEDIA_ROOT, PRIVATE_BACKUP_DIR and TELEGRAM_BOT_TOKEN. It fails closed on inaccessible or checksum-mismatched media; previous snapshots are preserved. `python backup_restore.py SNAPSHOT --restore-to NEW_DIR` verifies and restores the DB/local audio and copies verified remote-media blobs to NEW_DIR/remote-media. Remote Telegram references are not recreated automatically. Never expose the backup volume publicly; configure appropriate encryption/retention. Default remains metadata-only; test storage capacity and restore before enabling.
+
+## Telegram chat-only mode
+Leave MINIAPP_URL empty to start the bot without a web player or public HTTPS domain. Native catalogue, search, subscription status and existing owner chat commands remain available. Web App buttons are omitted; protected audio/video playback and new bot invoices are disabled until a valid HTTPS Mini App URL is configured. Keep LIVE_PAYMENTS_ENABLED=false during test. Never send protected paid media as native attachments as a fallback. Configure HTTPS before enabling sales. Existing receipts continue to be processed.
