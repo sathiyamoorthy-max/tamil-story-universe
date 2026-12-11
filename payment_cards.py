@@ -3,6 +3,7 @@ import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import payment_review as review
+from chat_protection import protect_for
 def format_time(ts):
     return datetime.fromtimestamp(ts,ZoneInfo("Asia/Kolkata")).strftime("%d-%m-%Y %H:%M IST") if ts is not None else "Lifetime"
 def notify(db,order,call):
@@ -18,7 +19,7 @@ def notify(db,order,call):
         if stage=="admin" and not row["admin_by"]:buttons.append([{"text":"✅ Step 1 • Verify payment","callback_data":"pay:ok:"+order}])
         if stage=="owner" and review.role(row["admin_by"],db)=="admin":buttons.append([{"text":"✅ Step 2 • Confirm activation","callback_data":"pay:ok:"+order}])
         buttons.append([{"text":"❌ Hold / reject activation","callback_data":"pay:hold:"+order}])
-        try:call("sendMessage",chat_id=actor,text=text,protect_content=True,reply_markup={"inline_keyboard":buttons})
+        try:call("sendMessage",chat_id=actor,text=text,protect_content=protect_for(actor),reply_markup={"inline_keyboard":buttons})
         except Exception:continue
 def callback(db,q,call):
     data=q.get("data","")
@@ -32,7 +33,7 @@ def callback(db,q,call):
             customer=review.hold(db,uid,m[2]);state="held"
         else:state,customer=review.approve(db,uid,m[2])
         call("answerCallbackQuery",callback_query_id=q["id"],text=state)
-        call("sendMessage",chat_id=uid,text="Order "+m[2]+": "+state,protect_content=True)
+        call("sendMessage",chat_id=uid,text="Order "+m[2]+": "+state,protect_content=protect_for(uid))
         if state=="pending":notify(db,m[2],call)
         elif state=="active":call("sendMessage",chat_id=customer,text="✅ Payment approved. Your story access is active. Use /myplan or /library.")
         elif state=="held":call("sendMessage",chat_id=customer,text="Payment activation is on hold. Contact /paysupport for reconciliation or refund. No new access has been granted.")
@@ -44,7 +45,7 @@ def plan(db,uid,call):
     lines.extend(str(x["title"])+" — "+format_time(x["expires"]) for x in rows)
     if not rows:lines.append("No active purchases")
     lines.extend([f"Pending reviews: {pending}",f"On hold: {held}"])
-    call("sendMessage",chat_id=uid,text="\n".join(lines)[:4000],protect_content=True)
+    call("sendMessage",chat_id=uid,text="\n".join(lines)[:4000],protect_content=protect_for(uid))
 
 def orders(db,uid,call):
     from order_status import customer_orders
@@ -56,4 +57,4 @@ def orders(db,uid,call):
         text=row["title"]+" | "+str(row["stars"])+" Stars\n"+labels[row["state"]]+"\nOrder: "+row["order_id"]
         if row["state"]=="active":text+="\nValid until: "+format_time(row["expires_at"])
         lines.append(text)
-    call("sendMessage",chat_id=uid,text="\n\n".join(lines)[:4000],protect_content=True)
+    call("sendMessage",chat_id=uid,text="\n\n".join(lines)[:4000],protect_content=protect_for(uid))

@@ -25,7 +25,10 @@ def plan_label(days):return "Lifetime" if days==0 else str(days)+" days"
 PRICES=json.loads(os.getenv("STAR_PRICES_JSON","{}"))
 ALL_PRICES=json.loads(os.getenv("ALL_PLAN_STARS_JSON","{}"))
 COMBOS=json.loads(os.getenv("COMBO_OFFERS_JSON","{}"))
+from chat_protection import outgoing,protect_for
+
 def call(method,**data):
+    data=outgoing(method,data)
     req=urllib.request.Request("https://api.telegram.org/bot"+TOKEN+"/"+method,data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
     with urllib.request.urlopen(req,timeout=40) as r: result=json.load(r)
     if not result["ok"]: raise RuntimeError(method)
@@ -87,6 +90,9 @@ def handle(u,c):
         raw=text[1][4:]
         if raw.isdecimal() and len(raw)<=16 and int(raw)!=uid and not c.execute("SELECT 1 FROM orders WHERE user_id=?",(uid,)).fetchone():
             with c: c.execute("INSERT OR IGNORE INTO referrals VALUES(?,?)",(uid,int(raw)))
+    if text and text[0]=="/whoami":
+        role=review.role(uid,c) or "customer"
+        call("sendMessage",chat_id=chat,text=f"Telegram ID: {uid}\nRole: {role}",protect_content=protect_for(chat));return
     if controls.command(c,uid,m.get("text",""),call):return
     if text and text[0]=="/myorders":
         payment_cards.orders(c,uid,call);return
@@ -99,7 +105,7 @@ def handle(u,c):
     if text and text[0]=="/payments":
         try:answer="\n".join(x["order_id"]+" | "+str(x["stars"])+" Stars | "+x["story_id"] for x in review.pending(c,uid))[:4000] or "No pending receipts."
         except ValueError:answer="Staff only."
-        call("sendMessage",chat_id=chat,text=answer,protect_content=True);return
+        call("sendMessage",chat_id=chat,text=answer,protect_content=protect_for(chat));return
     if text and text[0]=="/approve" and len(text)==2:
         try:
             state,customer=review.approve(c,uid,text[1]);answer="Payment "+state

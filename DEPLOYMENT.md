@@ -60,3 +60,6 @@ On a host/container with a separate private backup volume mounted, run `PRIVATE_
 
 ## Telegram chat-only mode
 Leave MINIAPP_URL empty to start the bot without a web player or public HTTPS domain. Native catalogue, search, subscription status and existing owner chat commands remain available. Web App buttons are omitted; protected audio/video playback and new bot invoices are disabled until a valid HTTPS Mini App URL is configured. Keep LIVE_PAYMENTS_ENABLED=false during test. Never send protected paid media as native attachments as a fallback. Configure HTTPS before enabling sales. Existing receipts continue to be processed.
+
+## Owner chat privacy controls
+The configured positive numeric OWNER_TELEGRAM_ID (legacy ADMIN_TELEGRAM_ID fallback only when owner is empty) receives new private bot text and story cover messages without Telegram protect_content. Customer and reviewer messages previously protected remain protected. Vault/channel protection, media delivery, downloads, payment approvals and access checks are unchanged. /whoami reports the sender's numeric ID and resolved role in private chat, without exposing tokens. Previously protected messages are not retroactively changed; test fresh messages. Owner should avoid forwarding private customer/payment details to public chats.

@@ -4,6 +4,7 @@ from urllib.parse import urlsplit,urlunsplit,parse_qsl,urlencode
 from store import allowed
 from owner_controls import row as control_row,sale_open
 from miniapp_mode import miniapp_url
+from chat_protection import protect_for
 PAGE=10
 def init_chat(db):
     db.execute("CREATE TABLE IF NOT EXISTS chat_story_selection(user_id INTEGER PRIMARY KEY,story_id TEXT,expires INTEGER)")
@@ -19,7 +20,7 @@ def player_url(url,sid,a,b):
     query=[(k,v) for k,v in parse_qsl(u.query) if k not in ("story","start","end")]
     return urlunsplit((u.scheme,u.netloc,u.path,urlencode(query+[("story",sid),("start",a),("end",b)]),""))
 def send(call,chat,text,buttons=None):
-    kw={"chat_id":chat,"text":text,"protect_content":True}
+    kw={"chat_id":chat,"text":text,"protect_content":protect_for(chat)}
     if buttons: kw["reply_markup"]={"inline_keyboard":buttons}
     return call("sendMessage",**kw)
 def catalogue(db,uid,chat,call,page=0,search=None):
@@ -75,7 +76,7 @@ def card(db,uid,chat,sid,call):
     covers=json.loads(os.getenv("STORY_COVER_FILE_IDS_JSON","{}"))
     cover=covers.get(sid) if isinstance(covers,dict) else None
     if isinstance(cover,str) and re.fullmatch(r"[A-Za-z0-9_-]{10,512}",cover):
-        call("sendPhoto",chat_id=chat,photo=cover,caption=text[:1024],protect_content=True,reply_markup={"inline_keyboard":buttons})
+        call("sendPhoto",chat_id=chat,photo=cover,caption=text[:1024],protect_content=protect_for(chat),reply_markup={"inline_keyboard":buttons})
     else: send(call,chat,text,buttons)
 def callback(db,q,call):
     m=q.get("message",{});uid=q.get("from",{}).get("id");chat=m.get("chat",{})
