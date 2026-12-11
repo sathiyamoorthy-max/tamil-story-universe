@@ -4,7 +4,7 @@ from store import init
 from payment_review import set_package,create,claim_checkout
 from chat_library import card
 class CustomerPurchaseTests(unittest.TestCase):
-    @patch.dict("os.environ",{"OWNER_TELEGRAM_ID":"10","PAYMENT_ADMIN_IDS":"11","MINIAPP_URL":"https://example.com","STORY_COVER_FILE_IDS_JSON":"{}"})
+    @patch.dict("os.environ",{"OWNER_TELEGRAM_ID":"10","PAYMENT_ADMIN_IDS":"11","MINIAPP_URL":"https://example.com","LIVE_PAYMENTS_ENABLED":"true","STORY_COVER_FILE_IDS_JSON":"{}"})
     def test_prices_and_checkout(self):
         db=sqlite3.connect(":memory:");db.row_factory=sqlite3.Row;init(db)
         sid=db.execute("SELECT id FROM stories LIMIT 1").fetchone()[0]
@@ -13,6 +13,9 @@ class CustomerPurchaseTests(unittest.TestCase):
         calls=[]
         card(db,1,1,sid,lambda method,**kw:calls.append(kw))
         self.assertIn("offer:"+sid+":weekly:20",str(calls[-1]["reply_markup"]))
+        with patch.dict("os.environ",{"LIVE_PAYMENTS_ENABLED":"false"}):
+            card(db,1,1,sid,lambda method,**kw:calls.append(kw))
+            self.assertNotIn("offer:",str(calls[-1]))
         with self.assertRaises(ValueError):create(db,1,sid,"weekly",expected_stars=19)
         a,_,_=create(db,1,sid,"weekly",expected_stars=20)
         b,_,_=create(db,1,sid,"weekly",expected_stars=20)

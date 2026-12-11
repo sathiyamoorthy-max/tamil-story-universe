@@ -78,3 +78,5 @@ Run `bash enable_updates.sh` once after enabling user linger and verifying the r
 
 ## Release health audit
 Bot health now requires a recent successful getUpdates processing cycle, not merely a running Python process. Container-local heartbeat is reset on startup, stale or dead process checks fail. Compose waits for Telegram polling during deployment; an unhealthy container is not automatically restarted by Docker healthcheck alone. Catalogue health checks a database read. Package migration is rechecked under the write lock. Customer purchase buttons require the server sales gate and distinct reviewers as well as the HTTPS player. `bash diagnose.sh` prints safe operational status without configuration secrets. Actual Telegram identity and button response still require live testing.
+
+When the checkout is already deployed, the update timer also checks catalogue and Telegram polling health. It reports failure to the systemd journal instead of silently calling an unhealthy deployment current. Automatic restart or rollback is not implied. Purchase button tests explicitly enable the live gate in an isolated fixture; no network payment is sent.
