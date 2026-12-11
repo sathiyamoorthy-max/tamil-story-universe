@@ -110,8 +110,10 @@ def approve(db,actor,order,now=None):
         if row["state"]!="pending" or row["paid"] or actor==row["user_id"]:raise ValueError("Payment cannot be approved")
         if db.execute("SELECT 1 FROM refunds WHERE charge=?",(row["charge"],)).fetchone():raise ValueError("Payment refunded")
         if r=="owner" and role(row["admin_by"],db)!="admin":raise ValueError("Step 1: admin verification required first")
-        field="owner_by" if r=="owner" else "admin_by"
-        db.execute("UPDATE payment_review SET "+field+"=? WHERE order_id=?",(actor,order))
+        if r=="admin":
+            db.execute("UPDATE payment_review SET admin_by=?,owner_by=NULL WHERE order_id=?",(actor,order))
+            return "pending",row["user_id"]
+        db.execute("UPDATE payment_review SET owner_by=? WHERE order_id=?",(actor,order))
         approvals=db.execute("SELECT admin_by,owner_by FROM payment_review WHERE order_id=?",(order,)).fetchone()
         if not approvals[0] or not approvals[1] or approvals[0]==approvals[1]:return "pending",row["user_id"]
         # Both approvals, exact genuine receipt, and current license are required.

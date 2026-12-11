@@ -10,7 +10,7 @@ import payment_review as review
 import business_controls as business
 import release_services as support
 
-CUSTOMER=[["📚 Stories","🔎 Search"],["🎧 My Library","💳 My Plan"],["🏠 Home","💬 Support"]]
+CUSTOMER=[["📚 Stories","🔎 Search"],["🎧 My Library","💳 My Plan"],["🏠 Home","👤 Account"]]
 OWNER=[["⚙️ Owner Panel","📚 Stories"],["📂 Manage Series","🔎 Search"],["🏠 Home","💬 Support"]]
 def init_menu(db):
     db.execute("CREATE TABLE IF NOT EXISTS native_menu_choice(user_id INTEGER PRIMARY KEY,nonce TEXT NOT NULL)")
@@ -18,6 +18,7 @@ def init_menu(db):
     db.execute("CREATE TABLE IF NOT EXISTS native_menu_state(user_id INTEGER PRIMARY KEY,action TEXT NOT NULL,story_id TEXT NOT NULL,expires INTEGER NOT NULL)")
 def clear(db,uid):
     with db:
+        db.execute("DELETE FROM chat_story_selection WHERE user_id=?",(uid,))
         db.execute("DELETE FROM native_menu_state WHERE user_id=?",(uid,))
         db.execute("DELETE FROM native_menu_choice WHERE user_id=?",(uid,))
 def remember(db,uid,action,sid=""):
@@ -36,7 +37,7 @@ def home(db,uid,call):
     if owner_chat(uid):text+="\n\n👑 Owner access verified"
     send(call,uid,text,keyboard=True)
     if owner_chat(uid):dashboard(db,uid,call)
-    else:send(call,uid,"Explore / உங்கள் நூலகம்",[[btn("📚 Browse","stories"),btn("🔎 Search","search")],[btn("🎧 My Library","library"),btn("💳 My Plan","plan")],[btn("🎁 Packages","packages"),btn("💬 Help","support")]])
+    else:send(call,uid,"Explore / உங்கள் நூலகம்",[[btn("📚 Browse","stories"),btn("🔎 Search","search")],[btn("🎧 My Library","library"),btn("💳 My Plan","plan")],[btn("🎁 Packages","packages"),btn("👤 Account","account")]])
 def dashboard(db,uid,call):
     controls.owner(uid)
     d=support.inbox(db,uid)
@@ -69,7 +70,7 @@ def detail(db,uid,call,sid):
     route=media.route_detail(db,uid,sid)
     plans="\n".join(p["plan"]+": "+str(p["stars"])+" Stars "+("ON" if p["enabled"] else "OFF") for p in s["plans"]) or "No configured plans"
     text=f"📖 {s['title']}\nID: {sid}\nRights: {'ON' if s['licensed'] else 'OFF'}\nAudio: {audio} · Video: {video}\nSales: {'ON' if s['sales'] else 'OFF'} · Playback: {'ON' if s['playback'] else 'OFF'}\nArchived: {'YES' if s['archived'] else 'NO'}\nStorage: {route['active_channel'] or 'Common / not configured'}\n\n{plans}"
-    send(call,uid,text,[[btn("✏️ Rename","e:rename:"+sid),btn("🔗 Info link","e:link:"+sid)],[btn("💵 Set price","e:price:"+sid),btn("📋 Plan ON/OFF","e:plan:"+sid)],[btn("📦 Set storage","e:route:"+sid),btn("🔍 Episodes","e:episodes:"+sid)],[btn("📄 Rights record","e:rights:"+sid),btn("Rights ON/OFF","e:license:"+sid)],[btn("Sales ON/OFF","e:sales:"+sid),btn("Playback ON/OFF","e:playback:"+sid)],[btn("Archive / Restore","e:archived:"+sid),btn("⬅ Series","series:0")]])
+    send(call,uid,text,[[btn("✏️ Rename","e:rename:"+sid),btn("🔗 Info link","e:link:"+sid)],[btn("💵 Set price","e:price:"+sid),btn("📋 Plan ON/OFF","e:plan:"+sid)],[btn("📦 Set storage","e:route:"+sid),btn("🔍 Episodes","e:episodes:"+sid)],[btn("📄 Rights record","e:rights:"+sid),btn("Rights ON/OFF","e:license:"+sid)],[btn("🔗 Source mapping","e:source:"+sid),btn("👤 Customer access","e:block:"+sid)],[btn("🎧 Episode visibility","e:visibility:"+sid),btn("🎁 Free preview","e:preview:"+sid)],[btn("Sales ON/OFF","e:sales:"+sid),btn("Playback ON/OFF","e:playback:"+sid)],[btn("Archive / Restore","e:archived:"+sid),btn("⬅ Series","series:0")]])
 PROMPTS={
 "new":"Enter series details in ONE message:\nTitle | original / human / ai | ownership or distribution rights reference\nExample: சிவரூபம் | original | Own original script\nCreates an unlicensed draft. /cancel to exit.",
 "rename":"Enter new series title.",
@@ -78,6 +79,10 @@ PROMPTS={
 "plan":"Enter plan | on/off\nExample: weekly | off",
 "route":"Enter private channel ID | rights reference\nExample: -1001234567890 | Own archive\nBot must already be channel admin. Use common | reference for common vault.",
 "episodes":"Enter audio or video | start | end (max 100)\nExample: audio | 1 | 20",
+"source":"Enter authorized channel ID | exact caption alias | rights reference | on/off. Only sources you have permission to distribute.",
+"block":"Enter customer ID | on/off | reason (on blocks access). Existing purchases retained.",
+"visibility":"Enter audio/video | episode number | hide/restore | reason.",
+"preview":"Enter audio/video | episode number | on/off. Only a licensed visible episode may be selected. Playback requires HTTPS.",
 "rights":"Enter genuine ownership/distribution rights reference. This does not enable licensing.",
 "license":"Type CONFIRM RIGHTS to enable licensing, or off to suspend. You must have distribution rights.",
 "sales":"Type on or off for new series sales.",
@@ -128,6 +133,8 @@ def action(db,uid,call,code):
         if page+1<pages:nav.append(btn("Next ▶","library:"+str(page+1)))
         send(call,uid,f"🎧 My Library • {len(found)} stories\n"+("Choose your story." if found else "No active story access yet."),rows+[nav,[btn("🏠 Home","home")]])
         return
+    if code=="account":
+        send(call,uid,"👤 My Account / எனது கணக்கு",[[btn("💳 My Plan","plan"),btn("🧾 Payments","orders")],[btn("🎁 Packages","packages"),btn("🔔 Alerts","alerts")],[btn("💬 Support","support"),btn("🏠 Home","home")]]);return
     if code=="plan":payment_cards.plan(db,uid,call);return
     if code=="orders":payment_cards.orders(db,uid,call);return
     if code=="packages":
@@ -142,6 +149,7 @@ def action(db,uid,call,code):
     if code in ("alert:on","alert:off"):
         with db:db.execute("INSERT INTO renewal_preferences VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled",(uid,int(code.endswith(":on"))))
         send(call,uid,"Reminder preference saved. Delivery depends on server configuration.");return
+    if code=="support" and owner_chat(uid):action(db,uid,call,"inbox");return
     if code=="support":
         send(call,uid,"💬 Customer Support\nChoose an action.",[[btn("➕ New ticket","ticket"),btn("My tickets","tickets")],[btn("🏠 Home","home")]]);return
     if code=="ticket":prompt(db,uid,call,"ticket");return
@@ -156,7 +164,7 @@ def action(db,uid,call,code):
     elif re.fullmatch(r"s:[A-Za-z0-9_-]{1,40}",code):detail(db,uid,call,code[2:])
     elif code.startswith("e:"):
         _,a,sid=code.split(":",2)
-        if a not in ("rename","link","price","plan","route","episodes","rights","license","sales","playback","archived"):raise ValueError("Unknown action")
+        if a not in ("rename","link","price","plan","route","episodes","rights","license","sales","playback","archived","source","block","visibility","preview"):raise ValueError("Unknown action")
         controls.detail(db,uid,sid);prompt(db,uid,call,a,sid)
     elif code=="storage":
         q=media.review_queue(db,uid)
@@ -208,6 +216,12 @@ def input_value(db,uid,call,state,text):
     elif a=="price" and len(parts)==3:review.set_package(db,uid,sid,parts[0],int(parts[1]),int(parts[2]))
     elif a=="plan" and len(parts)==2:controls.set_plan(db,uid,sid,parts[0],onoff(parts[1]))
     elif a=="route" and len(parts)==2:media.set_route(db,uid,sid,"" if parts[0]=="common" else parts[0],parts[1],call)
+    elif a=="source" and len(parts)==4:media.set_source(db,uid,sid,parts[0],parts[1],parts[2],onoff(parts[3]),call)
+    elif a=="block" and len(parts)==3:controls.block(db,uid,sid,int(parts[0]),onoff(parts[1]),parts[2])
+    elif a=="visibility" and len(parts)==4:
+        if parts[2] not in ("hide","restore"):raise ValueError("Choose hide or restore")
+        media.hide_episode(db,uid,sid,parts[0],int(parts[1]),parts[2]=="hide",parts[3])
+    elif a=="preview" and len(parts)==3:support.set_preview(db,uid,sid,parts[0],int(parts[1]),onoff(parts[2]))
     elif a=="episodes" and len(parts)==3:
         data=media.inventory(db,uid,sid,parts[0],int(parts[1]),int(parts[2]))
         clear(db,uid);send(call,uid,"\n".join("Ep "+str(x["number"])+" • "+x["state"] for x in data),[[btn("⬅ Series","s:"+sid)]]);return
@@ -229,9 +243,10 @@ def input_value(db,uid,call,state,text):
     clear(db,uid);send(call,uid,"✅ Saved successfully.")
     if sid:detail(db,uid,call,sid)
     else:dashboard(db,uid,call)
-KEYS={"🏠 Home":"home","📚 Stories":"stories","🔎 Search":"search","🎧 My Library":"library","💳 My Plan":"plan","🧾 My Payments":"orders","🎁 Packages":"packages","🔔 Alerts":"alerts","💬 Support":"support","⚙️ Owner Panel":"owner","➕ New Series":"new","📂 Manage Series":"series:0","📦 Storage":"storage","💰 Payments":"payments","📊 Reports":"reports","/menu":"home","/owner":"owner","/support":"support","/manage":"series:0","/home":"home","/cancel":"home"}
+KEYS={"👤 Account":"account","/account":"account","🏠 Home":"home","📚 Stories":"stories","🔎 Search":"search","🎧 My Library":"library","💳 My Plan":"plan","🧾 My Payments":"orders","🎁 Packages":"packages","🔔 Alerts":"alerts","💬 Support":"support","⚙️ Owner Panel":"owner","➕ New Series":"new","📂 Manage Series":"series:0","📦 Storage":"storage","💰 Payments":"payments","📊 Reports":"reports","/menu":"home","/owner":"owner","/support":"support","/manage":"series:0","/home":"home","/cancel":"home"}
 def message(db,uid,chat,text,call):
     if uid!=chat:return False
+    if not isinstance(text,str) or not text.strip():return False
     text=text.strip()
     code="home" if text=="/start" or text.startswith("/start ") else KEYS.get(text)
     if code=="search" and owner_chat(uid):code="osearch"
@@ -240,6 +255,8 @@ def message(db,uid,chat,text,call):
         if text.startswith("/"):clear(db,uid);return False
         state=db.execute("SELECT * FROM native_menu_state WHERE user_id=? AND expires>?",(uid,int(time.time()))).fetchone()
         if state:input_value(db,uid,call,state,text);return True
+        if db.execute("SELECT 1 FROM native_menu_state WHERE user_id=?",(uid,)).fetchone():
+            clear(db,uid);send(call,uid,"Request expired. Open the menu again.",[[btn("🏠 Home","home")]]);return True
     except (ValueError,TypeError,OverflowError) as e:send(call,uid,str(e)[:350]);return True
     except (sqlite3.Error,urllib.error.URLError):send(call,uid,"Request could not be completed. Please reopen the menu.");return True
     return False
@@ -249,7 +266,10 @@ def callback(db,q,call):
     uid=q.get("from",{}).get("id");chat=q.get("message",{}).get("chat",{})
     if chat.get("type")!="private" or chat.get("id")!=uid:
         call("answerCallbackQuery",callback_query_id=q["id"],text="Private chat only");return True
-    call("answerCallbackQuery",callback_query_id=q["id"])
+    try:call("answerCallbackQuery",callback_query_id=q["id"])
+    except urllib.error.HTTPError as e:
+        if e.code==400:return True
+        raise
     try:action(db,uid,edit_panel(call,q,uid),code[4:])
     except (ValueError,TypeError,OverflowError) as e:send(call,uid,str(e)[:350])
     except (sqlite3.Error,urllib.error.URLError):send(call,uid,"Request could not be completed. Please reopen the menu.")

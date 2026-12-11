@@ -87,7 +87,9 @@ def handle(u,c):
             payment_cards.notify(c,p["invoice_payload"],call)
         else: call("sendMessage",chat_id=chat,text="Payment needs support review. Contact @toonworldvsm2.")
         return
-    text=m.get("text","").split()
+    if not isinstance(m.get("text"),str) or not m["text"].strip():
+        call("sendMessage",chat_id=chat,text="Use /menu to choose an action. Private media uploads are not enabled here.",protect_content=protect_for(chat));return
+    text=m["text"].split()
     if text and text[0]=="/start" and len(text)==2 and text[1].startswith("ref_"):
         raw=text[1][4:]
         if raw.isdecimal() and len(raw)<=16 and int(raw)!=uid and not c.execute("SELECT 1 FROM orders WHERE user_id=?",(uid,)).fetchone():
@@ -221,6 +223,16 @@ if __name__=="__main__":
     while True:
         try:
             for u in call("getUpdates",offset=offset,timeout=25,allowed_updates=["message","pre_checkout_query","chat_join_request","channel_post","callback_query"]):
-                handle(u,c);offset=u["update_id"]+1
+                try:handle(u,c)
+                except Exception as e:
+                    c.rollback()
+                    print("Update failed:",u.get("update_id"),type(e).__name__,flush=True)
+                    # Financial/ingestion updates must remain retryable. An interactive UI failure must not block later customers.
+                    msg=u.get("message",{})
+                    if any(k in u for k in ("channel_post","pre_checkout_query","chat_join_request")) or any(k in msg for k in ("successful_payment","refunded_payment")):raise
+                    if msg.get("chat",{}).get("type")=="private":
+                        try:call("sendMessage",chat_id=msg["chat"]["id"],text="Request failed. Use /menu to try again.")
+                        except Exception:pass
+                offset=u["update_id"]+1
         except Exception as e:
             print(type(e).__name__,flush=True);time.sleep(5)

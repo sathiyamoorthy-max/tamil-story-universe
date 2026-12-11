@@ -32,7 +32,7 @@ def set_staff(db,actor,uid,permissions):
         db.execute("BEGIN IMMEDIATE")
         db.execute("INSERT INTO staff_permissions VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET review=excluded.review,pricing=excluded.pricing,reports=excluded.reports",(uid,*(int(permissions[p]) for p in PERMISSIONS)))
         if not permissions["review"]:
-            db.execute("UPDATE payment_review SET admin_by=NULL WHERE state='pending' AND admin_by=?",(uid,))
+            db.execute("UPDATE payment_review SET admin_by=NULL,owner_by=NULL WHERE state='pending' AND admin_by=?",(uid,))
         audit(db,actor,"staff_permissions",str(uid),permissions)
 def staff_list(db,actor):
     if actor!=bootstrap()[0] or actor is None:raise ValueError("Owner only")

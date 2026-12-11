@@ -27,6 +27,8 @@ def send(call,chat,text,buttons=None):
     if buttons: kw["reply_markup"]={"inline_keyboard":buttons}
     return call("sendMessage",**kw)
 def catalogue(db,uid,chat,call,page=0,search=None):
+    from native_menu import clear
+    clear(db,uid)
     rows=db.execute("SELECT id,title FROM stories WHERE licensed=1 AND (EXISTS(SELECT 1 FROM visible_audio e WHERE e.story_id=stories.id) OR EXISTS(SELECT 1 FROM visible_video v WHERE v.story_id=stories.id)) ORDER BY title,id").fetchall()
     rows=[r for r in rows if not control_row(db,r["id"])["archived"] or allowed(db,uid,r["id"])]
     if search:
@@ -46,6 +48,8 @@ def catalogue(db,uid,chat,call,page=0,search=None):
     if miniapp_url():buttons.append([{"text":"My Library / Player","web_app":{"url":miniapp_url()}}])
     send(call,chat,"📚 தமிழ் Story Universe\nகதையைத் தேர்வு செய்யுங்கள் அல்லது பெயரை அனுப்புங்கள்.\nகிடைக்கும் கதைகள்: "+str(len(rows)),buttons)
 def card(db,uid,chat,sid,call):
+    from native_menu import clear
+    clear(db,uid)
     row=db.execute("SELECT title FROM stories WHERE id=? AND licensed=1",(sid,)).fetchone()
     if not row or (control_row(db,sid)["archived"] and not allowed(db,uid,sid)): send(call,chat,"கதை கிடைக்கவில்லை.");return
     stats=db.execute("SELECT COUNT(*),MIN(number),MAX(number) FROM visible_audio WHERE story_id=?",(sid,)).fetchone()
@@ -58,12 +62,12 @@ def card(db,uid,chat,sid,call):
     if vstats[0]:text+=" (Ep "+str(vstats[1])+" – "+str(vstats[2])+")"
     text+="\n"+("🔓 Access active" if unlocked else "🔒 Access required")
     buttons=[]
-    if unlocked:
+    if unlocked and miniapp_url():
         text+="\nகடைசியாக கேட்டது: "+("Ep "+str(prev[0]) if prev else "இன்னும் தொடங்கவில்லை")+"\n\nஎபிசோடு எண்ணை அனுப்பவும்: 1-10 அல்லது 505 (அதிகபட்சம் 100)."
         with db: db.execute("INSERT INTO chat_story_selection VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET story_id=excluded.story_id,expires=excluded.expires",(uid,sid,int(time.time())+3600))
     else:
         with db: db.execute("DELETE FROM chat_story_selection WHERE user_id=?",(uid,))
-        text+="\nஉங்களுக்கு ஏற்ற package-ஐ தேர்வு செய்யுங்கள்."
+        if not unlocked and miniapp_url():text+="\nஉங்களுக்கு ஏற்ற package-ஐ தேர்வு செய்யுங்கள்."
     if not unlocked or not db.execute("SELECT 1 FROM grants WHERE user_id=? AND story_id=? AND revoked=0 AND expires IS NULL",(uid,sid)).fetchone():
         from payment_review import packages
         labels={"weekly":"7 நாட்கள்","monthly":"30 நாட்கள்","lifetime":"Lifetime"}
@@ -78,7 +82,7 @@ def card(db,uid,chat,sid,call):
         text+="\nProtected player and new purchases are not enabled yet."
     public_link=control_row(db,sid)["public_link"]
     if public_link:buttons.append([{"text":"Series information","url":public_link}])
-    buttons.append([{"text":"📚 Story list","callback_data":"lib:0"}])
+    buttons.append([{"text":"📚 Story list","callback_data":"lib:0"},{"text":"🏠 Home","callback_data":"nav:home"}])
     # Optional operator-supplied Telegram photo ID, no external cover harvesting.
     covers=json.loads(os.getenv("STORY_COVER_FILE_IDS_JSON","{}"))
     cover=covers.get(sid) if isinstance(covers,dict) else None
