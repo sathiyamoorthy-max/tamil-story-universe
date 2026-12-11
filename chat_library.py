@@ -77,9 +77,12 @@ def card(db,uid,chat,sid,call):
         if not unlocked and not buttons and sale_open(db,sid) and not control_row(db,sid)["managed_packages"]:text+="\nவாங்குவதற்கு /buy "+sid
         elif not unlocked and not buttons:text+="\nபுதிய விற்பனை தற்போது கிடைக்கவில்லை."
     if unlocked and vstats[0] and miniapp_url():buttons.append([{"text":"🎬 Video Player","web_app":{"url":player_url(miniapp_url(),sid,vstats[1],min(vstats[2],vstats[1]+99))+"&mode=video"}}])
-    if not miniapp_url():
+    from payment_review import configured
+    from owner_controls import payments_open
+    if not (miniapp_url() and payments_open(db,os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true") and configured(db)):
         buttons=[b for b in buttons if not any(x.get("callback_data","").startswith("offer:") for x in b)]
-        text+="\nProtected player and new purchases are not enabled yet."
+        text+="\nNew purchases are not enabled yet."
+    if not miniapp_url():text+="\nProtected player is not enabled yet."
     public_link=control_row(db,sid)["public_link"]
     if public_link:buttons.append([{"text":"Series information","url":public_link}])
     buttons.append([{"text":"📚 Story list","callback_data":"lib:0"},{"text":"🏠 Home","callback_data":"nav:home"}])

@@ -29,6 +29,12 @@ services:
     <<: *common
     profiles: ["telegram"]
     command: ["python","bot.py"]
+    healthcheck:
+      test: ["CMD","python","bot_heartbeat.py"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
     depends_on:
       catalogue:
         condition: service_healthy

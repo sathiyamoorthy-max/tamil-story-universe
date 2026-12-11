@@ -8,10 +8,13 @@ def init_review(db):
     if old and "'weekly'" not in old[0]:
         with db:
             db.execute("BEGIN IMMEDIATE")
-            db.execute("ALTER TABLE series_packages RENAME TO series_packages_legacy")
-            db.execute("CREATE TABLE series_packages(story_id TEXT REFERENCES stories(id),plan TEXT CHECK(plan IN ('weekly','monthly','lifetime')),rupees INTEGER NOT NULL CHECK(rupees>0),stars INTEGER NOT NULL CHECK(stars>0),enabled INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(story_id,plan))")
-            db.execute("INSERT INTO series_packages SELECT * FROM series_packages_legacy")
-            db.execute("DROP TABLE series_packages_legacy")
+            # Another service may have migrated while this connection waited for the lock.
+            current=db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='series_packages'").fetchone()
+            if current and "'weekly'" not in current[0]:
+                db.execute("ALTER TABLE series_packages RENAME TO series_packages_legacy")
+                db.execute("CREATE TABLE series_packages(story_id TEXT REFERENCES stories(id),plan TEXT CHECK(plan IN ('weekly','monthly','lifetime')),rupees INTEGER NOT NULL CHECK(rupees>0),stars INTEGER NOT NULL CHECK(stars>0),enabled INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(story_id,plan))")
+                db.execute("INSERT INTO series_packages SELECT * FROM series_packages_legacy")
+                db.execute("DROP TABLE series_packages_legacy")
     db.executescript("""
     CREATE TABLE IF NOT EXISTS series_packages(story_id TEXT REFERENCES stories(id),plan TEXT CHECK(plan IN ('weekly','monthly','lifetime')),rupees INTEGER NOT NULL CHECK(rupees>0),stars INTEGER NOT NULL CHECK(stars>0),enabled INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(story_id,plan));
     CREATE TABLE IF NOT EXISTS payment_review(order_id TEXT PRIMARY KEY REFERENCES orders(id),user_id INTEGER NOT NULL,stars INTEGER NOT NULL,charge TEXT UNIQUE NOT NULL,received INTEGER NOT NULL,state TEXT NOT NULL DEFAULT 'pending',admin_by INTEGER,owner_by INTEGER,activated INTEGER);

@@ -7,6 +7,7 @@ from subscriber_channel import invite,join
 import recurring
 import chat_library
 import native_menu
+import bot_heartbeat
 import payment_review as review
 import payment_cards
 import owner_controls as controls
@@ -217,12 +218,14 @@ def handle(u,c):
         call("sendMessage",chat_id=chat,text="Welcome to Tamil Story Universe. /catalogue for offers; /all monthly or /all lifetime for configured packages; /referral for referral link.",**({"reply_markup":{"inline_keyboard":[[{"text":"Open Story Universe","web_app":{"url":URL}}]]}} if URL else {}))
 if __name__=="__main__":
     Path(DB).parent.mkdir(parents=True,exist_ok=True)
+    bot_heartbeat.reset()
     c=connect(DB);init(c);offset=0
     try:native_menu.register_commands(call)
     except Exception:print("Command menu registration not confirmed",flush=True)
     while True:
         try:
-            for u in call("getUpdates",offset=offset,timeout=25,allowed_updates=["message","pre_checkout_query","chat_join_request","channel_post","callback_query"]):
+            updates=call("getUpdates",offset=offset,timeout=25,allowed_updates=["message","pre_checkout_query","chat_join_request","channel_post","callback_query"])
+            for u in updates:
                 try:handle(u,c)
                 except Exception as e:
                     c.rollback()
@@ -234,5 +237,6 @@ if __name__=="__main__":
                         try:call("sendMessage",chat_id=msg["chat"]["id"],text="Request failed. Use /menu to try again.")
                         except Exception:pass
                 offset=u["update_id"]+1
+            bot_heartbeat.mark()
         except Exception as e:
             print(type(e).__name__,flush=True);time.sleep(5)

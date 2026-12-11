@@ -190,8 +190,8 @@ def action(db,uid,call,code):
         from miniapp_mode import miniapp_url
         r=db.execute("SELECT value FROM owner_settings WHERE key='payments'").fetchone()
         hard=os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true"
-        effective=bool(miniapp_url()) and controls.payments_open(db,hard)
-        send(call,uid,"⚙️ Sales settings\nOwner switch: "+("ON" if not r or r[0]=="on" else "OFF")+"\nServer payments: "+("ON" if hard else "OFF")+"\nProtected player: "+("Configured" if miniapp_url() else "Not configured")+"\nEffective checkout: "+("ON" if effective else "OFF")+"\nOwner switch cannot override server safety.",[[btn("Change sales switch","salesglobal"),btn("⬅ Owner","owner")]])
+        effective=bool(miniapp_url()) and controls.payments_open(db,hard) and review.configured(db)
+        send(call,uid,"⚙️ Sales settings\nOwner switch: "+("ON" if not r or r[0]=="on" else "OFF")+"\nServer payments: "+("ON" if hard else "OFF")+"\nProtected player: "+("Configured" if miniapp_url() else "Not configured")+"\nIndependent reviewers: "+("Configured" if review.configured(db) else "Missing")+"\nEffective checkout: "+("ON" if effective else "OFF")+"\nOwner switch cannot override server safety.",[[btn("Change sales switch","salesglobal"),btn("⬅ Owner","owner")]])
     elif code in ("reply","salesglobal","staffedit","globaledit"):prompt(db,uid,call,code)
     else:raise ValueError("Unknown menu action")
 def onoff(s):

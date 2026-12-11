@@ -54,6 +54,9 @@ def index():
     return send_file(Path(__file__).with_name("miniapp.html"))
 @app.get("/health")
 def health():
+    try:
+        with closing(db()) as c:c.execute("SELECT 1 FROM stories LIMIT 1").fetchone()
+    except Exception:return {"status":"unavailable"},503
     return {"status":"ok"}
 @app.post("/login")
 def login():
