@@ -39,11 +39,14 @@ def ingest(db,row,call,download,probe=media_probe):
     vault=storage_target(common,sid,row["chat"],db)
     if row["protected"] and row["chat"]!=vault:raise ValueError("Protected external source; request publisher delivery")
     if not db.execute("SELECT 1 FROM stories WHERE id=? AND licensed=1",(sid,)).fetchone():raise ValueError("Story not licensed")
+    from intake_ops import defer
+    if defer(db,row,sid):return
     old=db.execute("SELECT story_id,number FROM video_assets WHERE file_unique=?",(row["file_unique"],)).fetchone()
     if old and tuple(old)==(sid,n):update(db,row,"duplicate");return
     if old or db.execute("SELECT 1 FROM video_assets WHERE story_id=? AND number=?",(sid,n)).fetchone():raise ValueError("Video conflict")
     data=download(row["file_id"]);sha,mime,_=probe(data,"video")
     if mime!="video/mp4" or db.execute("SELECT 1 FROM video_assets WHERE digest=?",(sha,)).fetchone():raise ValueError("Duplicate or invalid video")
+    if defer(db,row,sid):return
     update(db,row,"copying")
     mid=row["message"]
     if row["chat"]!=vault:mid=call("copyMessage",chat_id=vault,from_chat_id=row["chat"],message_id=mid,protect_content=True,**({"caption":row["caption"]} if owned else {}))["message_id"]

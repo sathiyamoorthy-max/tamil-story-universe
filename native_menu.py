@@ -71,9 +71,11 @@ def detail(db,uid,call,sid):
     audio=db.execute("SELECT COUNT(*) FROM visible_audio WHERE story_id=?",(sid,)).fetchone()[0]
     video=db.execute("SELECT COUNT(*) FROM visible_video WHERE story_id=?",(sid,)).fetchone()[0]
     route=media.route_detail(db,uid,sid)
+    from intake_ops import enabled
+    intake="ON" if enabled(db,sid) else "PAUSED"
     plans="\n".join(p["plan"]+": "+str(p["stars"])+" Stars "+("ON" if p["enabled"] else "OFF") for p in s["plans"]) or "No configured plans"
-    text=f"📖 {s['title']}\nID: {sid}\nRights: {'ON' if s['licensed'] else 'OFF'}\nAudio: {audio} · Video: {video}\nSales: {'ON' if s['sales'] else 'OFF'} · Playback: {'ON' if s['playback'] else 'OFF'}\nArchived: {'YES' if s['archived'] else 'NO'}\nStorage: {route['active_channel'] or 'Common / not configured'}\n\n{plans}"
-    send(call,uid,text,[[btn("✏️ Rename","e:rename:"+sid),btn("🔗 Info link","e:link:"+sid)],[btn("💵 Set price","e:price:"+sid),btn("📋 Plan ON/OFF","e:plan:"+sid)],[btn("📦 Set storage","e:route:"+sid),btn("🔍 Episodes","e:episodes:"+sid)],[btn("📥 Import files","upload:"+sid)],[btn("📄 Rights record","e:rights:"+sid),btn("Rights ON/OFF","e:license:"+sid)],[btn("🔗 Source mapping","e:source:"+sid),btn("👤 Customer access","e:block:"+sid)],[btn("🎧 Episode visibility","e:visibility:"+sid),btn("🎁 Free preview","e:preview:"+sid)],[btn("Sales ON/OFF","e:sales:"+sid),btn("Playback ON/OFF","e:playback:"+sid)],[btn("Archive / Restore","e:archived:"+sid),btn("⬅ Series","series:0")]])
+    text=f"📖 {s['title']}\nID: {sid}\nRights: {'ON' if s['licensed'] else 'OFF'}\nAudio: {audio} · Video: {video}\nSales: {'ON' if s['sales'] else 'OFF'} · Playback: {'ON' if s['playback'] else 'OFF'}\nArchived: {'YES' if s['archived'] else 'NO'}\nTelegram intake: {intake}\nStorage: {route['active_channel'] or 'Common / not configured'}\n\n{plans}"
+    send(call,uid,text,[[btn("✏️ Rename","e:rename:"+sid),btn("🔗 Info link","e:link:"+sid)],[btn("💵 Set price","e:price:"+sid),btn("📋 Plan ON/OFF","e:plan:"+sid)],[btn("📦 Set storage","e:route:"+sid),btn("🔍 Episodes","e:episodes:"+sid)],[btn("📥 Import files","upload:"+sid)],[btn("Auto intake ON/OFF","e:intake:"+sid),btn("Missing episodes","gaps:"+sid)],[btn("📄 Rights record","e:rights:"+sid),btn("Rights ON/OFF","e:license:"+sid)],[btn("🔗 Source mapping","e:source:"+sid),btn("👤 Customer access","e:block:"+sid)],[btn("🎧 Episode visibility","e:visibility:"+sid),btn("🎁 Free preview","e:preview:"+sid)],[btn("Sales ON/OFF","e:sales:"+sid),btn("Playback ON/OFF","e:playback:"+sid)],[btn("Archive / Restore","e:archived:"+sid),btn("⬅ Series","series:0")]])
 PROMPTS={
 "new":"Enter series details in ONE message:\nTitle | original / human / ai | ownership or distribution rights reference\nExample: சிவரூபம் | original | Own original script\nCreates an unlicensed draft. /cancel to exit.",
 "rename":"Enter new series title.",
@@ -81,6 +83,8 @@ PROMPTS={
 "price":"Enter plan | reference INR | Stars\nExample: monthly | 30 | 50\nAllowed: weekly, monthly, lifetime.",
 "plan":"Enter plan | on/off\nExample: weekly | off",
 "route":"Enter private channel ID | rights reference\nExample: -1001234567890 | Own archive\nBot must already be channel admin. Use common | reference for common vault.",
+"intake":"Type on to resume Telegram intake or off to pause (queued media is retained).",
+"intakeretry":"Enter chat ID | message ID from a verified pre-copy network failure. Unknown copy outcomes cannot be retried here.",
 "episodes":"Enter audio or video | start | end (max 100)\nExample: audio | 1 | 20",
 "source":"Enter authorized channel ID | exact caption alias | rights reference | on/off. Only sources you have permission to distribute.",
 "block":"Enter customer ID | on/off | reason (on blocks access). Existing purchases retained.",
@@ -104,7 +108,7 @@ def prompt(db,uid,call,action,sid=""):
     rows=[]
     nonce=secrets.token_hex(8)
     with db:db.execute("INSERT INTO native_menu_choice VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET nonce=excluded.nonce",(uid,nonce))
-    if action in ("sales","playback","archived","salesglobal"):
+    if action in ("sales","playback","archived","salesglobal","intake"):
         label="Archive" if action=="archived" else "Enable"
         off="Restore" if action=="archived" else "Disable"
         rows.append([btn("✅ "+label,"value:"+nonce+":on"),btn("⛔ "+off,"value:"+nonce+":off")])
@@ -189,14 +193,20 @@ def action(db,uid,call,code):
         sid=code.split(":")[1];title,target=series_target(db,sid)
         remember(db,uid,"ownerupload",sid)
         send(call,uid,"📥 Import files — "+title+"\nSend your authorized, unprotected audio/video files here. Caption: Episode 1 (or matching story + Episode number). Matching audio title and performer metadata also accepted. 20 MB limit. Selection lasts 10 minutes. /cancel to finish.",[[btn("⬅ Series","s:"+sid)]])
+    elif re.fullmatch(r"gaps:[A-Za-z0-9_-]{1,40}",code):
+        from intake_ops import series_summary
+        sid=code.split(":",1)[1];controls.detail(db,uid,sid)
+        send(call,uid,series_summary(db,uid,sid),[[btn("⬅ Series","s:"+sid)]])
+    elif code=="intakeretry":prompt(db,uid,call,"intakeretry")
     elif code.startswith("e:"):
         _,a,sid=code.split(":",2)
-        if a not in ("rename","link","price","plan","route","episodes","rights","license","sales","playback","archived","source","block","visibility","preview"):raise ValueError("Unknown action")
+        if a not in ("rename","link","price","plan","route","episodes","rights","license","sales","playback","archived","source","block","visibility","preview","intake"):raise ValueError("Unknown action")
         controls.detail(db,uid,sid);prompt(db,uid,call,a,sid)
     elif code=="storage":
         q=media.review_queue(db,uid)
-        counts=", ".join(str(r[0])+": "+str(r[1]) for r in db.execute("SELECT state,COUNT(*) FROM telegram_inbox GROUP BY state")) or "No imports"
-        send(call,uid,"📦 Storage & Imports\n"+counts+"\nHeld items: "+str(len(q))+"\n"+("\n".join(str(x["chat"])+"/"+str(x["message"])+" • "+str(x["reason"]) for x in q[:10]) or "No held imports.")+"\nSelect a series to configure its archive.",[[btn("📂 Select series","series:0"),btn("⬅ Owner","owner")]])
+        from intake_ops import report
+        counts=report(db)
+        send(call,uid,"📦 Storage & Imports\n"+counts+"\nHeld items: "+str(len(q))+"\n"+("\n".join(str(x["chat"])+"/"+str(x["message"])+" • "+str(x["caption"] or "")[:100]+" • "+str(x["reason"]) for x in q[:10]) or "No held imports.")+"\nSelect a series to configure its archive.",[[btn("📂 Select series","series:0"),btn("⬅ Owner","owner")],[btn("Retry safe failure","intakeretry")]])
     elif code=="exceptions":
         from order_status import exceptions
         rows=exceptions(db,uid)
@@ -240,6 +250,12 @@ def input_value(db,uid,call,state,text):
         clear(db,uid);series(db,uid,call,0,True);return
     if a=="new" and len(parts)==3:
         sid=media.create_series(db,uid,*parts)
+    elif a=="intake":
+        from intake_ops import set_enabled
+        set_enabled(db,uid,sid,onoff(text))
+    elif a=="intakeretry" and len(parts)==2:
+        from intake_ops import retry
+        retry(db,uid,parts[0],int(parts[1]))
     elif a=="rename":controls.update(db,uid,sid,"title",text)
     elif a=="link":controls.update(db,uid,sid,"public_link","" if text=="clear" else text)
     elif a=="price" and len(parts)==3:review.set_package(db,uid,sid,parts[0],int(parts[1]),int(parts[2]))

@@ -88,6 +88,11 @@ def tick():
             for old in sorted(backups.glob("*.db"))[:-14]: old.unlink()
         try: vault_tick(db)
         except Exception: logging.warning("Telegram vault configuration held")
+        try:
+            from intake_ops import digest
+            from telegram_vault import api
+            digest(db,api)
+        except Exception: logging.warning("Owner intake report delivery not confirmed")
         promotion(db)
         try: meta_tick(db,ROOT)
         except Exception: logging.warning("Meta marketing configuration failed")

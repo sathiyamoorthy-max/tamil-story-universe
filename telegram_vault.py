@@ -10,6 +10,8 @@ def init_vault(db):
     """)
     from owner_media_intake import init_intake
     init_intake(db)
+    from intake_ops import init_ops
+    init_ops(db)
 def norm(s):
     return " ".join(unicodedata.normalize("NFKC",s).casefold().split())
 def config():
@@ -124,6 +126,8 @@ def process(db,row,call=api,download=fetch_audio,inspect=None):
     vault=storage_target(vault,sid,row["chat"],db)
     if row["protected"] and row["chat"]!=vault: raise ValueError("Protected external source; request publisher delivery")
     if not db.execute("SELECT 1 FROM stories WHERE id=? AND licensed=1",(sid,)).fetchone(): raise ValueError("Story not licensed")
+    from intake_ops import defer
+    if defer(db,row,sid):return
     old=db.execute("SELECT story_id,number FROM telegram_audio WHERE file_unique=?",(row["file_unique"],)).fetchone()
     if old:
         if (old[0],old[1])==(sid,n): update(db,row,"duplicate");return
@@ -137,6 +141,7 @@ def process(db,row,call=api,download=fetch_audio,inspect=None):
         sha,pcm=inspect(data);mime="audio/mpeg"
     if db.execute("SELECT 1 FROM episodes WHERE digest=?",(sha,)).fetchone() or db.execute("SELECT 1 FROM audio_fingerprints WHERE digest=?",(pcm,)).fetchone(): raise ValueError("Duplicate audio content")
     # An unknown outcome is held rather than copying twice.
+    if defer(db,row,sid):return
     update(db,row,"copying")
     mid=row["message"]
     if row["chat"]!=vault:
@@ -162,7 +167,8 @@ def tick(db):
             else:process(db,row)
         except Exception as exc:
             # No exception text from network calls (may contain bot token).
-            update(db,row,"review",str(exc)[:160] if isinstance(exc,ValueError) else type(exc).__name__)
+            from intake_ops import failure
+            failure(db,row,exc)
 def playback(db,sid,n,sha):
     vault,_=config()
     if not vault: raise ValueError("Vault disabled")
