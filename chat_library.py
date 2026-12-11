@@ -7,6 +7,8 @@ from miniapp_mode import miniapp_url
 from chat_protection import protect_for
 PAGE=10
 def init_chat(db):
+    from native_menu import init_menu
+    init_menu(db)
     db.execute("CREATE TABLE IF NOT EXISTS chat_story_selection(user_id INTEGER PRIMARY KEY,story_id TEXT,expires INTEGER)")
 def range_value(text):
     m=re.fullmatch(r"([0-9]{1,7})(?:\s*[-–]\s*([0-9]{1,7}))?",text.strip())

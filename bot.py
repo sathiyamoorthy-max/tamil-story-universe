@@ -6,6 +6,7 @@ from combos import create_order,checkout_ready
 from subscriber_channel import invite,join
 import recurring
 import chat_library
+import native_menu
 import payment_review as review
 import payment_cards
 import owner_controls as controls
@@ -49,6 +50,7 @@ def offer_callback(c,q):
     return True
 def handle(u,c):
     if "callback_query" in u:
+        if native_menu.callback(c,u["callback_query"],call):return
         if offer_callback(c,u["callback_query"]):return
         if not payment_cards.callback(c,u["callback_query"],call):chat_library.callback(c,u["callback_query"],call)
         return
@@ -93,6 +95,7 @@ def handle(u,c):
     if text and text[0]=="/whoami":
         role=review.role(uid,c) or "customer"
         call("sendMessage",chat_id=chat,text=f"Telegram ID: {uid}\nRole: {role}",protect_content=protect_for(chat));return
+    if native_menu.message(c,uid,chat,m.get("text",""),call):return
     if controls.command(c,uid,m.get("text",""),call):return
     if text and text[0]=="/myorders":
         payment_cards.orders(c,uid,call);return
@@ -213,6 +216,8 @@ def handle(u,c):
 if __name__=="__main__":
     Path(DB).parent.mkdir(parents=True,exist_ok=True)
     c=connect(DB);init(c);offset=0
+    try:native_menu.register_commands(call)
+    except Exception:print("Command menu registration not confirmed",flush=True)
     while True:
         try:
             for u in call("getUpdates",offset=offset,timeout=25,allowed_updates=["message","pre_checkout_query","chat_join_request","channel_post","callback_query"]):
