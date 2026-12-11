@@ -11,8 +11,11 @@ curl -fsS --max-time 5 http://127.0.0.1:8091/health || echo "Catalogue health fa
 echo
 echo "=== Bot polling ==="
 docker compose --profile telegram exec -T bot python bot_heartbeat.py || echo "Polling health unconfirmed"
-echo "=== Update timer ==="
-systemctl --user list-timers --all --no-pager tamil-story-update.timer || true
+echo "=== Event-driven GitHub runner ==="
+systemctl list-units --type=service --all --no-pager "actions.runner.*" || true
+echo "=== Legacy timers (should be disabled) ==="
+systemctl --user is-enabled tamil-story-update.timer 2>/dev/null || true
+systemctl is-enabled tsu-oracle-update.timer 2>/dev/null || true
 echo "=== Storage ==="
 df -h .
 echo "=== No credentials printed ==="

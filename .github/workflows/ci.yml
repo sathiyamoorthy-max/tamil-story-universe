@@ -21,3 +21,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash smoke_test.sh
+
+  oracle-deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, docker-smoke]
+    runs-on: [self-hosted, Linux, ARM64, tsu-oracle]
+    timeout-minutes: 40
+    concurrency:
+      group: tsu-oracle-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Deploy exact tested main revision
+        env:
+          TSU_DEPLOY_ROOT: /home/ubuntu/tamil-story-universe
+        run: bash "$GITHUB_WORKSPACE/update_all.sh" "$GITHUB_SHA"
