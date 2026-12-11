@@ -204,4 +204,4 @@ def register_commands(call):
     call("setMyCommands",commands=commands,scope={"type":"all_private_chats"})
     from business_controls import bootstrap
     owner,_=bootstrap()
-    if owner:call("setMyCommands",commands=commands+[{"command":"owner","Owner dashboard"},{"command":"manage","Manage series"},{"command":"payments","Payment reviews"}],scope={"type":"chat","chat_id":owner})
+    if owner:call("setMyCommands",commands=commands+[{"command":"owner","description":"Owner dashboard"},{"command":"manage","description":"Manage series"},{"command":"payments","description":"Payment reviews"}],scope={"type":"chat","chat_id":owner})
