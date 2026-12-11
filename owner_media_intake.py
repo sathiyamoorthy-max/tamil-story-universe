@@ -49,14 +49,14 @@ def queue(db,uid,sid,m):
     if caption:
         try:_,n=parse(caption,aliases)
         except ValueError:
-            match=re.fullmatch(r"(?:(?:episode|ep\\.?|எபிசோடு|அத்தியாயம்)\\s*[:#-]?\\s*)?(\\d{1,6})",norm(caption))
+            match=re.fullmatch(r"(?:(?:episode|ep\.?|எபிசோடு|அத்தியாயம்)\s*[:#-]?\s*)?(\d{1,6})",norm(caption))
             if not match:raise ValueError("Use exact story name + Episode number, or Episode number only for selected series.") from None
             n=int(match[1])
     else:
         performer=media.get("performer","")
         label=media.get("title","")
         if norm(performer) not in {norm(a) for a in aliases}:raise ValueError("Missing matching story metadata. Send with caption: Episode 1")
-        match=re.fullmatch(r"(?:episode|ep\\.?)\\s*[:#-]?\\s*(\\d{1,6})(?:\\s*[-–:]\\s*.+)?",norm(label))
+        match=re.fullmatch(r"(?:episode|ep\.?)\s*[:#-]?\s*(\d{1,6})(?:\s*[-–:]\s*.+)?",norm(label))
         if not match:raise ValueError("Missing explicit episode number. Send with caption: Episode 1")
         n=int(match[1])
     if not 1<=n<=1000000:raise ValueError("Invalid episode number.")
