@@ -75,15 +75,42 @@ def queue(db,uid,sid,m):
         audit(db,uid,"owner_media_queue",sid,{"episode":n,"kind":kind,"message":mid})
     return n,True
 
+def auto_series(db,m):
+    """Resolve a fully identified owner-delivered episode without an upload session."""
+    aliases={}
+    def add(label,sid):
+        key=norm(label)
+        aliases.setdefault(key,set()).add(sid)
+    for sid,title in db.execute("SELECT id,title FROM stories"):
+        add(title,sid)
+    for sid,label in db.execute("SELECT story_id,alias FROM story_title_aliases"):
+        add(label,sid)
+    media=m.get("audio") or m.get("video") or m.get("document") or {}
+    caption=m.get("caption") or ""
+    if caption:
+        candidates=set()
+        for label,ids in aliases.items():
+            for sid in ids:
+                try:
+                    parse(caption,{label:sid})
+                except ValueError:
+                    continue
+                candidates.add(sid)
+    else:
+        performer=media.get("performer") or ""
+        candidates=aliases.get(norm(performer),set())
+    if len(candidates)!=1:
+        raise ValueError("Story unclear. Use exact story name + Episode number, or select Import files.")
+    return next(iter(candidates))
+
 def handle(db,uid,m,call):
     if not any(m.get(k) for k in ("audio","video","document")) or not owner_chat(uid):return False
     state=db.execute("SELECT story_id FROM native_menu_state WHERE user_id=? AND action='ownerupload' AND expires>?",(uid,int(time.time()))).fetchone()
-    if not state:
-        call("sendMessage",chat_id=uid,text="Open Owner Panel > Manage series > Import files first.")
-        return True
     try:
-        n,new=queue(db,uid,state[0],m)
-        call("sendMessage",chat_id=uid,text=f"Episode {n}: "+("queued for verification and private storage." if new else "already queued.")+" Check Storage & Imports for status. /cancel to finish.")
+        sid=state[0] if state else auto_series(db,m)
+        n,new=queue(db,uid,sid,m)
+        title=db.execute("SELECT title FROM stories WHERE id=?",(sid,)).fetchone()[0]
+        call("sendMessage",chat_id=uid,text=f"{title} - Episode {n}: "+("queued for verification and private storage." if new else "already queued.")+" Check Storage & Imports for status. /cancel to finish.")
     except ValueError as exc:
         call("sendMessage",chat_id=uid,text=str(exc))
     return True
