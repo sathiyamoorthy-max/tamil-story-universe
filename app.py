@@ -1,4 +1,4 @@
-import os, time, secrets, json
+import base64, hashlib, os, re, time, secrets, json
 from pathlib import Path
 from flask import Flask, request, jsonify, send_file, abort, session
 from store import connect, init, allowed, claim_daily
@@ -24,6 +24,12 @@ app=Flask(__name__)
 app.secret_key=os.environ["APP_SECRET"]
 if len(app.secret_key)<32: raise RuntimeError("APP_SECRET must be at least 32 characters")
 app.config.update(SESSION_COOKIE_SECURE=True, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", MAX_CONTENT_LENGTH=16384)
+MINIAPP=Path(__file__).with_name("miniapp.html")
+INLINE_HASHES=" ".join(
+    "'sha256-"+base64.b64encode(hashlib.sha256(text.encode()).digest()).decode()+"'"
+    for text in re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>",MINIAPP.read_text(encoding="utf-8"),re.S)
+    if text.strip()
+)
 DB=os.getenv("STORY_DB","data/store.db")
 MEDIA=Path(os.getenv("MEDIA_ROOT","data/media")).resolve()
 Path(DB).parent.mkdir(parents=True,exist_ok=True)
@@ -51,7 +57,12 @@ def headers(r):
     return r
 @app.get("/")
 def index():
-    return send_file(Path(__file__).with_name("miniapp.html"))
+    response=send_file(MINIAPP)
+    response.headers["Content-Security-Policy"]=(
+        "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; "
+        "style-src 'self' 'unsafe-inline'; script-src 'self' https://telegram.org "+INLINE_HASHES
+    )
+    return response
 @app.get("/health")
 def health():
     try:
@@ -61,8 +72,10 @@ def health():
 @app.post("/login")
 def login():
     try:
-        uid=authenticate(request.get_json()["initData"],os.getenv("TELEGRAM_BOT_TOKEN",""))
-    except (ValueError,KeyError,TypeError): abort(401)
+        body=request.get_json(silent=True)
+        token=os.getenv("TELEGRAM_BOT_TOKEN","")
+        uid=authenticate(body.get("initData") if isinstance(body,dict) else None,token)
+    except (ValueError,KeyError): abort(401)
     establish_session(uid,"telegram")
     return {"ok":True}
 @app.post("/api/email/<purpose>/start")
@@ -121,14 +134,30 @@ def sms_finish(purpose):
 @app.get("/api/stories")
 def stories():
     uid=user()
-    with db() as c:
-        return jsonify([dict(r,**customer.metadata(c,r["id"],uid),unlocked=allowed(c,uid,r["id"]),audio_count=c.execute("SELECT COUNT(*) FROM visible_audio WHERE story_id=?",(r["id"],)).fetchone()[0],video_count=c.execute("SELECT COUNT(*) FROM visible_video WHERE story_id=?",(r["id"],)).fetchone()[0]) for r in c.execute("SELECT id,title,kind,plan,price,licensed,author,studio,genre FROM stories ORDER BY title") if not controls.row(c,r["id"])["archived"] or allowed(c,uid,r["id"])])
+    from miniapp_mode import miniapp_url
+    with closing(db()) as c:
+        checkout=controls.payments_open(c,os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true") and bool(miniapp_url()) and review.configured(c)
+        rows=c.execute("""SELECT s.id,s.title,s.kind,s.plan,s.price,s.licensed,s.author,s.studio,s.genre,
+                         COALESCE((SELECT MAX(e.created) FROM episode_events e WHERE e.story_id=s.id),0) AS latest,
+                         COALESCE(p.archived,0) AS archived
+                         FROM stories s LEFT JOIN story_controls p ON p.story_id=s.id ORDER BY s.title""")
+        catalogue=[]
+        for row in rows:
+            sid=row["id"]
+            unlocked=allowed(c,uid,sid)
+            if row["archived"] and not unlocked:continue
+            info=customer.metadata(c,sid,uid)
+            info["checkout_enabled"]=checkout
+            info["audio_count"]=c.execute("SELECT COUNT(*) FROM visible_audio WHERE story_id=?",(sid,)).fetchone()[0]
+            info["video_count"]=c.execute("SELECT COUNT(*) FROM visible_video WHERE story_id=?",(sid,)).fetchone()[0]
+            catalogue.append(dict(row,**info,unlocked=unlocked))
+        return jsonify(catalogue)
 @app.get("/api/admin/report")
 def admin_report():
-    uid=user()
     staff("reports")
-    with db() as c:
-        return dict(c.execute("SELECT (SELECT COUNT(*) FROM stories) stories,(SELECT COUNT(*) FROM episodes) episodes,(SELECT COUNT(*) FROM orders WHERE paid=1) paid_orders,(SELECT COALESCE(SUM(stars),0) FROM orders WHERE paid=1) gross_stars,(SELECT COUNT(*) FROM refunds) refund_receipts").fetchone())
+    with closing(db()) as c:
+        totals=dict(c.execute("SELECT (SELECT COUNT(*) FROM stories) stories,(SELECT COUNT(*) FROM episodes) episodes,(SELECT COUNT(*) FROM orders WHERE paid=1) paid_orders,(SELECT COALESCE(SUM(stars),0) FROM orders WHERE paid=1) gross_stars,(SELECT COUNT(*) FROM refunds) refund_receipts").fetchone())
+        return {**totals,"reviewed_sales":review.reviewed_sales(c)}
 
 @app.post("/api/checkin")
 def checkin():
@@ -188,6 +217,15 @@ def episode_progress(sid,kind,number):
         if kind=="audio":
             row=c.execute("SELECT seconds FROM progress WHERE user_id=? AND story_id=? AND episode=?",(uid,sid,number)).fetchone()
         return {"seconds":row[0] if row else 0,"completed":0}
+@app.get("/api/previous/<sid>/<kind>/<int:number>")
+def previous_media(sid,kind,number):
+    uid=user()
+    try:
+        with closing(db()) as c:
+            return {"previous":customer.next_episode(c,uid,sid,kind,number,direction=-1)}
+    except ValueError:abort(400)
+    except PermissionError:abort(403)
+    except LookupError:abort(404)
 @app.post("/api/request")
 def story_request():
     uid=user();v=action();title=v.get("title")
@@ -319,11 +357,105 @@ def owner_versions(sid,kind,number):
 def owner_media_queue():
     uid=owner_user()
     with closing(db()) as c:return jsonify(media_control.review_queue(c,uid))
+@app.get("/api/owner/intake")
+def owner_intake():
+    import intake_ops
+    owner_user()
+    with closing(db()) as c:
+        rows=c.execute("""SELECT i.chat,i.message,i.caption,i.state,i.reason,
+                          k.kind, r.message IS NOT NULL AS retryable
+                          FROM telegram_inbox i LEFT JOIN vault_media_kind k USING(chat,message)
+                          LEFT JOIN intake_retryable r USING(chat,message)
+                          ORDER BY i.rowid DESC LIMIT 100""")
+        return {"enabled":intake_ops.globally_enabled(c),"items":[dict(r) for r in rows],
+                "counts":dict(c.execute("SELECT state,COUNT(*) FROM telegram_inbox GROUP BY state").fetchall())}
+@app.post("/api/owner/intake")
+def owner_intake_change():
+    import intake_ops
+    uid=owner_user();v=action()
+    try:
+        with closing(db()) as c:
+            operation=v.get("operation")
+            if operation=="global":intake_ops.set_global(c,uid,v.get("enabled"))
+            elif operation=="cancel":intake_ops.cancel(c,uid,v.get("chat"),v.get("message"))
+            elif operation=="retry":intake_ops.retry(c,uid,v.get("chat"),v.get("message"))
+            else:raise ValueError("Unknown intake operation")
+    except ValueError as e:return {"error":str(e)},400
+    return {"ok":True}
+@app.get("/api/owner/studio")
+def owner_studio():
+    owner_user()
+    enabled=os.getenv("STUDIO_ENABLED")=="true"
+    if not enabled:return {"enabled":False,"jobs":[]}
+    import studio
+    return {"enabled":True,"jobs":studio.job_list(),"publish_enabled":os.getenv("STUDIO_PUBLISH_ENABLED")=="true"}
+
+def studio_input():
+    owner_user()
+    if os.getenv("STUDIO_ENABLED")!="true":abort(404)
+    request.max_content_length=512*1024
+    return action()
+
+@app.post("/api/owner/studio")
+def owner_studio_create():
+    import studio
+    v=studio_input()
+    rights=v.get("rights_reference")
+    try:
+        if not rights:raise ValueError("Record an original rights reference")
+        job=studio.queue(v.get("title"),v.get("bible"),v.get("episode"),v.get("script") or None,rights)
+    except FileExistsError:return {"error":"Episode already exists in Studio"},409
+    except ValueError as e:return {"error":str(e)},400
+    return studio.job_details(job),201
+
+@app.get("/api/owner/studio/<sid>/<int:number>")
+def owner_studio_job(sid,number):
+    import studio
+    owner_user()
+    if os.getenv("STUDIO_ENABLED")!="true":abort(404)
+    try:return studio.job_details(studio.find_job(sid,number),include_script=True)
+    except (ValueError,LookupError):abort(404)
+
+@app.post("/api/owner/studio/<sid>/<int:number>")
+def owner_studio_change(sid,number):
+    import studio
+    v=studio_input()
+    op=v.get("operation")
+    if op=="publish" and (os.getenv("STUDIO_PUBLISH_ENABLED")!="true" or v.get("review_confirmed") is not True):
+        abort(403)
+    try:
+        job=studio.find_job(sid,number)
+        studio.transition(job,op,v.get("script"))
+        return studio.job_details(job)
+    except LookupError:abort(404)
+    except (ValueError,FileNotFoundError) as e:return {"error":str(e) if isinstance(e,ValueError) else "Studio artifact unavailable"},400
+
+@app.get("/api/owner/studio/<sid>/<int:number>/audio")
+def owner_studio_audio(sid,number):
+    import studio
+    owner_user()
+    if os.getenv("STUDIO_ENABLED")!="true":abort(404)
+    try:
+        job=studio.find_job(sid,number)
+        if studio.job_details(job)["audio_ready"]:
+            with (job/"audio.mp3").open("rb") as audio:
+                import io
+                source=io.BytesIO(audio.read(64*1024*1024+1))
+            if source.getbuffer().nbytes<=64*1024*1024:
+                return send_file(source,mimetype="audio/mpeg",download_name="studio-preview.mp3",conditional=True)
+    except (ValueError,LookupError,FileNotFoundError):pass
+    abort(404)
 @app.get("/api/owner/media/<sid>")
 def owner_media(sid):
+    import intake_ops
     uid=owner_user()
     try:
-        with closing(db()) as c:return {"route":media_control.route_detail(c,uid,sid),"sources":media_control.source_list(c,uid,sid),"previews":release.preview_list(c,sid),"episodes":media_control.inventory(c,uid,sid,request.args.get("kind","audio"),request.args.get("start",1,type=int),request.args.get("end",100,type=int))}
+        with closing(db()) as c:
+            kind=request.args.get("kind","audio")
+            return {"route":media_control.route_detail(c,uid,sid),"sources":media_control.source_list(c,uid,sid),
+                    "previews":release.preview_list(c,sid),"intake_enabled":intake_ops.enabled(c,sid),
+                    "gaps":intake_ops.gaps(c,sid,kind),
+                    "episodes":media_control.inventory(c,uid,sid,kind,request.args.get("start",1,type=int),request.args.get("end",100,type=int))}
     except ValueError as e:return {"error":str(e)},400
 @app.post("/api/owner/media/<sid>")
 def owner_media_change(sid):
@@ -331,6 +463,9 @@ def owner_media_change(sid):
     try:
         with closing(db()) as c:
             if v.get("field")=="route":media_control.set_route(c,uid,sid,v.get("chat"),v.get("reference"))
+            elif v.get("field")=="intake":
+                from intake_ops import set_enabled
+                set_enabled(c,uid,sid,v.get("enabled"))
             elif v.get("field")=="source":media_control.set_source(c,uid,sid,v.get("chat"),v.get("alias"),v.get("reference"),v.get("enabled"))
             elif v.get("field")=="license":media_control.license_series(c,uid,sid,v.get("enabled"))
             elif v.get("field")=="replace":
@@ -373,6 +508,22 @@ def owner_payment_state():
     owner_user()
     hard=os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true"
     with closing(db()) as c:return {"enabled":controls.payments_open(c,hard),"server_enabled":hard}
+@app.post("/api/owner/payments/refund")
+def owner_payment_refund():
+    from telegram_vault import api
+    actor=owner_user();v=action()
+    try:
+        with closing(db()) as c:
+            return {"state":review.request_refund(c,actor,v.get("order_id"),v.get("reason"),api)}
+    except ValueError as e:return {"error":str(e)},400
+@app.get("/api/owner/payments/refund")
+def owner_refund_queue():
+    owner_user()
+    with closing(db()) as c:
+        rows=c.execute("""SELECT p.order_id,p.stars,p.state,r.requested_at,r.reason
+                          FROM payment_review p LEFT JOIN payment_refund_requests r USING(order_id)
+                          ORDER BY p.received DESC LIMIT 100""")
+        return {"enabled":os.getenv("STARS_REFUNDS_ENABLED")=="true","receipts":[dict(r) for r in rows]}
 @app.post("/api/owner/payments")
 def owner_payment_change():
     uid=owner_user();v=action()

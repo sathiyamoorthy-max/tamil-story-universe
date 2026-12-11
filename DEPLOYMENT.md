@@ -86,3 +86,32 @@ An authenticated reviewer sees a Staff reviews button from /start; /payments reo
 
 ## Preferred deployment: event-driven (supersedes all timer instructions above)
 Keep this repository private and restrict write/workflow access to trusted maintainers. Register a repository-specific Linux ARM64 self-hosted runner on Oracle as ubuntu, with custom label `tsu-oracle`, using GitHub Settings > Actions > Runners > New self-hosted runner. Use the current official download, checksum and registration instructions, then `sudo ./svc.sh install ubuntu` and `sudo ./svc.sh start` from the runner directory. Confirm it is online and that the ubuntu account has Docker access. Disable legacy TSU user and system timers; no periodic pulls. A push to main triggers hosted unit and Docker smoke jobs, then the Oracle runner deploys only when both succeed. PR jobs never select the production runner. Do not grant untrusted users write/workflow access: self-hosted jobs and Docker membership have powerful host access. The updater checks the tested SHA against current main, skips superseded runs, uses a lock, tests locally and skips rebuilding unchanged deployed code. Existing .env and volume remain. Docker recreation may briefly interrupt service; zero downtime and automatic rollback are not promised. Registering the runner and a successful actual deployment remain operator steps. Rerun the latest CI workflow or push a reviewed change to initiate a deployment after registration.
+
+## Consolidated candidate staging and rollback — 2026-12-11
+
+This section is the current release procedure. The dated notes above describe earlier implementations. Review the exact PR commit and all CI jobs before changing production. Use an isolated staging bot, test Telegram users and private test channels. Never reuse production tokens or the production `story-data` volume for this check. Keep `.env` to mode `0600`. Use `python preflight.py` to report configured capabilities without printing secrets.
+
+| Configuration | Scope |
+|---|---|
+| `APP_SECRET`, `STORY_DB`, `MEDIA_ROOT`, `MINIAPP_URL` | Long random secret, private data volume and HTTPS Mini App origin. The application creates the SQLite schema additively. |
+| `TELEGRAM_BOT_TOKEN`, `OWNER_TELEGRAM_ID`, `PAYMENT_ADMIN_IDS` | The Main Bot token, fixed owner and independent reviewers. Keep the Original Bot token separate. |
+| `TELEGRAM_VAULT_*`, `TELEGRAM_STORY_CHANNELS_JSON`, `SOURCE_MANIFEST_KEY`, `PUBLISHER_*` | Privately provisioned vault, authorized channels, verified route, signed feed and operator-supplied rights. |
+| `LIVE_PAYMENTS_ENABLED`, `STARS_REFUNDS_ENABLED`, `STAR_PRICES_JSON`, `ALL_PLAN_STARS_JSON`, `COMBO_OFFERS_JSON` | Separately gated sales/refunds and merchant-confirmed Stars configuration. Leave off during candidate review. |
+| `STUDIO_*`, `OLLAMA_URL`, provider tokens | Optional private model endpoints and controlled flags. Keep inference isolated. Configure `STUDIO_ROOT=/data/studio` consistently across web and workers when overriding it. |
+| `PRIVATE_BACKUP_DIR`, `PRIVATE_BACKUP_REMOTE_ENABLED` | Separate, restricted filesystem and opt-in validated vault media copies. Include the private Studio directory under its own retention policy. |
+| `AUTO_MARKETING_ENABLED`, `META_MARKETING_ENABLED`, `META_*`, `PUBLIC_CHANNEL`, `EPISODE_NOTICES_ENABLED` | Independently verified channels/accounts and owner/customer opt-in controls. Keep off until authorized validation. |
+
+Full variable names and safe defaults are in [.env.example](.env.example). Existing runtime values and prices should be carried forward privately. Build on Ubuntu ARM64 or a supported ARM64 runner. FFmpeg, Poppler and Tamil fonts come from the Dockerfile. Place an HTTPS reverse proxy in front of the catalogue bound to `127.0.0.1:8091`. Use host monitoring for RAM/CPU/disk, Docker log rotation, and alerts for unhealthy app/bot/worker containers. Docker status alone does not restart an unhealthy process.
+
+### Pre-deployment checks
+
+1. Record the currently running commit, Compose project, immutable container image IDs and volume names. Retain the existing images by tagging them with the release SHA before pulling or building. Confirm a SHA-verified offsite backup of the live DB and local/remote media, then restore it to an empty staging path and check SQLite `PRAGMA integrity_check`. Run a separate test of the private storage migration/key recovery procedure.
+2. Use the candidate's exact SHA on staging. Verify Compose configuration, start the web and worker, then check `docker compose ps`, `curl -fsS http://127.0.0.1:8091/health` and `bash diagnose.sh`. Verify the public HTTPS URL and media range response after real Telegram authentication. Run a real owned episode upload, a cross-user access check and a restart. Review storage capacity and watch heartbeats.
+3. Verify the repository-specific Linux ARM64 `tsu-oracle` runner and production runner isolation. Use the CI-gated main push only after the owner authorizes release. Approve live sales, refunds, public posting and originals as separate controlled changes after their specific provider tests.
+
+### Rollback after an authorized deployment
+
+1. Pause sales, ingest, publishing and marketing where needed and record the failure, last healthy SHA, current SHA and downtime window. Suspend further automated deployments while investigating. Preserve a fresh snapshot of the current DB/media and capture health data without exporting secrets.
+2. If the previous release accepts the current schema, redeploy the previously retained images with the previous Compose configuration in the same production project, reusing the data volume. If compatibility is uncertain, start the previous release first against a copy of the current snapshot and test it. Never remove named volumes or run `down -v` on production.
+3. If data restoration is required, recover the verified snapshot to a **new** private volume and reconcile payments and episode writes that occurred after the snapshot before redirecting traffic. Preserve both volumes while matching provider records. Perform the switch and restart only after review of any transactions that would otherwise be lost.
+4. Verify the health endpoint, worker and bot pulse, an authorized paid-entitlement and a guest replay after switching. Record the rollback revision and follow-up. The current updater selects a CI-tested main SHA and does not automatically roll back database or media state.

@@ -9,10 +9,35 @@ def init_ops(db):
     CREATE TABLE IF NOT EXISTS intake_deferred(chat TEXT,message INTEGER,story_id TEXT NOT NULL,PRIMARY KEY(chat,message));
     CREATE TABLE IF NOT EXISTS intake_retryable(chat TEXT,message INTEGER,PRIMARY KEY(chat,message));
     CREATE TABLE IF NOT EXISTS intake_digest(day TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS intake_global_pause(id INTEGER PRIMARY KEY CHECK(id=1));
+    CREATE TABLE IF NOT EXISTS intake_copy_reservations(
+        chat TEXT NOT NULL,message INTEGER NOT NULL,kind TEXT NOT NULL,
+        story_id TEXT NOT NULL,number INTEGER NOT NULL,file_unique TEXT NOT NULL,
+        digest TEXT NOT NULL,fingerprint TEXT,
+        PRIMARY KEY(chat,message),UNIQUE(kind,story_id,number),UNIQUE(kind,file_unique),
+        UNIQUE(kind,digest),UNIQUE(fingerprint),
+        FOREIGN KEY(chat,message) REFERENCES telegram_inbox(chat,message)
+    );
     """)
 
 def enabled(db,sid):
     return not db.execute("SELECT 1 FROM intake_pauses WHERE story_id=?",(sid,)).fetchone()
+
+def globally_enabled(db):
+    return not db.execute("SELECT 1 FROM intake_global_pause WHERE id=1").fetchone()
+
+def set_global(db,actor,on):
+    from owner_controls import owner,audit
+    owner(actor)
+    if type(on)!=bool:
+        raise ValueError("Expected on/off")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if on:
+            db.execute("DELETE FROM intake_global_pause WHERE id=1")
+        else:
+            db.execute("INSERT OR IGNORE INTO intake_global_pause VALUES(1)")
+        audit(db,actor,"telegram_global_intake","telegram",on)
 
 def set_enabled(db,actor,sid,on):
     from owner_controls import owner,audit,ensure
@@ -27,26 +52,82 @@ def set_enabled(db,actor,sid,on):
         else:db.execute("INSERT OR IGNORE INTO intake_pauses VALUES(?)",(sid,))
         audit(db,actor,"telegram_intake_enabled",sid,on)
 
+def can_process(db,row,sid):
+    """Check state and both pause controls within the caller's write transaction."""
+    key=(row["chat"],row["message"])
+    current=db.execute("SELECT state FROM telegram_inbox WHERE chat=? AND message=?",key).fetchone()
+    if not current or current[0]!="queued" or not globally_enabled(db):
+        return False
+    if enabled(db,sid):
+        return True
+    db.execute("INSERT OR REPLACE INTO intake_deferred VALUES(?,?,?)",(*key,sid))
+    db.execute("UPDATE telegram_inbox SET state='paused',reason='Story intake paused' WHERE chat=? AND message=?",key)
+    return False
+
 def defer(db,row,sid):
     with db:
         db.execute("BEGIN IMMEDIATE")
-        if enabled(db,sid):return False
-        db.execute("INSERT OR REPLACE INTO intake_deferred VALUES(?,?,?)",(row["chat"],row["message"],sid))
-        db.execute("UPDATE telegram_inbox SET state='paused',reason='Story intake paused' WHERE chat=? AND message=?",(row["chat"],row["message"]))
-    return True
+        return not can_process(db,row,sid)
+
+def reserve_copy(db,row,kind,sid,number,digest,fingerprint,revalidate):
+    """Persist exclusive ownership before issuing Telegram copyMessage."""
+    key=(row["chat"],row["message"])
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if not can_process(db,row,sid):
+            return False
+        revalidate()
+        table={"audio":"episodes","video":"video_assets"}[kind]
+        if db.execute(f"SELECT 1 FROM {table} WHERE (story_id=? AND number=?) OR digest=?",
+                      (sid,number,digest)).fetchone():
+            raise ValueError("Episode or file already stored")
+        files={"audio":"telegram_audio","video":"video_assets"}[kind]
+        if db.execute(f"SELECT 1 FROM {files} WHERE file_unique=?",(row["file_unique"],)).fetchone():
+            raise ValueError("Telegram file already stored")
+        if fingerprint and db.execute("SELECT 1 FROM audio_fingerprints WHERE digest=?",(fingerprint,)).fetchone():
+            raise ValueError("Duplicate audio content")
+        if not db.execute("""INSERT OR IGNORE INTO intake_copy_reservations
+                             VALUES(?,?,?,?,?,?,?,?)""",
+                          (*key,kind,sid,number,row["file_unique"],digest,fingerprint)).rowcount:
+            raise ValueError("Conflicting active or uncertain copy; review the archive")
+        db.execute("""UPDATE telegram_inbox SET state='copying',
+                      reason='Copy started; reconcile against archive if interrupted'
+                      WHERE chat=? AND message=?""",key)
+        return True
+
+def complete_copy(db,row):
+    """Complete an import in the same transaction that writes catalogue records."""
+    key=(row["chat"],row["message"])
+    db.execute("UPDATE telegram_inbox SET state='stored',reason='' WHERE chat=? AND message=?",key)
+    db.execute("DELETE FROM intake_copy_reservations WHERE chat=? AND message=?",key)
+
+def identifier(chat,message):
+    if not isinstance(chat,str) or not chat.lstrip("-").isascii() or not chat.lstrip("-").isdigit() or len(chat)>20 or type(message)!=int or not 0<message<2**63:
+        raise ValueError("Invalid import identifier")
+
+def cancel(db,actor,chat,message):
+    from owner_controls import owner,audit
+    owner(actor)
+    identifier(chat,message)
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("""UPDATE telegram_inbox SET state='cancelled',reason='Cancelled by owner'
+                             WHERE chat=? AND message=? AND state IN ('queued','paused','review')""",
+                          (chat,message)).rowcount:
+            raise ValueError("Only queued, paused and review imports can be cancelled")
+        db.execute("DELETE FROM intake_deferred WHERE chat=? AND message=?",(chat,message))
+        db.execute("DELETE FROM intake_retryable WHERE chat=? AND message=?",(chat,message))
+        audit(db,actor,"cancel_intake",chat,{"message":message})
 
 def failure(db,row,exc):
     """Unknown copy outcomes stay quarantined; only confirmed pre-copy network or mapping failures retry."""
     import urllib.error
     key=(row["chat"],row["message"])
     with db:
+        db.execute("BEGIN IMMEDIATE")
         cur=db.execute("SELECT state FROM telegram_inbox WHERE chat=? AND message=?",key).fetchone()
-        if not cur:return
+        if not cur or cur[0]!="queued":return
         db.execute("DELETE FROM intake_retryable WHERE chat=? AND message=?",key)
-        if cur[0]=="copying":
-            db.execute("UPDATE telegram_inbox SET reason='Copy outcome unknown; reconcile archive manually' WHERE chat=? AND message=?",key)
-            return
-        if cur[0]!="queued":return
         reason=str(exc)[:160] if isinstance(exc,ValueError) else type(exc).__name__
         db.execute("UPDATE telegram_inbox SET state='review',reason=? WHERE chat=? AND message=?",(reason,*key))
         # Only known pre-copy failures, revalidated on every attempt.
@@ -58,7 +139,7 @@ def failure(db,row,exc):
 def retry(db,actor,chat,message):
     from owner_controls import owner,audit
     owner(actor)
-    if not isinstance(chat,str) or not chat.lstrip("-").isdigit() or type(message)!=int or message<1:raise ValueError("Invalid import identifier")
+    identifier(chat,message)
     with db:
         db.execute("BEGIN IMMEDIATE")
         if not db.execute("SELECT 1 FROM intake_retryable WHERE chat=? AND message=?",(chat,message)).fetchone():raise ValueError("Not a verified pre-copy network or mapping failure. Review archive; do not blindly retry.")
@@ -94,7 +175,7 @@ def series_summary(db,actor,sid):
 
 def report(db):
     counts={r[0]:r[1] for r in db.execute("SELECT state,COUNT(*) FROM telegram_inbox GROUP BY state")}
-    return "Owner intake report (current queue)\n"+(" · ".join(f"{k}: {v}" for k,v in sorted(counts.items())) or "No imports")+"\nPaused series: "+str(db.execute("SELECT COUNT(*) FROM intake_pauses").fetchone()[0])+"\nSafe retries: "+str(db.execute("SELECT COUNT(*) FROM intake_retryable").fetchone()[0])+"\nReview unknown titles and uncertain copies in Storage & Imports."
+    return "Owner intake report (current queue)\n"+(" · ".join(f"{k}: {v}" for k,v in sorted(counts.items())) or "No imports")+"\nGlobal Telegram intake: "+("ON" if globally_enabled(db) else "PAUSED")+"\nPaused series: "+str(db.execute("SELECT COUNT(*) FROM intake_pauses").fetchone()[0])+"\nSafe retries: "+str(db.execute("SELECT COUNT(*) FROM intake_retryable").fetchone()[0])+"\nReview unknown titles and uncertain copies in Storage & Imports."
 
 def digest(db,call,now=None):
     from business_controls import bootstrap

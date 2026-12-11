@@ -76,7 +76,7 @@ def handle(u,c):
     if "refunded_payment" in m:
         p=m["refunded_payment"]
         if p["currency"]=="XTR":
-            refund(c,p["telegram_payment_charge_id"],uid);review.refunded(c,p["telegram_payment_charge_id"],uid)
+            refund(c,p["telegram_payment_charge_id"],uid)
         return
     if "successful_payment" in m:
         p=m["successful_payment"]

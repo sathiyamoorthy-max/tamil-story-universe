@@ -1,0 +1,14 @@
+# Project status — 2026-12-11
+
+**Code review candidate. Production release on hold.** The starting revision was `624b8f35da9cc469d2677121e354fa9ab7efa2cb` on `owner-auto-route-intake`, the open PR #2 head and five commits ahead of the then-current `main` (`a661418`). The checkout was moved from `main` to that exact PR head before development. Bot-copy- was read at `1f2feee` and left untouched. All feature flags for live sales, Stars refund requests, optional providers and auto-publishing remain disabled in the sample configuration.
+
+| Brief | Delivered or verified in this candidate | Remaining acceptance gate |
+|---|---|---|
+| P0 Security and reliability | Transactional copy reservation, signed login input bounds, Mini App CSP, receipt/refund transaction, worker and bot heartbeats, private backup behavior, existing migration and capacity fixtures | Real HTTPS/Telegram WebView, production log and permission review, review of downstream endpoints and restore drill |
+| P1 Distribution | Approved owner/publisher intake, pause, cancel, per-story gaps, archived route checks, MP3/M4A/MP4 decode, mobile Tamil-first browsing, alias/profile controls, prior/next, resume, speed and access checks | Live authorized source/channel and large-file staging, archive reconciliation runbook, commercial concurrency and complete localization |
+| P2 Administration and commerce | Owner queue, access controls, package prices, two-person Stars review, refund request gate and 1/7/30-day reviewed Stars totals, prior pricing preserved | Merchant Stars purchase, refund and reconciliation tests. Staff web access and partner credentials must be configured |
+| P3 Original Studio | Manual and AI entry points, persistent story bible, prior sealed chapter context, voice chunk recovery, MP3/M4A, rights record, review, independent authorization, private audio preview | Run real Tamil LLM/TTS/ASR, measure compute and intelligibility, validate long-form canon and publish privately |
+| P4 Visual and marketing | Private optional Stable Diffusion API adapter, FFmpeg 16:9/9:16 exports and Tamil SRT support, existing optional Telegram/Meta adapters remain | Checkpoints/licenses/private inference, verified video UX and remaining official platform integrations |
+| P5 Expansion | Website account/checkout architecture and existing linked-account authentication | First-party onboarding and UPI reconciliation, full website/Android client and API versioning |
+
+Read [test results](TEST_REPORT.md), [release checklist](RELEASE_CHECKLIST.md) and [remaining work](TODO.md). PR review and CI precede any change to production.

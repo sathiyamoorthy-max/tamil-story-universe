@@ -10,7 +10,7 @@ import payment_review as review
 import business_controls as business
 import release_services as support
 
-CUSTOMER=[["📚 Stories","🔎 Search"],["🎧 My Library","💳 My Plan"],["🏠 Home","👤 Account"]]
+CUSTOMER=[["📚 கதைகள்","🔎 தேடல்"],["🎧 என் நூலகம்","💳 சந்தா"],["🏠 முகப்பு","👤 கணக்கு"]]
 OWNER=[["⚙️ Owner Panel","📚 Stories"],["📂 Manage Series","🔎 Search"],["🏠 Home","💬 Support"]]
 def init_menu(db):
     db.execute("CREATE TABLE IF NOT EXISTS native_menu_choice(user_id INTEGER PRIMARY KEY,nonce TEXT NOT NULL)")
@@ -38,9 +38,9 @@ def home(db,uid,call):
     send(call,uid,text,keyboard=True)
     if owner_chat(uid):dashboard(db,uid,call)
     else:
-        rows=[[btn("📚 Browse","stories"),btn("🔎 Search","search")],[btn("🎧 My Library","library"),btn("💳 My Plan","plan")],[btn("🎁 Packages","packages"),btn("👤 Account","account")]]
+        rows=[[btn("📚 கதைகள்","stories"),btn("🔎 தேடல்","search")],[btn("🎧 என் நூலகம்","library"),btn("💳 சந்தா","plan")],[btn("🎁 தொகுப்புகள்","packages"),btn("👤 கணக்கு","account")]]
         if review.role(uid,db)=="admin":rows.append([btn("💰 Staff reviews","payments")])
-        send(call,uid,"Explore / உங்கள் நூலகம்",rows)
+        send(call,uid,"கதைகளைத் தேடுங்கள் அல்லது உங்கள் நூலகத்தைத் திறக்கவும்.",rows)
 def dashboard(db,uid,call):
     controls.owner(uid)
     d=support.inbox(db,uid)
@@ -85,6 +85,8 @@ PROMPTS={
 "route":"Enter private channel ID | rights reference\nExample: -1001234567890 | Own archive\nBot must already be channel admin. Use common | reference for common vault.",
 "intake":"Type on to resume Telegram intake or off to pause (queued media is retained).",
 "intakeretry":"Enter chat ID | message ID from a verified pre-copy network or mapping failure (correct source/rights first). Unknown copy outcomes cannot be retried here.",
+"intakecancel":"Enter chat ID | message ID for an import that has not begun copying.",
+"intakeglobal":"Type on to resume Telegram intake across the library or off to pause. Per-series settings still apply.",
 "episodes":"Enter audio or video | start | end (max 100)\nExample: audio | 1 | 20",
 "source":"Enter authorized channel ID | exact caption alias | rights reference | on/off. Only sources you have permission to distribute.",
 "block":"Enter customer ID | on/off | reason (on blocks access). Existing purchases retained.",
@@ -95,7 +97,7 @@ PROMPTS={
 "sales":"Type on or off for new series sales.",
 "playback":"Type on or off for series playback.",
 "archived":"Type on to archive or off to restore.",
-"search":"Type a story title in Tamil or English.",
+"search":"கதையின் பெயரைத் தமிழிலோ ஆங்கிலத்திலோ உள்ளிடுங்கள். / Type a story title in Tamil or English.",
 "osearch":"Type a series name to search all owner records, including drafts.",
 "ticket":"Enter topic | issue (payment, access, audio, video, other). Do not send passwords or OTPs.",
 "reply":"Enter ticket ID | reply.",
@@ -197,7 +199,7 @@ def action(db,uid,call,code):
         from intake_ops import series_summary
         sid=code.split(":",1)[1];controls.detail(db,uid,sid)
         send(call,uid,series_summary(db,uid,sid),[[btn("⬅ Series","s:"+sid)]])
-    elif code=="intakeretry":prompt(db,uid,call,"intakeretry")
+    elif code in ("intakeretry","intakecancel","intakeglobal"):prompt(db,uid,call,code)
     elif code.startswith("e:"):
         _,a,sid=code.split(":",2)
         if a not in ("rename","link","price","plan","route","episodes","rights","license","sales","playback","archived","source","block","visibility","preview","intake"):raise ValueError("Unknown action")
@@ -206,7 +208,7 @@ def action(db,uid,call,code):
         q=media.review_queue(db,uid)
         from intake_ops import report
         counts=report(db)
-        send(call,uid,"📦 Storage & Imports\n"+counts+"\nHeld items: "+str(len(q))+"\n"+("\n".join(str(x["chat"])+"/"+str(x["message"])+" • "+str(x["caption"] or "")[:100]+" • "+str(x["reason"]) for x in q[:10]) or "No held imports.")+"\nSelect a series to configure its archive.",[[btn("📂 Select series","series:0"),btn("⬅ Owner","owner")],[btn("Retry safe failure","intakeretry")]])
+        send(call,uid,"📦 Storage & Imports\n"+counts+"\nHeld items: "+str(len(q))+"\n"+("\n".join(str(x["chat"])+"/"+str(x["message"])+" • "+str(x["caption"] or "")[:100]+" • "+str(x["reason"]) for x in q[:10]) or "No held imports.")+"\nSelect a series to configure its archive.",[[btn("📂 Select series","series:0"),btn("⬅ Owner","owner")],[btn("Retry safe failure","intakeretry"),btn("Cancel import","intakecancel")],[btn("Global intake ON/OFF","intakeglobal")]])
     elif code=="exceptions":
         from order_status import exceptions
         rows=exceptions(db,uid)
@@ -216,7 +218,9 @@ def action(db,uid,call,code):
         licensed=db.execute("SELECT COUNT(*) FROM stories WHERE licensed=1").fetchone()[0]
         pending=db.execute("SELECT COUNT(*) FROM payment_review WHERE state='pending'").fetchone()[0]
         active=db.execute("SELECT COUNT(DISTINCT user_id) FROM grants WHERE revoked=0 AND (expires IS NULL OR expires>?)",(int(time.time()),)).fetchone()[0]
-        send(call,uid,f"📊 Reports\nCatalogue: {total}\nRights enabled: {licensed}\nActive grant holders: {active}\nPending receipts: {pending}\nCounts are database records, not revenue.",[[btn("🔄 Refresh","reports"),btn("⬅ Owner","owner")]])
+        sales="\n".join(f"{x['days']}d · {x['orders']} approved · {x['stars_after_refunds']} Stars after recorded refunds"
+                        for x in review.reviewed_sales(db))
+        send(call,uid,f"📊 Reports\nCatalogue: {total}\nRights enabled: {licensed}\nActive grant holders: {active}\nPending receipts: {pending}\n\nReviewed sales\n{sales}",[[btn("🔄 Refresh","reports"),btn("⬅ Owner","owner")]])
     elif code=="staff":
         staff=business.staff_map(db)
         send(call,uid,"👥 Staff permissions\n"+("\n".join(str(k)+" • "+", ".join(p for p,v in perms.items() if v) for k,perms in staff.items()) or "No independent staff."),[[btn("Edit staff permissions","staffedit"),btn("⬅ Owner","owner")]])
@@ -256,6 +260,12 @@ def input_value(db,uid,call,state,text):
     elif a=="intakeretry" and len(parts)==2:
         from intake_ops import retry
         retry(db,uid,parts[0],int(parts[1]))
+    elif a=="intakecancel" and len(parts)==2:
+        from intake_ops import cancel
+        cancel(db,uid,parts[0],int(parts[1]))
+    elif a=="intakeglobal":
+        from intake_ops import set_global
+        set_global(db,uid,onoff(text))
     elif a=="rename":controls.update(db,uid,sid,"title",text)
     elif a=="link":controls.update(db,uid,sid,"public_link","" if text=="clear" else text)
     elif a=="price" and len(parts)==3:review.set_package(db,uid,sid,parts[0],int(parts[1]),int(parts[2]))
@@ -289,6 +299,8 @@ def input_value(db,uid,call,state,text):
     if sid:detail(db,uid,call,sid)
     else:dashboard(db,uid,call)
 KEYS={"👤 Account":"account","/account":"account","🏠 Home":"home","📚 Stories":"stories","🔎 Search":"search","🎧 My Library":"library","💳 My Plan":"plan","🧾 My Payments":"orders","🎁 Packages":"packages","🔔 Alerts":"alerts","💬 Support":"support","⚙️ Owner Panel":"owner","➕ New Series":"new","📂 Manage Series":"series:0","📦 Storage":"storage","💰 Payments":"payments","📊 Reports":"reports","/menu":"home","/owner":"owner","/support":"support","/manage":"series:0","/payments":"payments","/home":"home","/cancel":"home"}
+KEYS.update({"📚 கதைகள்":"stories","🔎 தேடல்":"search","🎧 என் நூலகம்":"library",
+             "💳 சந்தா":"plan","🏠 முகப்பு":"home","👤 கணக்கு":"account"})
 def message(db,uid,chat,text,call):
     if uid!=chat:return False
     if not isinstance(text,str) or not text.strip():return False

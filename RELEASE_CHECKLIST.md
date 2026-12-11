@@ -24,3 +24,18 @@ Independent backup of current Telegram audio/video assets is now supported by ex
 
 ## Episode correction update
 Owner can replace an existing Telegram audio/video episode using a matching held import from the current dedicated private archive only, or restore a historical version after checksum verification. Original message and reference are preserved, no automatic physical deletion. New media is decoded/validated, duplicate checked and swapped transactionally; episode number and customer purchase history remain unchanged. Previous versions are included in newly created full vault backups. Existing playback may retain already buffered bytes; new requests retrieve the current version. Local-file replacements, common-archive/external-source replacement, purge and live verification remain pending.
+
+## Consolidated candidate gate — 2026-12-11
+
+- [x] Verified baseline branch and PR #2 shared head before making changes.
+- [x] Preserve original Bot-copy- code and independent bot operation.
+- [x] Transactional media dispatch, concurrent/restart protection and owner queue actions tested with synthetic data.
+- [x] Owner Stars refund queue (default disabled) and mocked receipt reconciliation tested.
+- [x] Synthetic Chromium plus real FFmpeg media tests and Python package audit completed.
+- [x] Architecture, guides, rollback procedure and outstanding checklist recorded.
+- [ ] Verify candidate Docker smoke on GitHub and record exact check SHA before release review.
+- [ ] Run authorized Oracle ARM64 staging, full backup/restore and failback drill.
+- [ ] Validate Telegram channels, signed WebView login, merchant checkout/refunds and configured model/marketing providers with genuine staging access.
+- [ ] Receive explicit production approval before merge/deploy, public posting, live sales or agent-driven publishing.
+
+See [project status](PROJECT_STATUS.md), [remaining work](TODO.md) and [test report](TEST_REPORT.md) for release evidence and known limits.

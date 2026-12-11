@@ -1,0 +1,16 @@
+# Security review — 2026-12-11
+
+This is a source review and synthetic verification of PR #2. External security testing and account configuration are production gates.
+
+| Area | What was reviewed or corrected | Live verification still needed |
+|---|---|---|
+| Telegram authentication | Bounded, strictly parsed, HMAC-verified init data, limited clock skew and current-session checks. Browser exercised signed fixture users, secure cookie behavior, CSRF action headers and owner/customer separation. | Signed Telegram mobile WebViews, HTTPS reverse proxy, secret rotation and replay/session policy. |
+| Admin and browser | Staff actions require Telegram auth and server-side role checks. New routes use bounded inputs. CSP pins the inline Mini App script by hash and permits the official Telegram SDK. UI uses text nodes for dynamic content. | Confirm permitted WebView embedding and security headers through the production proxy. Test account recovery and privileged device changes. |
+| Payments | Genuine long-poll receipt, exact order/user/prices, unique charges, distinct staff/owner, transaction-backed grants, refund request reservation and confirmed revocation. | Provider reconciliation for lost/held updates and full Stars merchant test. Stars reports are not payout or tax statements. |
+| Intake and decoder | Original bot read-only. Approved sources and rights required; protected external sources held. Copy reservation prevents concurrent and repeat sends. Media types, paths, protocols, duration and hash checks are enforced. | Source and channel ACLs, large-file architecture, FFmpeg/OS CVEs, CPU/memory exhaustion under licensed concurrent streams, approved archive recovery. |
+| Adapters | Studio responses bounded and redirects rejected. Signed publisher feed pins the configured HTTPS host and rejects redirects. Reviewed paths remain inside approved folders. | Provider DNS/private address policy and egress allowlisting for deployed endpoints, model provenance/permissions, provider host access and retention. |
+| Storage | SQLite WAL and short write transactions. Daily backup uses separate temporary database and atomic local publication. Offsite backup can validate database and media digests. No customer archive IDs are returned by playback APIs. | Restore with real archived media and private volume. Access review, retention, backups of non-catalogue Studio assets, encryption and key recovery. |
+
+The original Bot-copy- code includes user-session, clone, external interaction and download paths. The Main Bot integration uses newly isolated Bot API channel/owner intake and does not depend on those paths. No original repository files, credentials or sessions were propagated. If maintaining that original deployment separately, audit its access and secrets there.
+
+`pip-audit --strict -r requirements.txt` reported zero known findings for the resolved Flask/Gunicorn dependency set. This did not cover FFmpeg, Linux packages, Telegram, model dependencies, checkpoints or hosted merchant systems. A scan of tracked candidate source for common Telegram token and private-key patterns found no matches. Maintain environment-only credentials and restrict the self-hosted runner to trusted maintainers.

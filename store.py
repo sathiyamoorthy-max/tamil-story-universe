@@ -111,6 +111,7 @@ def refund(db,charge,user):
         if existing and existing[0]!=user:return
         db.execute("INSERT OR IGNORE INTO refunds VALUES(?,?)",(charge,user))
         db.execute("UPDATE grants SET revoked=1 WHERE charge=? AND user_id=?",(charge,user))
+        db.execute("UPDATE payment_review SET state='refunded' WHERE charge=? AND user_id=?",(charge,user))
         if existing:
             from renewal_ledger import reconcile
             reconcile(db,user,existing[1])

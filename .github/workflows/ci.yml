@@ -10,10 +10,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core
       - run: pip install -r requirements.txt
       - run: python -m compileall -q .
       - run: python -m unittest -v
-      - run: bash -n run_all.sh update_all.sh enable_updates.sh smoke_test.sh
+      - run: |
+          for script in run_all.sh update_all.sh enable_updates.sh smoke_test.sh diagnose.sh; do
+            bash -n "$script"
+          done
 
   docker-smoke:
     runs-on: ubuntu-latest

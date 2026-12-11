@@ -1,5 +1,6 @@
 """Trusted local inbox ingestion and daily SQLite backup. Never scrapes third parties."""
-import os,time,json,sqlite3,logging,hashlib,urllib.request
+import os,time,json,sqlite3,logging,hashlib,urllib.request,tempfile
+from contextlib import closing
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from pathlib import Path
@@ -41,7 +42,11 @@ def notify(db):
         JOIN grants g ON g.user_id=n.user_id AND (g.story_id=e.story_id OR g.story_id='*' OR EXISTS(SELECT 1 FROM combo_grant_items i WHERE i.charge=g.charge AND i.story_id=e.story_id))
           AND g.revoked=0 AND (g.expires IS NULL OR g.expires>?)
         LEFT JOIN episode_notices x ON x.user_id=n.user_id AND x.story_id=e.story_id AND x.number=e.number
-        WHERE x.user_id IS NULL ORDER BY e.created LIMIT 50""",(int(time.time()),)).fetchall()
+        WHERE x.user_id IS NULL
+          AND NOT EXISTS(SELECT 1 FROM story_controls c WHERE c.story_id=e.story_id AND (c.archived=1 OR c.playback=0))
+          AND (EXISTS(SELECT 1 FROM visible_audio a WHERE a.story_id=e.story_id AND a.number=e.number)
+               OR EXISTS(SELECT 1 FROM visible_video v WHERE v.story_id=e.story_id AND v.number=e.number))
+        ORDER BY e.created LIMIT 50""",(int(time.time()),)).fetchall()
     for row in rows:
         uid,sid,num=row["user_id"],row["story_id"],row["number"]
         if not allowed(db,uid,sid): continue
@@ -79,13 +84,18 @@ def tick():
     backups=ROOT/"backups";backups.mkdir(exist_ok=True)
     day=time.strftime("%Y-%m-%d",time.gmtime())
     dest=backups/(day+".db")
-    with connect(DB) as db:
+    with closing(connect(DB)) as db:
         init(db)
         if not dest.exists():
-            tmp=backups/(day+".tmp")
-            with sqlite3.connect(tmp) as target: db.backup(target)
-            os.replace(tmp,dest)
-            for old in sorted(backups.glob("*.db"))[:-14]: old.unlink()
+            fd,name=tempfile.mkstemp(prefix=".daily-",suffix=".tmp",dir=backups)
+            os.close(fd)
+            tmp=Path(name)
+            try:
+                with closing(sqlite3.connect(tmp)) as target:db.backup(target)
+                try:os.link(tmp,dest)
+                except FileExistsError:pass
+            finally:tmp.unlink(missing_ok=True)
+            for old in sorted(backups.glob("*.db"))[:-14]:old.unlink(missing_ok=True)
         try: vault_tick(db)
         except Exception: logging.warning("Telegram vault configuration held")
         try:
@@ -121,8 +131,12 @@ def tick():
                 logging.exception("Episode rejected: %s",manifest.name)
                 manifest.rename(manifest.with_suffix(".rejected"))
 if __name__=="__main__":
+    import bot_heartbeat
     ROOT.mkdir(parents=True,exist_ok=True)
+    bot_heartbeat.reset("worker")
     while True:
-        try: tick()
+        try:
+            tick()
+            bot_heartbeat.mark(service="worker")
         except Exception: logging.exception("Worker failure")
         time.sleep(60)

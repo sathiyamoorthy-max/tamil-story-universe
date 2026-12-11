@@ -19,6 +19,10 @@ def current(db,sid,kind,n):
 def swap(db,actor,sid,kind,n,old,new,reason):
     from owner_controls import audit
     if old["digest"]==new["digest"]:raise ValueError("Identical media")
+    if db.execute("""SELECT 1 FROM intake_copy_reservations WHERE kind=?
+                     AND (digest=? OR file_unique=? OR fingerprint=?)""",
+                  (kind,new["digest"],new["file_unique"],new["fingerprint"])).fetchone():
+        raise ValueError("Replacement media is reserved by a pending vault copy")
     table="telegram_audio" if kind=="audio" else "video_assets"
     if db.execute("SELECT 1 FROM "+table+" WHERE file_unique=?",(new["file_unique"],)).fetchone():raise ValueError("File already indexed")
     if db.execute("SELECT 1 FROM "+("episodes" if kind=="audio" else "video_assets")+" WHERE digest=?",(new["digest"],)).fetchone():raise ValueError("Content already indexed")

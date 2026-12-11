@@ -76,3 +76,7 @@ No live commerce is authorized by this checklist. No Pocket FM credential collec
 - Code: separate audio/video episodes, MP3/M4A/MP4 vault detection, Mini App video playback and chat video mode; actual Telegram media test pending.
 - Code: series monthly/lifetime packages and genuine Stars receipt queue with two distinct owner/admin approvals; live payment/refund testing pending.
 - Pending: independent website QR checkout with bank reconciliation; no UPI checkout inside Telegram; new recurring plans temporarily disabled under strict verification.
+
+## Consolidated candidate update — 2026-12-11
+
+The master brief and source review have been reconciled into [project status](PROJECT_STATUS.md) and [remaining work](TODO.md). The candidate includes the durable Telegram copy boundary and owner pause/cancel controls, provider-gated Stars refunds, responsive Tamil-first Mini App, manual original drafts, MP3/M4A and private FFmpeg video production. Keep real provider and Oracle validation separate from mocked and synthetic results. Earlier queue, browser and Studio notes above reflect earlier revisions.

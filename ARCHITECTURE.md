@@ -1,0 +1,33 @@
+# Tamil Story Universe architecture
+
+## Services and data ownership
+
+| Service | Responsibility | Durable state |
+|---|---|---|
+| `bot.py` | Main Bot long polling, native menus, genuine Stars events, authorized channel posts | Customer, catalogue, intake and commerce tables in `STORY_DB` |
+| `app.py` | Telegram Mini App, user sessions, protected audio/video, permission-gated owner controls | Same SQLite store and immutable local assets |
+| `worker.py` | Approved intake, reconciliation queues, configured notices, local backup and health heartbeat | Same SQLite store, private volume |
+| `studio.py` | Original drafts, continuity, voice chunks, QA and private release workflow | `STUDIO_ROOT` and shared catalogue on publication |
+| `studio_image.py` and `studio_video.py` | Optional artwork adapter and local FFmpeg export | Rights-cleared assets and render receipts under `STUDIO_ROOT` |
+
+Flask and Telegram use the same entitlement rules in `store.allowed`, with `playback_access.access_state` providing expiry information. Episode visibility, previews, rights and account blocks apply on the server. Media responses and owner APIs require a current application session. Staff write controls require signed Telegram authentication and the relevant role. Bot payments and receipt-driven refund reconciliation use the same database.
+
+Original Bot-copy- was inspected read-only at `1f2feee304ed7c6b01a8f6d48b903cf73880bd3f`. It remains an independent operation. The Main Bot accepts explicitly authorized channel posts or unprotected owner submissions. There is no shared customer database with the original bot, no user session bridging and no access to historical dealer messages. The Main Bot can consume a signed publisher manifest as a separate opt-in source. See [owner intake](OWNER_MEDIA_INTAKE.md).
+
+## Episode storage
+
+An approved Telegram event is recorded once by `(chat, message)` and resolves to an exact story, episode and format. Media detection and decoding run before a short `BEGIN IMMEDIATE` transaction. At dispatch, active rights, route and pause settings are checked again. SQL uniqueness reserves the episode, Telegram file identity, SHA-256 and audio PCM fingerprint. Telegram runs outside the transaction. Confirmation indexes the episode and releases the reservation together. An interrupted, rejected or uncertain copy stays held for archive reconciliation. The SQLite lock coordinates processes sharing one host and database, including local signed imports and replacement checks.
+
+Telegram assets stay in the owned common or dedicated private channel. Existing historical mappings are retained for playback. Telegram cloud retrieval is capped at 20 MiB in the application and media is buffered in memory per request. Signed local publisher imports and manually reviewed Studio publication use the private, content-addressed local MP3 store. Audio and video numbering is separate. Local and remote bytes plus metadata require an independent backup for full recovery.
+
+## Studio and publishing
+
+The web dashboard creates an original draft with an immutable episode identifier, script and story bible. A separate state authorizes narration. The same-host Studio worker locks each episode, verifies stable render settings and reuses complete PCM chunks. It records continuity, duplicate and transcript QA outputs. Reviewed artifact hashes seal the release, and existing archive/licensing choices remain authoritative. Optional artwork and video export stay private. See [Studio](AI_STUDIO_GUIDE.md).
+
+## Independent website design
+
+The existing linked-user email/SMS flows and HTTP catalogue provide a starting point. A future website should use verified first-party accounts that map to a canonical account identity, reuse the shared catalogue and entitlement service, and expose versioned API contracts for web and Android clients. Public SEO pages may show approved metadata and free previews. Protected media stays behind authenticated playback. Do not expose the Telegram init data or storage references to other clients.
+
+Outside Telegram, use a merchant UPI/payment gateway with signed webhooks and a provider transaction lookup. Use an idempotent order reference, require the provider-confirmed amount/currency/order and capture status, put exceptions in a staff review queue, then map the accepted event into the same entitlement authority. A screenshot can support a ticket. It grants no access. Treat Telegram and website checkout as independently compliant channels. Merchant onboarding, provider integration and reconciliation tests are pending.
+
+See [deployment](DEPLOYMENT.md), [security review](SECURITY_AUDIT.md) and [remaining work](TODO.md).

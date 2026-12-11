@@ -115,8 +115,9 @@ def inspect_audio(data):
     if not re.fullmatch(r"[a-f0-9]{64}",fingerprint): raise ValueError("Audio fingerprint invalid")
     return hashlib.sha256(data).hexdigest(),fingerprint
 def update(db,row,state,reason=""):
-    with db: db.execute("UPDATE telegram_inbox SET state=?,reason=? WHERE chat=? AND message=?",(state,reason,row["chat"],row["message"]))
-def process(db,row,call=api,download=fetch_audio,inspect=None):
+    with db: db.execute("UPDATE telegram_inbox SET state=?,reason=? WHERE chat=? AND message=? AND state='queued'",(state,reason,row["chat"],row["message"]))
+
+def resolve_import(db,row):
     from owner_media_intake import resolve
     owned=resolve(db,row)
     vault,_=config();entry=source_config(row["chat"],db) if not owned else None
@@ -125,8 +126,32 @@ def process(db,row,call=api,download=fetch_audio,inspect=None):
     sid,n=owned or parse_source(row["caption"],entry["aliases"],row["chat"],vault,db)
     vault=storage_target(vault,sid,row["chat"],db)
     if row["protected"] and row["chat"]!=vault: raise ValueError("Protected external source; request publisher delivery")
-    if not db.execute("SELECT 1 FROM stories WHERE id=? AND licensed=1",(sid,)).fetchone(): raise ValueError("Story not licensed")
-    from intake_ops import defer
+    licensed=db.execute("""SELECT 1 FROM stories s LEFT JOIN story_controls c ON c.story_id=s.id
+                           WHERE s.id=? AND s.licensed=1 AND COALESCE(c.archived,0)=0""",(sid,)).fetchone()
+    if not licensed: raise ValueError("Story not licensed")
+    return sid,n,vault,bool(owned)
+
+def copy_into_vault(db,row,kind,route,digest,fingerprint,call):
+    from intake_ops import reserve_copy
+    sid,n,vault,owned=route
+    def revalidate():
+        if resolve_import(db,row)!=route:
+            raise ValueError("Source or storage changed; review required")
+    if not reserve_copy(db,row,kind,sid,n,digest,fingerprint,revalidate):
+        return None
+    if row["chat"]==vault:
+        return row["message"]
+    result=call("copyMessage",chat_id=vault,from_chat_id=row["chat"],message_id=row["message"],
+                protect_content=True,**({"caption":row["caption"]} if owned else {}))
+    mid=result["message_id"]
+    if type(mid)!=int or mid<1:
+        raise ValueError("Archive copy has no confirmed message ID")
+    return mid
+
+def process(db,row,call=api,download=fetch_audio,inspect=None):
+    from intake_ops import defer,complete_copy
+    route=resolve_import(db,row)
+    sid,n,vault,_=route
     if defer(db,row,sid):return
     old=db.execute("SELECT story_id,number FROM telegram_audio WHERE file_unique=?",(row["file_unique"],)).fetchone()
     if old:
@@ -139,14 +164,8 @@ def process(db,row,call=api,download=fetch_audio,inspect=None):
         sha,mime,pcm=media_probe(data,"audio")
     else:
         sha,pcm=inspect(data);mime="audio/mpeg"
-    if db.execute("SELECT 1 FROM episodes WHERE digest=?",(sha,)).fetchone() or db.execute("SELECT 1 FROM audio_fingerprints WHERE digest=?",(pcm,)).fetchone(): raise ValueError("Duplicate audio content")
-    # An unknown outcome is held rather than copying twice.
-    if defer(db,row,sid):return
-    update(db,row,"copying")
-    mid=row["message"]
-    if row["chat"]!=vault:
-        result=call("copyMessage",chat_id=vault,from_chat_id=row["chat"],message_id=mid,protect_content=True,**({"caption":row["caption"]} if owned else {}))
-        mid=result["message_id"]
+    mid=copy_into_vault(db,row,"audio",route,sha,pcm,call)
+    if mid is None:return
     with db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("INSERT INTO episodes VALUES(?,?,?,?)",(sid,n,sha,"telegram:"+sha))
@@ -154,10 +173,11 @@ def process(db,row,call=api,download=fetch_audio,inspect=None):
         db.execute("INSERT INTO audio_fingerprints VALUES(?,?,?)",(pcm,sid,n))
         db.execute("INSERT INTO vault_audio_format VALUES(?,?,?)",(sid,n,mime))
         db.execute("INSERT OR IGNORE INTO episode_events VALUES(?,?,?)",(sid,n,int(time.time())))
-        db.execute("UPDATE telegram_inbox SET state='stored',reason='' WHERE chat=? AND message=?",(row["chat"],row["message"]))
+        complete_copy(db,row)
 def tick(db):
+    from intake_ops import globally_enabled
     vault,_=config()
-    if not vault:return
+    if not vault or not globally_enabled(db):return
     for row in db.execute("SELECT * FROM telegram_inbox WHERE state='queued' ORDER BY rowid LIMIT 5").fetchall():
         try:
             kind=db.execute("SELECT kind FROM vault_media_kind WHERE chat=? AND message=?",(row["chat"],row["message"])).fetchone()

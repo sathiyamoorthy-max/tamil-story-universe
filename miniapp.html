@@ -1,7 +1,66 @@
-<!doctype html><html lang="ta"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tamil Story Universe</title><script src="https://telegram.org/js/telegram-web-app.js"></script><style>body{font:16px system-ui;background:#101522;color:#eee;margin:0;padding:22px}h1{font-size:26px}input,button{font:inherit;padding:12px;border-radius:12px;border:0}input{width:90%;background:#243044;color:white}button{background:#ddd6fe;color:#25154a;cursor:pointer}article{padding:16px;background:#1d2739;border-radius:16px;margin:12px 0}small{color:#b7c4da}audio{width:100%;margin-top:12px}
-body{max-width:780px;margin:auto;padding:18px 16px 100px;line-height:1.45}h1{margin:0;color:#f1d497}h2{font-size:20px}button{margin:4px;padding:10px 13px;background:#e5d4ac;color:#201c17;font-weight:600}button:disabled{opacity:.55}input{box-sizing:border-box;width:100%}article{border:1px solid #34415a;margin:10px 0}article h3{margin:0 0 8px}article p{margin:5px 0}small{display:block;margin:5px 0}#tabs{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;background:#182235;padding:8px 4px calc(8px + env(safe-area-inset-bottom));z-index:20;border-top:1px solid #34415a}#tabs button{flex:1;max-width:190px;background:transparent;color:#bac6dc;margin:0}#tabs button[aria-current="page"]{color:#f1d497;background:#26344b}#filters{display:flex;flex-wrap:wrap;gap:4px}#filters button[aria-pressed="true"]{background:#f1d497}#filters button[aria-pressed="false"]{background:#28354b;color:#eee}#playerDock{background:#182235;border-radius:14px;padding:12px;position:relative}#playerDock:empty{display:none}#playerDock video{max-height:55vh;width:100%}#account button{background:#28354b;color:#eee}#status{min-height:1em} [hidden]{display:none!important}
-</style><h1>தமிழ் Story Universe</h1><p>உங்கள் கதைகள், உங்கள் உலகம்.</p><nav id="tabs" aria-label="Main navigation"><button data-tab="home">Home</button><button data-tab="search">Search</button><button data-tab="library">Library</button><button data-tab="account">Account</button></nav><section id="browse"><input id="q" placeholder="Search stories / authors"><div id="filters"></div><div id="continueShelf"></div></section><p id="status" role="status"></p><section id="account" hidden><button id="daily">Daily check-in</button><small id="points"></small> <label><input id="mine" type="checkbox" style="width:auto"> My Library</label><label><input id="favonly" type="checkbox" style="width:auto"> Favourites</label><p><button id="requestStory">Request a story</button></p><p><button id="notices">Episode alerts: off</button> <button id="recommend">Recommended</button> <button id="trending">Trending</button> <button id="authors">Authors</button> <button id="studios">Studios</button> <button id="help">Help</button> <button id="adminReport" hidden>Admin report</button></p><p><button id="wallet">Rewards wallet</button> <button id="promo">Redeem promo</button></p><p><button id="packagesAdmin" hidden>Series pricing / Payment reviews</button></p><p><button id="myOrders">My payments</button> <button id="allOffers">All Stories & Combos</button> <button id="renewal">Renewal reminders</button> <button id="tickets">Support tickets</button></p><p><button id="ownerPanel" hidden>Owner Control Centre</button></p><p><button id="emailLogin">Email sign in</button> <button id="emailLink">Link email</button></p><p><button id="smsLogin">Mobile sign in</button> <button id="smsLink">Link mobile</button></p></section><section id="extra"></section><section id="playerDock"></section><main id="list"></main><script>
+<!doctype html><html lang="ta"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tamil Story Universe</title><script src="https://telegram.org/js/telegram-web-app.js"></script><style>
+:root { color-scheme:dark; --canvas:#12151a; --surface:#1d222a; --raised:#262d36; --line:#39434f;
+  --text:#f7f1e7; --muted:#bfc4cc; --accent:#f0cb88; --ink:#241a0d; }
+:root[data-theme="light"] { color-scheme:light; --canvas:#faf5ea; --surface:#fffdf6; --raised:#ede5d6;
+  --line:#c6baa7; --text:#2c261f; --muted:#655d50; --accent:#845013; --ink:#fffcf6; }
+* { box-sizing:border-box }
+body { max-width:1060px; margin:auto; padding:24px clamp(14px,4vw,40px) 105px; color:var(--text);
+  background:var(--canvas); font:16px/1.55 system-ui,"Noto Sans Tamil",sans-serif; }
+.brand { display:flex; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); padding-bottom:16px; margin-bottom:18px; }
+h1 { margin:0; color:var(--accent); font-size:clamp(21px,5vw,32px); letter-spacing:-.035em }
+h2 { font-size:21px; margin:.7em 0 .35em } h3 { margin:0 0 8px; overflow-wrap:anywhere }
+button,input,textarea,select { font:inherit; border-radius:10px; }
+input,textarea,select { padding:10px 12px; background:var(--raised); color:var(--text); border:1px solid var(--line); }
+input:not([type="checkbox"]), textarea { width:100% }
+textarea { min-height:92px; resize:vertical; display:block; margin:4px 0 12px }
+button { min-height:44px; cursor:pointer; padding:7px 12px; margin:3px; border:1px solid transparent;
+  background:var(--raised); color:var(--text); font-weight:650; }
+button:hover { border-color:var(--accent) } button:disabled { opacity:.6; cursor:default }
+:focus-visible { outline:2px solid var(--accent); outline-offset:3px }
+article { padding:16px; min-width:0; background:var(--surface); border:1px solid var(--line); border-radius:15px; margin:10px 0; }
+article p { margin:6px 0; overflow-wrap:anywhere } small { display:block; color:var(--muted); margin:5px 0; }
+#tabs { position:fixed; inset:auto 0 0; display:flex; justify-content:center; z-index:20;
+  border-top:1px solid var(--line); background:var(--surface); padding:6px 4px calc(6px + env(safe-area-inset-bottom)); }
+#tabs button { flex:1; max-width:218px; background:transparent; color:var(--muted); margin:0; padding:6px 3px; font-size:clamp(11px,2.9vw,15px) }
+#tabs button[aria-current="page"], #filters button[aria-pressed="true"] { background:var(--accent); color:var(--ink); }
+.catalogue-options { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
+.catalogue-options label { display:flex; align-items:center; gap:7px; }
+#filters { display:flex; flex-wrap:wrap; gap:4px; margin:8px 0 }
+#list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr)); gap:12px; }
+#list > :not(article) { grid-column:1/-1; } #list article { margin:0; }
+#playerDock { background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:12px; margin:10px 0; }
+#playerDock:empty,#status:empty { display:none } #status { color:var(--accent) }
+#playerDock video { max-height:55vh; } audio,video { width:100%; display:block; margin:6px 0 12px }
+#extra { overflow-wrap:anywhere } pre { white-space:pre-wrap } [hidden] { display:none!important }
+@media (min-width:740px) { #list { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+</style><header class="brand"><h1>தமிழ் Story Universe</h1><div><button id="language" aria-label="Change language">EN</button><button id="theme" aria-label="Switch colour theme">☀</button></div></header><nav id="tabs" aria-label="Main navigation"><button data-tab="home">Home</button><button data-tab="search">Search</button><button data-tab="library">Library</button><button data-tab="account">Account</button></nav><section id="browse"><input id="q" aria-label="கதைகளைத் தேடுங்கள்" placeholder="கதை / ஆசிரியர் தேடல்" type="search"><div id="filters"></div><div class="catalogue-options" id="catalogueOptions"></div><div id="continueShelf"></div></section><p id="status" role="status" aria-live="polite"></p><section id="account" hidden><button id="daily">Daily check-in</button><small id="points"></small> <label><input id="mine" type="checkbox" style="width:auto"> My Library</label><label><input id="favonly" type="checkbox" style="width:auto"> Favourites</label><p><button id="requestStory">Request a story</button></p><p><button id="notices">Episode alerts: off</button> <button id="recommend">Recommended</button> <button id="trending">Trending</button> <button id="authors">Authors</button> <button id="studios">Studios</button> <button id="help">Help</button> <button id="adminReport" hidden>Admin report</button></p><p><button id="wallet">Rewards wallet</button> <button id="promo">Redeem promo</button></p><p><button id="packagesAdmin" hidden>Series pricing / Payment reviews</button></p><p><button id="myOrders">My payments</button> <button id="allOffers">All Stories & Combos</button> <button id="renewal">Renewal reminders</button> <button id="tickets">Support tickets</button></p><p><button id="ownerPanel" hidden>Owner Control Centre</button></p><p><button id="emailLogin">Email sign in</button> <button id="emailLink">Link email</button></p><p><button id="smsLogin">Mobile sign in</button> <button id="smsLink">Link mobile</button></p></section><section id="extra"></section><section id="playerDock"></section><main id="list"></main><script>
 const tg=window.Telegram?.WebApp;let stories=[],library={favourites:[],progress:[]},sleep=null;const list=document.querySelector('#list'), status=document.querySelector('#status'),q=document.querySelector('#q');
+const ui = {
+  ta: {home:'முகப்பு',search:'தேடல்',library:'என் நூலகம்',account:'கணக்கு',all:'அனைத்துக் கதைகள்',audio:'ஒலி',video:'காணொளி',original:'சொந்தக் கதைகள்',purchased:'வாங்கியவை',favourites:'பிடித்தவை',browse:'கதைகள்',results:'தேடல் முடிவுகள்',empty:'பொருந்தும் கதைகள் இல்லை',placeholder:'கதை / ஆசிரியர் தேடல்',login:'Telegram-ல் இந்தச் செயலியைத் திறக்கவும்.',loading:'கதைகள் ஏற்றப்படுகின்றன…'},
+  en: {home:'Home',search:'Search',library:'My Library',account:'Account',all:'All stories',audio:'Audio',video:'Video',original:'Originals',purchased:'Purchased',favourites:'Favourites',browse:'Discover stories',results:'Search results',empty:'No matching available stories',placeholder:'Search stories or authors',login:'Open this app in Telegram.',loading:'Loading stories…'}
+};
+function preference(key, fallback) { try { return localStorage.getItem(key) || fallback } catch { return fallback } }
+function savePreference(key, value) { try { localStorage.setItem(key,value) } catch {} }
+let language = preference('tsu-language','ta') === 'en' ? 'en' : 'ta';
+let theme = preference('tsu-theme',tg?.colorScheme || 'dark') === 'light' ? 'light' : 'dark';
+let waitingForTelegram = false;
+const copy = key => ui[language][key];
+function applyPreferences() {
+  document.documentElement.lang = language;
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('#language').textContent = language === 'ta' ? 'EN' : 'தமிழ்';
+  document.querySelector('#theme').textContent = theme === 'dark' ? '☀' : '☾';
+  q.placeholder = copy('placeholder'); q.setAttribute('aria-label',copy('placeholder'));
+  for (const control of document.querySelectorAll('#tabs button')) control.textContent = copy(control.dataset.tab);
+  if (waitingForTelegram) status.textContent = copy('login');
+}
+document.querySelector('#language').onclick = () => {
+  language = language === 'ta' ? 'en' : 'ta'; savePreference('tsu-language',language); applyPreferences(); if (!waitingForTelegram) render();
+};
+document.querySelector('#theme').onclick = () => {
+  theme = theme === 'light' ? 'dark' : 'light'; savePreference('tsu-theme',theme); applyPreferences();
+};
+
 function el(tag,value){const n=document.createElement(tag);n.textContent=value;return n}
 async function api(url,options){const r=await fetch(url,options);if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(e.error||'Request failed: '+r.status)}return r.json()}
 async function post(url,data){return api(url,{method:"POST",headers:{"Content-Type":"application/json","X-Story-Action":"library"},body:JSON.stringify(data)})}
@@ -10,7 +69,7 @@ function clearPlayer(){
   clearTimeout(accessTimer);clearInterval(heartbeat);clearTimeout(sleep);
   accessTimer=heartbeat=sleep=null;
   const old=activePlayer;activePlayer=null;
-  document.querySelectorAll('audio,video').forEach(x=>{x.pause();x.removeAttribute('src');x.load();x.remove()});
+  dock.querySelectorAll('audio,video').forEach(x=>{x.pause();x.removeAttribute('src');x.load();x.remove()});
   if(old&&!old.isConnected){old.pause();old.removeAttribute('src');old.load()}
 }
 function lockPlayer(player,reason){
@@ -50,20 +109,100 @@ async function startPlayer(player,sid,url){
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&activePlayer)checkPlayer(activePlayer,activePlayer.dataset.storyId)});
 window.addEventListener('pagehide',clearPlayer);
 
-let tab='home',filter='all',page=0,autoNext=true,saveQueue=Promise.resolve(),playerRequest=0;
+let tab='home',filter='all',page=0,genreFilter='',seriesFilter='',catalogueOrder='title',autoNext=true,saveQueue=Promise.resolve(),playerRequest=0;
 const dock=document.querySelector('#playerDock'),shelf=document.querySelector('#continueShelf');
 function normal(s){return String(s??'').normalize('NFKC').toLowerCase().trim()}
 function storyMatch(s,query){const fields=[s.title,s.author,s.genre,s.studio,...(s.aliases||[])].map(normal);return normal(query).split(/\s+/).every(t=>fields.some(f=>f.includes(t)))}
-function setTab(next,reset=true){tab=next;page=0;if(reset){q.value='';filter='all';extra.replaceChildren()}document.querySelector('#browse').hidden=next==='account';document.querySelector('#account').hidden=next!=='account';list.hidden=next==='account';q.hidden=next!=='search';for(const b of document.querySelectorAll('#tabs button'))b.setAttribute('aria-current',b.dataset.tab===next?'page':'false');render()}
+function setTab(next,reset=true){tab=next;page=0;if(reset){q.value='';filter='all';genreFilter='';seriesFilter='';catalogueOrder='title';extra.replaceChildren()}document.querySelector('#browse').hidden=next==='account';document.querySelector('#account').hidden=next!=='account';list.hidden=next==='account';q.hidden=next!=='search';for(const b of document.querySelectorAll('#tabs button'))b.setAttribute('aria-current',b.dataset.tab===next?'page':'false');render()}
 for(const b of document.querySelectorAll('#tabs button'))b.onclick=()=>setTab(b.dataset.tab);
 function button(label,fn){const b=el('button',label);b.onclick=fn;return b}
-function drawFilters(){const root=document.querySelector('#filters');root.replaceChildren();const choices=tab==='library'?[['all','Purchased'],['favourites','Favourites']]:[['all','All stories'],['audio','Audio'],['video','Video'],['original','Originals']];for(const [key,label] of choices){const b=button(label,()=>{filter=key;page=0;render()});b.setAttribute('aria-pressed',String(filter===key));root.append(b)}}
-function render(){drawFilters();list.replaceChildren();shelf.replaceChildren();if(tab==='account')return;const eligible=stories.filter(s=>s.licensed&&(s.audio_count||s.video_count));if((tab==='home'||tab==='library')&&filter==='all'&&!q.value){const recent=(library.recent||[]).filter(r=>!r.completed&&eligible.some(s=>s.id===r.story_id&&s.unlocked)).slice(0,5);if(recent.length){shelf.append(el('h2','தொடர்ந்து கேளுங்கள் / பாருங்கள்'));for(const r of recent){const s=eligible.find(x=>x.id===r.story_id);shelf.append(button(s.title+' · '+r.kind+' Ep '+r.episode+' · Resume',()=>playEpisode(s,r.kind,r.episode)))}}}
-let rows=eligible.filter(s=>(tab!=='library'||(filter==='favourites'?library.favourites.includes(s.id):s.unlocked))&&(filter!=='audio'||s.audio_count)&&(filter!=='video'||s.video_count)&&(filter!=='original'||s.kind==='original')&&storyMatch(s,q.value));list.append(el('h2',tab==='library'?'My Library':tab==='search'?'Search results':'Discover stories'));for(const s of rows.slice(0,(page+1)*24)){const a=el('article','');a.append(el('h3',s.title),el('small',[s.genre,s.kind].filter(Boolean).join(' · ')),el('p','Audio '+s.audio_count+' · Video '+s.video_count),el('small',s.unlocked?'✓ Access active':'🔒 Access required'));const fav=button(library.favourites.includes(s.id)?'♥ Saved':'♡ Favourite',async()=>{try{await post('/api/favourite',{story_id:s.id,enabled:!library.favourites.includes(s.id)});library=await api('/api/library');render()}catch(e){status.textContent=e.message}});a.append(fav);if(s.unlocked){for(const kind of ['audio','video'])if(s[kind+'_count']){const b=button(kind==='audio'?'Listen':'Watch',()=>chooseRange(s,kind,a,b));b.dataset[kind==='audio'?'story':'video']=s.id;a.append(b)}if((s.packages||[]).length)a.append(button('Renew / view packages',()=>{const panel=el('div','');for(const offer of s.packages)panel.append(button(offer.plan+' · '+offer.stars+' Stars',()=>checkout(s,offer)));a.append(panel)}))}else{for(const x of s.previews||[])a.append(button('Free '+x.kind+' preview · Ep '+x.number,()=>playPreview(s,x)));for(const offer of s.packages||[])a.append(button((({weekly:'7 days',monthly:'30 days',lifetime:'Lifetime'})[offer.plan]||offer.plan)+' · '+offer.stars+' Stars',()=>checkout(s,offer)));if(!(s.packages||[]).length)a.append(el('p','No active purchase package.'))}list.append(a)}if(!rows.length)list.append(el('p','No matching available stories.'));if(rows.length>(page+1)*24)list.append(button('Load more',()=>{page++;render()}))}
+function drawFilters(){const root=document.querySelector('#filters');root.replaceChildren();const choices=tab==='library'?[['all',copy('purchased')],['favourites',copy('favourites')]]:[['all',copy('all')],['audio',copy('audio')],['video',copy('video')],['original',copy('original')],['human',language==='ta'?'மனிதக் குரல்':'Human narration'],['ai',language==='ta'?'AI குரல்':'AI narration']];for(const [key,label] of choices){const b=button(label,()=>{filter=key;page=0;render()});b.setAttribute('aria-pressed',String(filter===key));root.append(b)}}
+function drawCatalogueOptions(eligible) {
+  const area=document.querySelector('#catalogueOptions'); area.replaceChildren();
+  if(tab==='library' || tab==='account' || !eligible.length) return;
+  function select(caption, entries, value, save) {
+    const label=el('label',caption), input=document.createElement('select');
+    for(const [key, name] of entries) { const opt=el('option',name); opt.value=key; input.append(opt); }
+    input.value=value; input.onchange=()=>{save(input.value);page=0;render()}; label.append(input); area.append(label);
+  }
+  const genres=[...new Set(eligible.map(s=>s.genre).filter(Boolean))].sort();
+  if(genres.length) select(language==='ta'?'வகை':'Genre',[['',copy('all')],...genres.map(name=>[name,name])],genreFilter,v=>genreFilter=v);
+  select(language==='ta'?'நிலை':'Status',[['',copy('all')],['ongoing',language==='ta'?'தொடரும்':'Ongoing'],['completed',language==='ta'?'முடிந்தவை':'Completed']],seriesFilter,v=>seriesFilter=v);
+  select(language==='ta'?'வரிசை':'Sort',[['title',language==='ta'?'பெயர்':'Title'],['latest',language==='ta'?'சமீபத்தியவை':'Latest']],catalogueOrder,v=>catalogueOrder=v);
+}
+function render() {
+  drawFilters(); list.replaceChildren(); shelf.replaceChildren();
+  const eligible=stories.filter(s=>s.licensed&&(s.audio_count||s.video_count));
+  drawCatalogueOptions(eligible);
+  if(tab==='account') return;
+  if((tab==='home'||tab==='library') && filter==='all' && !q.value) {
+    const recent=(library.recent || []).filter(r=>!r.completed && eligible.some(s=>s.id===r.story_id&&s.unlocked)).slice(0,5);
+    if(recent.length) {
+      shelf.append(el('h2',language==='ta'?'தொடர்ந்து கேளுங்கள் / பாருங்கள்':'Continue listening or watching'));
+      for(const r of recent) {
+        const s=eligible.find(x=>x.id===r.story_id);
+        shelf.append(button(s.title+' · '+r.kind+' Ep '+r.episode,()=>playEpisode(s,r.kind,r.episode)));
+      }
+    }
+  }
+  const rows=eligible.filter(s=>{
+    if(tab==='library' && (filter==='favourites'?!library.favourites.includes(s.id):!s.unlocked)) return false;
+    if(filter==='audio' && !s.audio_count || filter==='video' && !s.video_count) return false;
+    if(filter==='original' && s.kind!=='original' && !s.id.startsWith('own-')) return false;
+    if(['human','ai'].includes(filter) && s.kind!==filter) return false;
+    return (!genreFilter||s.genre===genreFilter) && (!seriesFilter||s.status===seriesFilter) && storyMatch(s,q.value);
+  });
+  if(catalogueOrder==='latest') rows.sort((a,b)=>b.latest-a.latest);
+  list.append(el('h2',copy(tab==='library'?'library':tab==='search'?'results':'browse')));
+  for(const s of rows.slice(0,(page+1)*24)) {
+    const a=el('article','');
+    const seriesStatus={completed:language==='ta'?'முடிந்தது':'Completed',ongoing:language==='ta'?'தொடரும்':'Ongoing'};
+    a.append(el('h3',s.title),el('small',[s.genre,seriesStatus[s.status],s.author].filter(Boolean).join(' · ')),
+      el('p',copy('audio')+' '+s.audio_count+' · '+copy('video')+' '+s.video_count),
+      el('small',s.unlocked?(language==='ta'?'✓ அணுகல் உள்ளது':'✓ Access active'):(language==='ta'?'🔒 அணுகல் தேவை':'🔒 Access required')));
+    if(s.description) {
+      const details=el('details',''); details.append(el('summary',language==='ta'?'கதை விவரம்':'About this story'),el('p',s.description)); a.append(details);
+    }
+    const saved=library.favourites.includes(s.id);
+    const fav=button(saved?'♥ '+copy('favourites'):'♡ '+copy('favourites'),async()=>{
+      try { await post('/api/favourite',{story_id:s.id,enabled:!saved}); library=await api('/api/library'); render(); }
+      catch(e) { status.textContent=e.message; }
+    });
+    fav.setAttribute('aria-pressed',String(saved)); a.append(fav);
+    if(s.unlocked) {
+      for(const kind of ['audio','video']) if(s[kind+'_count']) {
+        const b=button(kind==='audio'?(language==='ta'?'கேட்க':'Listen'):(language==='ta'?'பார்க்க':'Watch'),()=>chooseRange(s,kind,a,b));
+        b.dataset[kind==='audio'?'story':'video']=s.id; a.append(b);
+      }
+    } else {
+      for(const x of s.previews || []) a.append(button('Free '+x.kind+' preview · Ep '+x.number,()=>playPreview(s,x)));
+    }
+    if(s.checkout_enabled) for(const offer of s.packages || []) {
+      const days=({weekly:'7 days',monthly:'30 days',lifetime:'Lifetime'})[offer.plan] || offer.plan;
+      a.append(button(days+' · '+offer.stars+' Stars',()=>checkout(s,offer)));
+    }
+    list.append(a);
+  }
+  if(!rows.length) list.append(el('p',copy('empty')));
+  if(rows.length>(page+1)*24) list.append(button(language==='ta'?'மேலும்':'Load more',()=>{page++;render()}));
+}
 async function chooseRange(s,kind,a,b){try{const range=b.dataset.range||prompt('Episode number or range (e.g. 1–10)','1-10');delete b.dataset.range;if(!range)return;const m=range.trim().match(/^(\d+)\s*(?:[-–]\s*(\d+))?$/);if(!m)throw Error('Invalid range');const start=Number(m[1]),end=Number(m[2]||m[1]);if(start<1||end<start||end-start>99||end>1000000)throw Error('Choose up to 100 episodes');const eps=await api('/api/'+(kind==='audio'?'episodes':'videos')+'/'+s.id+'?start='+start+'&end='+end);a.querySelector('.episode-list')?.remove();const panel=el('div','');panel.className='episode-list';for(const e of eps)panel.append(button('Ep '+e.number,()=>playEpisode(s,kind,e.number)));if(!eps.length)panel.append(el('p','No available episodes in this range'));a.append(panel)}catch(e){status.textContent=e.message}}
 function persist(player,s,kind,n,completed=false){if(!Number.isFinite(player.currentTime))return;const data={story_id:s.id,kind,episode:n,seconds:Math.min(86400,Math.floor(player.currentTime)),completed};saveQueue=saveQueue.catch(()=>{}).then(()=>post('/api/progress',data)).catch(()=>{});return saveQueue}
 async function playPreview(s,x){playerRequest++;clearPlayer();dock.replaceChildren(el('h3',s.title+' · Free preview Ep '+x.number));const player=document.createElement(x.kind==='audio'?'audio':'video');player.controls=true;player.playsInline=true;player.controlsList='nodownload noremoteplayback';player.dataset.storyId=s.id;dock.append(player,button('Close preview',()=>{playerRequest++;clearPlayer();dock.replaceChildren()}));await startPlayer(player,s.id,(x.kind==='audio'?'/listen/':'/watch/')+s.id+'/'+x.number+'?preview=1');dock.scrollIntoView({block:'nearest'})}
-async function playEpisode(s,kind,n){const request=++playerRequest;clearPlayer();dock.replaceChildren(el('h3',s.title+' · Ep '+n));const player=document.createElement(kind==='audio'?'audio':'video');player.controls=true;player.controlsList='nodownload noremoteplayback';player.playsInline=true;player.disablePictureInPicture=true;player.dataset.storyId=s.id;dock.append(player);const close=button('Close player',()=>{playerRequest++;if(activePlayer===player)persist(player,s,kind,n,player.ended);clearPlayer();dock.replaceChildren()});dock.append(close);const speed=document.createElement('select');for(const v of [.75,1,1.25,1.5,2]){const opt=el('option',v+'x');opt.value=v;speed.append(opt)}speed.value=1;speed.onchange=()=>player.playbackRate=Number(speed.value);dock.append(speed);const timer=button('Sleep 30 min',()=>{clearTimeout(sleep);sleep=setTimeout(()=>player.pause(),1800000);timer.textContent='Sleep timer set'});const toggle=button('Auto next: '+(autoNext?'ON':'OFF'),()=>{autoNext=!autoNext;toggle.textContent='Auto next: '+(autoNext?'ON':'OFF')});dock.append(timer,toggle);try{const prev=await api('/api/episode-progress/'+s.id+'/'+kind+'/'+n);if(request!==playerRequest)return;if(prev.seconds&&!prev.completed)player.addEventListener('loadedmetadata',()=>{if(Number.isFinite(player.duration))player.currentTime=Math.min(prev.seconds,Math.max(0,player.duration-1))},{once:true});let last=0;player.ontimeupdate=()=>{if(activePlayer===player&&!player.ended&&Date.now()-last>15000){last=Date.now();persist(player,s,kind,n)}};player.onpause=()=>{if(activePlayer===player&&!player.ended)persist(player,s,kind,n)};player.onended=async()=>{if(activePlayer!==player)return;await persist(player,s,kind,n,true);if(activePlayer!==player)return;try{library=await api('/api/library');render();if(!autoNext||activePlayer!==player)return;const r=await api('/api/next/'+s.id+'/'+kind+'/'+n);if(activePlayer!==player)return;if(r.next)playEpisode(s,kind,r.next);else status.textContent='Next episode not available yet.'}catch(e){status.textContent=e.message}};await startPlayer(player,s.id,(kind==='audio'?'/listen/':'/watch/')+s.id+'/'+n);dock.scrollIntoView({block:'nearest'})}catch(e){if(request===playerRequest){clearPlayer();dock.replaceChildren();status.textContent=e.message}}}
+async function playEpisode(s,kind,n){const request=++playerRequest;clearPlayer();dock.replaceChildren(el('h3',s.title+' · Ep '+n));const player=document.createElement(kind==='audio'?'audio':'video');player.controls=true;player.controlsList='nodownload noremoteplayback';player.playsInline=true;player.disablePictureInPicture=true;player.dataset.storyId=s.id;dock.append(player);const close=button('Close player',()=>{playerRequest++;if(activePlayer===player)persist(player,s,kind,n,player.ended);clearPlayer();dock.replaceChildren()});dock.append(close);const speed=document.createElement('select');speed.setAttribute('aria-label','Playback speed');for(const v of [.75,1,1.25,1.5,2]){const opt=el('option',v+'x');opt.value=v;speed.append(opt)}speed.value=1;speed.onchange=()=>{player.defaultPlaybackRate=Number(speed.value);player.playbackRate=player.defaultPlaybackRate};dock.append(speed);const timer=button('Sleep 30 min',()=>{clearTimeout(sleep);sleep=setTimeout(()=>player.pause(),1800000);timer.textContent='Sleep timer set'});const toggle=button('Auto next: '+(autoNext?'ON':'OFF'),()=>{autoNext=!autoNext;toggle.textContent='Auto next: '+(autoNext?'ON':'OFF')});dock.append(timer,toggle);
+  for (const direction of ['previous','next']) {
+    const control=button(direction==='previous'?'Previous episode':'Next episode',async()=>{
+      try {
+        const nearby = await api('/api/'+direction+'/'+s.id+'/'+kind+'/'+n);
+        if (request!==playerRequest) return;
+        if (!nearby[direction]) { status.textContent='Episode unavailable.'; return; }
+        await persist(player,s,kind,n,player.ended);
+        if (request===playerRequest) playEpisode(s,kind,nearby[direction]);
+      } catch(e) { status.textContent=e.message; }
+    });
+    dock.append(control);
+  }
+  try{const prev=await api('/api/episode-progress/'+s.id+'/'+kind+'/'+n);if(request!==playerRequest)return;if(prev.seconds&&!prev.completed)player.addEventListener('loadedmetadata',()=>{if(Number.isFinite(player.duration))player.currentTime=Math.min(prev.seconds,Math.max(0,player.duration-1))},{once:true});let last=0;player.ontimeupdate=()=>{if(activePlayer===player&&!player.ended&&Date.now()-last>15000){last=Date.now();persist(player,s,kind,n)}};player.onpause=()=>{if(activePlayer===player&&!player.ended)persist(player,s,kind,n)};player.onended=async()=>{if(activePlayer!==player)return;await persist(player,s,kind,n,true);if(activePlayer!==player)return;try{library=await api('/api/library');render();if(!autoNext||activePlayer!==player)return;const r=await api('/api/next/'+s.id+'/'+kind+'/'+n);if(activePlayer!==player)return;if(r.next)playEpisode(s,kind,r.next);else status.textContent='Next episode not available yet.'}catch(e){status.textContent=e.message}};await startPlayer(player,s.id,(kind==='audio'?'/listen/':'/watch/')+s.id+'/'+n);dock.scrollIntoView({block:'nearest'})}catch(e){if(request===playerRequest){clearPlayer();dock.replaceChildren();status.textContent=e.message}}}
 
 const extra=document.querySelector("#extra");let notices=false;
 function showRows(rows){extra.replaceChildren();for(const r of rows){const n=el('button',r.title||r.name||'');n.onclick=()=>{setTab('search');q.value=r.title||r.name;render()};extra.append(n,document.createElement('br'))}}
@@ -85,7 +224,119 @@ async function ownerStaff(){try{const rows=await api('/api/owner/staff');extra.r
 async function ownerOffers(){try{const data=await api('/api/owner/offers');extra.replaceChildren(el('h3','All Stories & Combos'));const back=el('button','Back');back.onclick=()=>openOwner();extra.append(back);async function edit(kind,key,o){const a=el('article','');a.append(el('strong',kind==='all'?'All Stories — '+key:'Combo — '+key));const plan=document.createElement('select');for(const k of ['weekly','monthly','lifetime']){const opt=el('option',k);opt.value=k;plan.append(opt)}plan.value=o.plan||key;plan.disabled=kind==='all';const stars=document.createElement('input');stars.type='number';stars.min='1';stars.placeholder='Stars price';stars.value=o.stars||'';const members=document.createElement('input');members.placeholder='Story IDs, comma separated (2–50)';members.value=(o.stories||[]).join(',');const enabled=document.createElement('input');enabled.type='checkbox';enabled.style.width='auto';enabled.checked=!!o.enabled;const label=el('label',' Enabled');label.prepend(enabled);a.append(plan,stars,label);if(kind==='combo')a.append(members,el('small','Find series IDs in Owner series list.'));const b=el('button','Save offer');b.onclick=async()=>{try{await post('/api/owner/offers',{kind,key,plan:plan.value,stars:Number(stars.value),stories:kind==='combo'?members.value.split(',').map(x=>x.trim()).filter(Boolean):[],enabled:enabled.checked});ownerOffers()}catch(e){status.textContent=e.message}};a.append(b);extra.append(a)}for(const k of ['weekly','monthly','lifetime'])edit('all',k,data.all[k]||{plan:k});for(const [key,o] of Object.entries(data.combo))edit('combo',key,o);const add=el('button','New combo');add.onclick=()=>{const key=prompt('Combo name (letters, numbers, _ or -)');if(key)edit('combo',key,{plan:'monthly'})};extra.append(add)}catch(e){status.textContent=e.message}}
 async function ownerAudit(){try{const rows=await api('/api/owner/audit');extra.replaceChildren(el('h3','Activity history'));const back=el('button','Back');back.onclick=()=>openOwner();extra.append(back);for(const r of rows)extra.append(el('p',new Date(r.created*1000).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST | '+r.actor+' | '+r.action+' | '+r.scope+' | '+r.detail))}catch(e){status.textContent=e.message}}
 
-async function ownerImportQueue(){try{const rows=await api('/api/owner/media/queue');extra.replaceChildren(el('h3','Import review queue'));const b=el('button','Back');b.onclick=()=>openOwner();extra.append(b);if(!rows.length)extra.append(el('p','No held imports'));for(const r of rows)extra.append(el('p',r.caption+' | '+r.state+' | '+r.reason+' | '+r.chat+'/'+r.message));extra.append(el('p','Copy outcomes may be uncertain. Do not blindly retry or delete archived files.'))}catch(e){status.textContent=e.message}}
+async function ownerImportQueue() {
+  try {
+    const data = await api('/api/owner/intake');
+    async function change(operation, item={}) {
+      try { await post('/api/owner/intake',{operation,...item}); await ownerImportQueue(); }
+      catch (e) { status.textContent=e.message; }
+    }
+    extra.replaceChildren(el('h3','Telegram import queue'),button('Back',()=>openOwner()),
+      button(data.enabled?'Pause all Telegram intake':'Resume all Telegram intake',()=>change('global',{enabled:!data.enabled})),
+      el('p',Object.entries(data.counts).map(([key,count])=>key+': '+count).join(' · ') || 'No imports'));
+    for (const row of data.items) {
+      const item = el('article','');
+      const target = {chat:row.chat,message:row.message};
+      item.append(el('strong',row.caption || 'Unlabelled episode'),el('p',row.state+' · '+(row.kind || 'audio')),
+                  el('small',[row.reason,row.chat+'/'+row.message].filter(Boolean).join(' · ')));
+      if (row.retryable) item.append(button('Retry verified failure',()=>change('retry',target)));
+      if (['queued','paused','review'].includes(row.state)) {
+        item.append(button('Cancel import',()=>{if(confirm('Cancel this queued import?')) change('cancel',target)}));
+      }
+      extra.append(item);
+    }
+  } catch(e) { status.textContent=e.message; }
+}
+async function ownerRefunds() {
+  const url='/api/owner/payments/refund';
+  try {
+    const data=await api(url);
+    extra.replaceChildren(el('h3','Telegram Stars refunds'),button('Back',()=>openOwner()));
+    if(!data.enabled) extra.append(el('p','Refund requests are disabled in server settings.'));
+    if(!data.receipts.length) extra.append(el('p','No receipts'));
+    for(const receipt of data.receipts) {
+      const item=el('article','');
+      const outcome=receipt.requested_at && receipt.state!=='refunded'?'Awaiting provider confirmation':receipt.state;
+      item.append(el('strong',receipt.stars+' Stars · '+outcome),el('small',receipt.order_id));
+      if(receipt.reason) item.append(el('p',receipt.reason));
+      if(data.enabled && !receipt.requested_at && ['active','pending','held'].includes(receipt.state)) {
+        item.append(button('Request refund',async()=>{
+          const reason=prompt('Refund reason');
+          if(reason && confirm('Request a refund of '+receipt.stars+' Stars through Telegram?')) {
+            try { await post(url,{order_id:receipt.order_id,reason}); await ownerRefunds(); }
+            catch(e) { status.textContent=e.message; }
+          }
+        }));
+      }
+      extra.append(item);
+    }
+  } catch(e) { status.textContent=e.message; }
+}
+function labelledField(caption, tag='input', value='') {
+  const label=el('label',caption),field=document.createElement(tag);
+  field.value=value; label.append(field); return [label,field];
+}
+async function ownerStudio() {
+  try {
+    const data=await api('/api/owner/studio');
+    extra.replaceChildren(el('h3','Original Story Studio'),button('Back',()=>openOwner()));
+    if(!data.enabled) { extra.append(el('p','Configure and enable Studio on the server.')); return; }
+    const form=document.createElement('form');
+    const [titleLabel,title]=labelledField('Series title'),[episodeLabel,episode]=labelledField('Episode number','input','1');
+    const [rightsLabel,rights]=labelledField('Original rights reference'),[bibleLabel,bible]=labelledField('Story bible','textarea');
+    const [scriptLabel,script]=labelledField('Original script (optional for AI drafting)','textarea');
+    const [fileLabel,file]=labelledField('Load original UTF-8 TXT');
+    title.required=rights.required=bible.required=true; episode.type='number'; episode.min=1; episode.max=1000000;
+    file.type='file'; file.accept='.txt,text/plain';
+    file.onchange=async()=>{ const selected=file.files[0]; if (selected) {
+      if(selected.size>160000) { status.textContent='Choose a script under 160 KB.'; return; }
+      try { script.value=new TextDecoder('utf-8',{fatal:true}).decode(await selected.arrayBuffer()); }
+      catch { status.textContent='Choose a valid UTF-8 text file.'; }
+    }};
+    const submit=el('button','Create episode'); submit.type='submit';
+    form.append(titleLabel,episodeLabel,rightsLabel,bibleLabel,scriptLabel,fileLabel,submit);
+    form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;
+      try { const job=await post('/api/owner/studio',{title:title.value,bible:bible.value,episode:Number(episode.value),script:script.value,rights_reference:rights.value}); await showStudioJob(job,data.publish_enabled); }
+      catch (error) { status.textContent=error.message; submit.disabled=false; }
+    };
+    extra.append(form,el('h4','Recent episodes'));
+    for(const job of data.jobs) extra.append(button(job.title+' · '+job.episode+' · '+job.status,()=>showStudioJob(job,data.publish_enabled)));
+  } catch(e) { status.textContent=e.message; }
+}
+async function showStudioJob(job, canPublish) {
+  try {
+    const url='/api/owner/studio/'+job.story_id+'/'+job.episode;
+    const entry=await api(url);
+    extra.replaceChildren(el('h3',entry.title+' · '+entry.episode),el('p',entry.status),button('Back to Studio',ownerStudio),
+                          button('Refresh status',()=>showStudioJob(job,canPublish)));
+    const [label,script]=labelledField('Episode script','textarea',entry.script);
+    const edit=['draft','review','needs_revision','failed'].includes(entry.status);
+    script.readOnly=!edit; extra.append(label);
+    async function change(operation, fields={}) {
+      try { await post(url,{operation,...fields}); await showStudioJob(job,canPublish); }
+      catch(e) { status.textContent=e.message; }
+    }
+    if(edit) extra.append(button('Save draft',()=>change('edit',{script:script.value})));
+    if(entry.status==='draft') extra.append(button('Queue narration',async()=>{
+      if(script.value!==entry.script) {
+        try { await post(url,{operation:'edit',script:script.value}); }
+        catch(e) { status.textContent=e.message; return; }
+      }
+      await change('narrate');
+    }));
+    if(entry.status==='failed') extra.append(button('Retry failed job',()=>change('retry')));
+    if(entry.error) extra.append(el('p',entry.error));
+    for(const [label,check] of [['Speech QA',entry.qa],['Continuity',entry.continuity],['Internal duplicate check',entry.originality]]) {
+      if(check) extra.append(el('p',label+' · '+(check.passed?'Passed':(check.reason || (check.issues || []).join(', ') || 'Needs review'))));
+    }
+    if(entry.audio_ready) {
+      const player=document.createElement('audio'); player.controls=true; player.preload='none'; player.src=url+'/audio'; extra.append(player);
+    }
+    if(canPublish && entry.status==='review') extra.append(button('Approve and publish',()=>{
+      if(confirm('Confirm rights and that you reviewed the script and complete narration. Publish this episode?')) change('publish',{review_confirmed:true});
+    }));
+  } catch(e) { status.textContent=e.message; }
+}
 let invoiceBusy=false;
 async function checkout(s,offer){if(invoiceBusy)return;if(!tg?.openInvoice){status.textContent='Open in Telegram to purchase.';return}if(!confirm(s.title+' — '+offer.stars+' Stars. Access starts after two-person approval. Continue?'))return;invoiceBusy=true;try{const r=await post('/api/checkout',offer.kind?{kind:offer.kind,key:offer.key,stars:offer.stars}:{story_id:s.id,plan:offer.plan,stars:offer.stars});tg.openInvoice(r.url,result=>{invoiceBusy=false;status.textContent=result==='paid'?'Payment received by Telegram; approval pending.':result==='pending'?'Payment pending; do not pay again until confirmed.':result==='cancelled'?'Invoice closed.':'Payment status not confirmed.';setTab('account');document.querySelector('#myOrders').click()})}catch(e){invoiceBusy=false;status.textContent=e.message}}
 document.querySelector('#allOffers').onclick=async()=>{try{const rows=await api('/api/offers');extra.replaceChildren(el('h3','All Stories & Combos'));if(!rows.length)extra.append(el('p','No configured offers available'));for(const r of rows){const a=el('article','');a.append(el('h3',r.title),el('p',r.days===0?'Lifetime':r.days+' days'),el('small',r.story_titles.join(', ')),button(r.stars+' Stars',()=>checkout({title:r.title},r)));extra.append(a)}}catch(e){status.textContent=e.message}};
@@ -93,13 +344,21 @@ document.querySelector('#renewal').onclick=async()=>{try{const r=await api('/api
 document.querySelector('#tickets').onclick=async()=>{try{const rows=await api('/api/tickets');extra.replaceChildren(el('h3','Support tickets'));const create=button('New request',async()=>{const topic=prompt('payment, access, audio, video or other','other');if(!topic)return;const message=prompt('Describe the issue; no OTP, passwords, payment screenshots or bank details.');if(!message)return;try{await post('/api/tickets',{topic,message});document.querySelector('#tickets').click()}catch(e){status.textContent=e.message}});extra.append(create);for(const r of rows){const a=el('article','');a.append(el('strong',r.topic+' — '+r.state),el('p',r.message),el('p',r.reply||'Awaiting staff response'),el('small',r.id));extra.append(a)}}catch(e){status.textContent=e.message}};
 async function ownerInbox(){try{const r=await api('/api/owner/inbox');extra.replaceChildren(el('h3','Owner action inbox'),button('Back',()=>openOwner()),el('p','Pending payments: '+r.payments+' · Held payments: '+r.held_payments+' · Held imports: '+r.imports),button('Payment reviews',()=>document.querySelector('#packagesAdmin').click()),button('Import review',()=>ownerImportQueue()));for(const t of r.tickets){const a=el('article','');a.append(el('strong',t.topic),el('p',t.message),el('small','Ticket '+t.id),button('Reply & close',async()=>{const reply=prompt('Customer reply');if(reply)try{await post('/api/owner/inbox',{id:t.id,reply});ownerInbox()}catch(e){status.textContent=e.message}}));extra.append(a)}}catch(e){status.textContent=e.message}}
 
-async function openOwner(page=0,query=''){try{const r=await api('/api/owner/series?q='+encodeURIComponent(query)+'&page='+page);extra.replaceChildren(el('h3','Owner Control Centre'));for(const [label,fn] of [['Action inbox',ownerInbox],['Admin permissions',ownerStaff],['All Stories / Combos',ownerOffers],['Activity history',ownerAudit],['Import review queue',ownerImportQueue]]){const b=el('button',label);b.onclick=fn;extra.append(b)}const pay=await api('/api/owner/payments');const toggle=el('button',pay.enabled?'Pause new payments':'Enable new payments');toggle.disabled=!pay.server_enabled;toggle.onclick=async()=>{if(!confirm('Change new payment availability?'))return;await post('/api/owner/payments',{enabled:!pay.enabled});openOwner(page,query)};extra.append(toggle);const addSeries=el('button','New series');addSeries.onclick=async()=>{const title=prompt('Series name'),kind=prompt('human, ai or original'),reference=prompt('Ownership / distribution rights record (no secrets)');if(!title||!kind||!reference)return;try{const r=await post('/api/owner/series/new',{title,kind,reference});editSeries(r.story_id)}catch(e){status.textContent=e.message}};extra.append(addSeries);if(!pay.server_enabled)extra.append(el('p','Live payment safety switch is off on server.'));const search=document.createElement('input');search.placeholder='Search series';search.value=query;const go=el('button','Search');go.onclick=()=>openOwner(0,search.value);extra.append(search,go);for(const s of r.items){const b=el('button',s.title+(s.archived?' (archived)':''));b.onclick=()=>editSeries(s.id);extra.append(b,el('small',' '+s.id),document.createElement('br'))}if(page>0){const b=el('button','Previous');b.onclick=()=>openOwner(page-1,query);extra.append(b)}if((page+1)*20<r.total){const b=el('button','Next');b.onclick=()=>openOwner(page+1,query);extra.append(b)}}catch(e){status.textContent=e.message}}
-async function ownerMedia(sid,licensed,kind='audio',start=1){try{const data=await api('/api/owner/media/'+sid+'?kind='+kind+'&start='+start+'&end='+(Math.min(start+99,1000000)));extra.replaceChildren(el('h3','Episodes & storage'));const back=el('button','Back to series');back.onclick=()=>editSeries(sid);extra.append(back);async function change(v){try{await post('/api/owner/media/'+sid,v);stories=await api('/api/stories');render();await ownerMedia(sid,v.field==='license'?v.enabled:licensed,kind,start)}catch(e){status.textContent=e.message}}const route=data.route;extra.append(el('p','Active dedicated channel: '+(route.active_channel||'Common vault')),el('p','Historical channels: '+route.historical_channels.join(', ')));const map=el('button','Change private channel');map.disabled=!route.enabled;map.onclick=()=>{const chat=prompt('Private -100 channel ID; blank = common vault',route.active_channel);if(chat===null)return;const reference=prompt('Ownership/rights reference (no secrets)');if(reference&&confirm('Use this channel for new uploads? Old media remains in place.'))change({field:'route',chat,reference})};extra.append(map);extra.append(el('h4','Authorized publisher sources'));const add=el('button','Add source alias');add.onclick=()=>{const chat=prompt('Authorized source channel numeric ID'),alias=prompt('Exact caption title'),reference=prompt('Distribution rights reference (no secrets)');if(chat&&alias&&reference&&confirm('Confirm authorized source?'))change({field:'source',chat,alias,reference,enabled:true})};extra.append(add);for(const s of data.sources){const b=el('button','Remove alias');b.onclick=()=>{if(confirm('Disable this source alias? Existing episodes remain.'))change({field:'source',chat:s.chat,alias:s.alias,reference:'Owner disabled mapping',enabled:false})};extra.append(el('p',s.chat+' — '+s.alias),b)}if(route.rights_record){const l=el('button',licensed?'Suspend license':'Confirm rights & enable ingestion');l.onclick=()=>{if(confirm('Confirm rights status change? This affects playback.'))change({field:'license',enabled:!licensed})};extra.append(l)}for(const k of ['audio','video']){const b=el('button',k);b.onclick=()=>ownerMedia(sid,licensed,k,start);extra.append(b)}const jump=el('button','Choose episode range');jump.onclick=()=>{const n=Number(prompt('Starting episode number',start));if(Number.isInteger(n)&&n>=1&&n<=1000000)ownerMedia(sid,licensed,kind,n)};extra.append(jump);extra.append(el('p','Post owned/authorized media into active private channel with caption Episode N. The worker validates and indexes it. Missing means absent in selected range, not necessarily released.'));for(const ep of data.episodes){const a=el('p','Ep '+ep.number+' — '+ep.state);if(ep.state!=='missing'){const b=el('button',ep.state==='hidden'?'Restore':'Hide');b.onclick=()=>{const reason=prompt('Reason');if(reason&&confirm('Change episode visibility? Original file is retained.'))change({field:'episode',kind,number:ep.number,hidden:ep.state!=='hidden',reason})};a.append(b,button('Replace',()=>{const chat=route.active_channel,message=Number(prompt('Held import message ID (current dedicated channel)')),reason=prompt('Replacement reason');if(chat&&Number.isInteger(message)&&message>0&&reason&&confirm('Replace this episode while retaining previous version?'))change({field:'replace',kind,number:ep.number,chat,message,reason})}),button('Versions',async()=>{try{const rows=await api('/api/owner/media/'+sid+'/'+kind+'/'+ep.number+'/versions');const pane=el('div','');if(!rows.length)pane.append(el('p','No previous versions'));for(const v of rows)pane.append(button('Restore v'+v.id+' · '+v.reason,()=>{const reason=prompt('Restore reason');if(reason&&confirm('Restore verified older media?'))change({field:'rollback',kind,number:ep.number,version_id:v.id,reason})}));a.append(pane)}catch(e){status.textContent=e.message}}));if(ep.state==='available'){const enabled=data.previews.some(x=>x.kind===kind&&x.number===ep.number);a.append(button(enabled?'Disable free preview':'Set as free preview',()=>{if(confirm('Change free preview? This selects one episode for this media format.'))change({field:'preview',kind,number:ep.number,enabled:!enabled})}))}}extra.append(a)}}catch(e){status.textContent=e.message}}
+async function openOwner(page=0,query=''){try{const r=await api('/api/owner/series?q='+encodeURIComponent(query)+'&page='+page);extra.replaceChildren(el('h3','Owner Control Centre'));for(const [label,fn] of [['Action inbox',ownerInbox],['Admin permissions',ownerStaff],['All Stories / Combos',ownerOffers],['Activity history',ownerAudit],['Import queue',ownerImportQueue],['Stars refunds',ownerRefunds],['Original Story Studio',ownerStudio]]){const b=el('button',label);b.onclick=fn;extra.append(b)}const pay=await api('/api/owner/payments');const toggle=el('button',pay.enabled?'Pause new payments':'Enable new payments');toggle.disabled=!pay.server_enabled;toggle.onclick=async()=>{if(!confirm('Change new payment availability?'))return;await post('/api/owner/payments',{enabled:!pay.enabled});openOwner(page,query)};extra.append(toggle);const addSeries=el('button','New series');addSeries.onclick=async()=>{const title=prompt('Series name'),kind=prompt('human, ai or original'),reference=prompt('Ownership / distribution rights record (no secrets)');if(!title||!kind||!reference)return;try{const r=await post('/api/owner/series/new',{title,kind,reference});editSeries(r.story_id)}catch(e){status.textContent=e.message}};extra.append(addSeries);if(!pay.server_enabled)extra.append(el('p','Live payment safety switch is off on server.'));const search=document.createElement('input');search.placeholder='Search series';search.value=query;const go=el('button','Search');go.onclick=()=>openOwner(0,search.value);extra.append(search,go);for(const s of r.items){const b=el('button',s.title+(s.archived?' (archived)':''));b.onclick=()=>editSeries(s.id);extra.append(b,el('small',' '+s.id),document.createElement('br'))}if(page>0){const b=el('button','Previous');b.onclick=()=>openOwner(page-1,query);extra.append(b)}if((page+1)*20<r.total){const b=el('button','Next');b.onclick=()=>openOwner(page+1,query);extra.append(b)}}catch(e){status.textContent=e.message}}
+async function ownerMedia(sid,licensed,kind='audio',start=1){try{const data=await api('/api/owner/media/'+sid+'?kind='+kind+'&start='+start+'&end='+(Math.min(start+99,1000000)));extra.replaceChildren(el('h3','Episodes & storage'));const back=el('button','Back to series');back.onclick=()=>editSeries(sid);extra.append(back);async function change(v){try{await post('/api/owner/media/'+sid,v);stories=await api('/api/stories');render();await ownerMedia(sid,v.field==='license'?v.enabled:licensed,kind,start)}catch(e){status.textContent=e.message}}const route=data.route;extra.append(button(data.intake_enabled?'Pause series intake':'Resume series intake',()=>change({field:'intake',enabled:!data.intake_enabled})),el('p','Stored '+data.gaps.stored+' · Missing numbers '+data.gaps.gaps),el('p','Active dedicated channel: '+(route.active_channel||'Common vault')),el('p','Historical channels: '+route.historical_channels.join(', ')));const map=el('button','Change private channel');map.disabled=!route.enabled;map.onclick=()=>{const chat=prompt('Private -100 channel ID; blank = common vault',route.active_channel);if(chat===null)return;const reference=prompt('Ownership/rights reference (no secrets)');if(reference&&confirm('Use this channel for new uploads? Old media remains in place.'))change({field:'route',chat,reference})};extra.append(map);extra.append(el('h4','Authorized publisher sources'));const add=el('button','Add source alias');add.onclick=()=>{const chat=prompt('Authorized source channel numeric ID'),alias=prompt('Exact caption title'),reference=prompt('Distribution rights reference (no secrets)');if(chat&&alias&&reference&&confirm('Confirm authorized source?'))change({field:'source',chat,alias,reference,enabled:true})};extra.append(add);for(const s of data.sources){const b=el('button','Remove alias');b.onclick=()=>{if(confirm('Disable this source alias? Existing episodes remain.'))change({field:'source',chat:s.chat,alias:s.alias,reference:'Owner disabled mapping',enabled:false})};extra.append(el('p',s.chat+' — '+s.alias),b)}if(route.rights_record){const l=el('button',licensed?'Suspend license':'Confirm rights & enable ingestion');l.onclick=()=>{if(confirm('Confirm rights status change? This affects playback.'))change({field:'license',enabled:!licensed})};extra.append(l)}for(const k of ['audio','video']){const b=el('button',k);b.onclick=()=>ownerMedia(sid,licensed,k,start);extra.append(b)}const jump=el('button','Choose episode range');jump.onclick=()=>{const n=Number(prompt('Starting episode number',start));if(Number.isInteger(n)&&n>=1&&n<=1000000)ownerMedia(sid,licensed,kind,n)};extra.append(jump);extra.append(el('p','Post owned/authorized media into active private channel with caption Episode N. The worker validates and indexes it. Missing means absent in selected range, not necessarily released.'));for(const ep of data.episodes){const a=el('p','Ep '+ep.number+' — '+ep.state);if(ep.state!=='missing'){const b=el('button',ep.state==='hidden'?'Restore':'Hide');b.onclick=()=>{const reason=prompt('Reason');if(reason&&confirm('Change episode visibility? Original file is retained.'))change({field:'episode',kind,number:ep.number,hidden:ep.state!=='hidden',reason})};a.append(b,button('Replace',()=>{const chat=route.active_channel,message=Number(prompt('Held import message ID (current dedicated channel)')),reason=prompt('Replacement reason');if(chat&&Number.isInteger(message)&&message>0&&reason&&confirm('Replace this episode while retaining previous version?'))change({field:'replace',kind,number:ep.number,chat,message,reason})}),button('Versions',async()=>{try{const rows=await api('/api/owner/media/'+sid+'/'+kind+'/'+ep.number+'/versions');const pane=el('div','');if(!rows.length)pane.append(el('p','No previous versions'));for(const v of rows)pane.append(button('Restore v'+v.id+' · '+v.reason,()=>{const reason=prompt('Restore reason');if(reason&&confirm('Restore verified older media?'))change({field:'rollback',kind,number:ep.number,version_id:v.id,reason})}));a.append(pane)}catch(e){status.textContent=e.message}}));if(ep.state==='available'){const enabled=data.previews.some(x=>x.kind===kind&&x.number===ep.number);a.append(button(enabled?'Disable free preview':'Set as free preview',()=>{if(confirm('Change free preview? This selects one episode for this media format.'))change({field:'preview',kind,number:ep.number,enabled:!enabled})}))}}extra.append(a)}}catch(e){status.textContent=e.message}}
 
-async function editSeries(sid){try{const s=await api('/api/owner/series/'+sid);extra.replaceChildren(el('h3',s.title));const back=el('button','Back to series');back.onclick=()=>openOwner();extra.append(back);const mediaButton=el('button','Episodes & private storage');mediaButton.onclick=()=>ownerMedia(sid,s.licensed);extra.append(mediaButton);async function change(v){try{await post('/api/owner/series/'+sid,v);stories=await api('/api/stories');render();await editSeries(sid)}catch(e){status.textContent=e.message}}for(const [field,label] of [['title','Rename'],['public_link','Public info link']]){const b=el('button',label);b.onclick=()=>{const value=prompt(label,field==='title'?s.title:s.public_link);if(value!==null)change({field,value})};extra.append(b)}for(const [field,label] of [['archived','Archive (hide / stop sales)'],['sales','New sales'],['playback','Existing playback']]){const b=el('button',label+': '+(s[field]?'ON':'OFF'));b.onclick=()=>{if(confirm('Change '+label+'? Existing payment records are retained.'))change({field,value:!s[field]})};extra.append(b)}extra.append(el('h4','Packages'));for(const plan of ['weekly','monthly','lifetime']){const p=s.plans.find(x=>x.plan===plan);const b=el('button',plan+' — '+(p?p.stars+' Stars'+(p.enabled?' (enabled)':' (disabled)'):'not configured'));b.onclick=async()=>{const rp=prompt('INR reference price',p?.rupees||'');const sp=prompt('Stars price',p?.stars||'');if(rp===null||sp===null)return;try{await post('/api/admin/package',{story_id:sid,plan,rupees:Number(rp),stars:Number(sp)});editSeries(sid)}catch(e){status.textContent=e.message}};extra.append(b);if(p){const t=el('button',p.enabled?'Disable plan':'Enable plan');t.onclick=()=>change({field:'plan',plan,enabled:!p.enabled});extra.append(t)}}extra.append(el('h4','Customer access'));const block=el('button','Block customer for this series');block.onclick=()=>{const customer=prompt('Customer Telegram numeric ID');const reason=prompt('Reason for temporary restriction');if(customer&&reason&&confirm('Block this customer? Paid records remain.'))change({field:'customer',customer:Number(customer),enabled:true,reason})};extra.append(block);for(const x of s.blocks){const b=el('button','Restore access: '+x.user_id);b.onclick=()=>{if(confirm('Restore access if their pass is still valid?'))change({field:'customer',customer:x.user_id,enabled:false,reason:'Owner restored access'})};extra.append(el('p',String(x.user_id)+' — '+x.reason),b)}}catch(e){status.textContent=e.message}}
+async function editSeries(sid){try{const s=await api('/api/owner/series/'+sid);extra.replaceChildren(el('h3',s.title));const back=el('button','Back to series');back.onclick=()=>openOwner();extra.append(back);const mediaButton=el('button','Episodes & private storage');mediaButton.onclick=()=>ownerMedia(sid,s.licensed);extra.append(mediaButton);async function change(v){try{await post('/api/owner/series/'+sid,v);stories=await api('/api/stories');render();await editSeries(sid)}catch(e){status.textContent=e.message}}for(const [field,label] of [['title','Rename'],['public_link','Public info link'],['author','Author'],['studio','Studio'],['genre','Genre']]){const b=el('button',label);b.onclick=()=>{const value=prompt(label,s[field]||'');if(value!==null)change({field,value})};extra.append(b)}for(const [field,label] of [['archived','Archive (hide / stop sales)'],['sales','New sales'],['playback','Existing playback']]){const b=el('button',label+': '+(s[field]?'ON':'OFF'));b.onclick=()=>{if(confirm('Change '+label+'? Existing payment records are retained.'))change({field,value:!s[field]})};extra.append(b)}extra.append(el('h4','Story profile'));
+  const [descriptionLabel,description]=labelledField('Description','textarea',s.description);
+  const [stateLabel,seriesState]=labelledField('Series status','select');
+  for(const option of ['unknown','ongoing','completed']) { const item=el('option',option);item.value=option;seriesState.append(item); }
+  seriesState.value=s.status;
+  extra.append(descriptionLabel,stateLabel,button('Save story profile',()=>change({field:'profile',value:{status:seriesState.value,description:description.value}})));
+  extra.append(el('p',(s.aliases||[]).join(', ')),button('Add Tamil or English alias',()=>{const value=prompt('Exact alternate title');if(value)change({field:'alias',value});}));
+  extra.append(el('h4','Packages'));for(const plan of ['weekly','monthly','lifetime']){const p=s.plans.find(x=>x.plan===plan);const b=el('button',plan+' — '+(p?p.stars+' Stars'+(p.enabled?' (enabled)':' (disabled)'):'not configured'));b.onclick=async()=>{const rp=prompt('INR reference price',p?.rupees||'');const sp=prompt('Stars price',p?.stars||'');if(rp===null||sp===null)return;try{await post('/api/admin/package',{story_id:sid,plan,rupees:Number(rp),stars:Number(sp)});editSeries(sid)}catch(e){status.textContent=e.message}};extra.append(b);if(p){const t=el('button',p.enabled?'Disable plan':'Enable plan');t.onclick=()=>change({field:'plan',plan,enabled:!p.enabled});extra.append(t)}}extra.append(el('h4','Customer access'));const block=el('button','Block customer for this series');block.onclick=()=>{const customer=prompt('Customer Telegram numeric ID');const reason=prompt('Reason for temporary restriction');if(customer&&reason&&confirm('Block this customer? Paid records remain.'))change({field:'customer',customer:Number(customer),enabled:true,reason})};extra.append(block);for(const x of s.blocks){const b=el('button','Restore access: '+x.user_id);b.onclick=()=>{if(confirm('Restore access if their pass is still valid?'))change({field:'customer',customer:x.user_id,enabled:false,reason:'Owner restored access'})};extra.append(el('p',String(x.user_id)+' — '+x.reason),b)}}catch(e){status.textContent=e.message}}
 document.querySelector('#ownerPanel').onclick=()=>openOwner();
 async function discoverOwner(){try{await api('/api/owner/payments');document.querySelector('#ownerPanel').hidden=false}catch(e){}try{await api('/api/admin/report');document.querySelector('#adminReport').hidden=false}catch(e){}try{await api('/api/admin/payments');document.querySelector('#packagesAdmin').hidden=false}catch(e){}}
 
 q.oninput=()=>{page=0;render()};document.querySelector("#favonly").onchange=render;document.querySelector("#requestStory").onclick=async()=>{const title=prompt("Story name");if(title)try{await post("/api/request",{title});status.textContent="Request saved"}catch(e){status.textContent=e.message}};document.querySelector("#mine").onchange=render;document.querySelector("#daily").onclick=async()=>{try{const r=await api("/api/checkin",{method:"POST",headers:{"X-Story-Action":"checkin"}});document.querySelector("#points").textContent=" "+r.points+" points"}catch(e){status.textContent=e.message}};
-(async()=>{try{if(!tg?.initData)throw Error('Open this app in Telegram');tg.ready();await api('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:tg.initData})});stories=await api('/api/stories');library=await api('/api/library');notices=(await api('/api/notifications')).enabled;noticeLabel();setTab("home");discoverOwner();const params=new URLSearchParams(location.search);const sid=params.get('story');const a=params.get('start'),b=params.get('end');if(sid&&/^\d{1,7}$/.test(a||'')&&/^\d{1,7}$/.test(b||'')){setTab('search');const selected=stories.find(s=>s.id===sid);if(selected){q.value=selected.title;render()}const isVideo=params.get('mode')==='video';const target=Array.from(list.querySelectorAll(isVideo?'button[data-video]':'button[data-story]')).find(x=>(isVideo?x.dataset.video:x.dataset.story)===sid);if(target){target.dataset.range=a+'-'+b;target.click();target.scrollIntoView({block:'center'})}else status.textContent='Story access unavailable.'}}catch(e){status.textContent=e.message}})();
+applyPreferences();
+(async()=>{try{if(!tg?.initData){waitingForTelegram=true;status.textContent=copy('login');return}status.textContent=copy('loading');tg.ready();await api('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:tg.initData})});stories=await api('/api/stories');library=await api('/api/library');notices=(await api('/api/notifications')).enabled;noticeLabel();status.textContent="";setTab("home");discoverOwner();const params=new URLSearchParams(location.search);const sid=params.get('story');const a=params.get('start'),b=params.get('end');if(sid&&/^\d{1,7}$/.test(a||'')&&/^\d{1,7}$/.test(b||'')){setTab('search');const selected=stories.find(s=>s.id===sid);if(selected){q.value=selected.title;render()}const isVideo=params.get('mode')==='video';const target=Array.from(list.querySelectorAll(isVideo?'button[data-video]':'button[data-story]')).find(x=>(isVideo?x.dataset.video:x.dataset.story)===sid);if(target){target.dataset.range=a+'-'+b;target.click();target.scrollIntoView({block:'center'})}else status.textContent='Story access unavailable.'}}catch(e){status.textContent=e.message}})();
 </script></html>
