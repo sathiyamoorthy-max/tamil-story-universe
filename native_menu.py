@@ -84,7 +84,7 @@ PROMPTS={
 "plan":"Enter plan | on/off\nExample: weekly | off",
 "route":"Enter private channel ID | rights reference\nExample: -1001234567890 | Own archive\nBot must already be channel admin. Use common | reference for common vault.",
 "intake":"Type on to resume Telegram intake or off to pause (queued media is retained).",
-"intakeretry":"Enter chat ID | message ID from a verified pre-copy network failure. Unknown copy outcomes cannot be retried here.",
+"intakeretry":"Enter chat ID | message ID from a verified pre-copy network or mapping failure (correct source/rights first). Unknown copy outcomes cannot be retried here.",
 "episodes":"Enter audio or video | start | end (max 100)\nExample: audio | 1 | 20",
 "source":"Enter authorized channel ID | exact caption alias | rights reference | on/off. Only sources you have permission to distribute.",
 "block":"Enter customer ID | on/off | reason (on blocks access). Existing purchases retained.",
