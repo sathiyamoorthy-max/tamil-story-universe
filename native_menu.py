@@ -1,5 +1,5 @@
 """Native Telegram storefront and owner dashboard, independent of Web App."""
-import time,re,os,sqlite3,urllib.error
+import time,re,os,sqlite3,urllib.error,secrets
 from navigation_ui import compact_rows,edit_panel
 from chat_protection import protect_for,owner_chat
 import chat_library as library
@@ -13,10 +13,13 @@ import release_services as support
 CUSTOMER=[["📚 Stories","🔎 Search"],["🎧 My Library","💳 My Plan"],["🏠 Home","💬 Support"]]
 OWNER=[["⚙️ Owner Panel","📚 Stories"],["📂 Manage Series","🔎 Search"],["🏠 Home","💬 Support"]]
 def init_menu(db):
+    db.execute("CREATE TABLE IF NOT EXISTS native_menu_choice(user_id INTEGER PRIMARY KEY,nonce TEXT NOT NULL)")
     db.execute("CREATE TABLE IF NOT EXISTS native_menu_filter(user_id INTEGER,scope TEXT,query TEXT NOT NULL,PRIMARY KEY(user_id,scope))")
     db.execute("CREATE TABLE IF NOT EXISTS native_menu_state(user_id INTEGER PRIMARY KEY,action TEXT NOT NULL,story_id TEXT NOT NULL,expires INTEGER NOT NULL)")
 def clear(db,uid):
-    with db:db.execute("DELETE FROM native_menu_state WHERE user_id=?",(uid,))
+    with db:
+        db.execute("DELETE FROM native_menu_state WHERE user_id=?",(uid,))
+        db.execute("DELETE FROM native_menu_choice WHERE user_id=?",(uid,))
 def remember(db,uid,action,sid=""):
     with db:db.execute("INSERT INTO native_menu_state VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET action=excluded.action,story_id=excluded.story_id,expires=excluded.expires",(uid,action,sid,int(time.time())+600))
 def send(call,uid,text,rows=None,keyboard=False):
@@ -91,21 +94,24 @@ PROMPTS={
 def prompt(db,uid,call,action,sid=""):
     remember(db,uid,action,sid)
     rows=[]
+    nonce=secrets.token_hex(8)
+    with db:db.execute("INSERT INTO native_menu_choice VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET nonce=excluded.nonce",(uid,nonce))
     if action in ("sales","playback","archived","salesglobal"):
         label="Archive" if action=="archived" else "Enable"
         off="Restore" if action=="archived" else "Disable"
-        rows.append([btn("✅ "+label,"value:on"),btn("⛔ "+off,"value:off")])
-    if action=="license":rows.append([btn("Suspend rights","value:off")])
+        rows.append([btn("✅ "+label,"value:"+nonce+":on"),btn("⛔ "+off,"value:"+nonce+":off")])
+    if action=="license":rows.append([btn("Suspend rights","value:"+nonce+":off")])
     rows.append([btn("❌ Cancel","s:"+sid if sid else "owner" if owner_chat(uid) else "home")])
     send(call,uid,PROMPTS[action]+"\n/cancel to return.",rows)
 def action(db,uid,call,code):
     if code=="noop":return
     if code=="home":home(db,uid,call);return
-    if code in ("value:on","value:off"):
+    if code.startswith("value:"):
         controls.owner(uid)
-        st=db.execute("SELECT * FROM native_menu_state WHERE user_id=? AND expires>?",(uid,int(time.time()))).fetchone()
-        if not st or st["action"] not in ("sales","playback","archived","salesglobal","license") or (st["action"]=="license" and code!="value:off"):raise ValueError("Setting expired. Open the setting again.")
-        input_value(db,uid,call,st,code.split(":")[1]);return
+        match=re.fullmatch(r"value:([a-f0-9]{16}):(on|off)",code)
+        st=db.execute("SELECT s.*,c.nonce FROM native_menu_state s JOIN native_menu_choice c ON c.user_id=s.user_id WHERE s.user_id=? AND s.expires>?",(uid,int(time.time()))).fetchone()
+        if not match or not st or st["nonce"]!=match[1] or st["action"] not in ("sales","playback","archived","salesglobal","license") or (st["action"]=="license" and match[2]!="off"):raise ValueError("Setting expired. Open the setting again.")
+        input_value(db,uid,call,st,match[2]);return
     clear(db,uid)
     if code=="stories":library.catalogue(db,uid,uid,call);return
     if code=="search":prompt(db,uid,call,"search");return

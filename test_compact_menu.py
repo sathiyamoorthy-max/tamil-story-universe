@@ -21,10 +21,19 @@ class CompactMenuTests(unittest.TestCase):
         self.assertEqual(calls[-1][0],"editMessageText")
         self.assertIn("Page 2/",calls[-1][1]["text"])
         sid=db.execute("SELECT id FROM stories LIMIT 1").fetchone()[0]
-        cb(10,"e:sales:"+sid);cb(10,"value:off")
+        cb(10,"e:sales:"+sid)
+        off=calls[-1][1]["reply_markup"]["inline_keyboard"][0][1]["callback_data"][4:]
+        cb(10,"e:playback:"+sid)
+        cb(10,off)
+        from owner_controls import row
+        self.assertTrue(row(db,sid)["sales"])
+        self.assertTrue(row(db,sid)["playback"])
+        cb(10,"e:sales:"+sid)
+        off=calls[-1][1]["reply_markup"]["inline_keyboard"][0][1]["callback_data"][4:]
+        cb(10,off)
         from owner_controls import row
         self.assertFalse(row(db,sid)["sales"])
-        cb(11,"value:on")
+        cb(11,off)
         self.assertFalse(row(db,sid)["sales"])
         cb(10,"reports")
         self.assertIn("Active grant holders",calls[-1][1]["text"])
