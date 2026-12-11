@@ -257,3 +257,33 @@ class ProviderRefund(unittest.TestCase):
             row=payments.reviewed_sales(db,now=600)[0]
             self.assertEqual((row["stars_approved"],row["stars_refunded"],row["stars_after_refunds"]),(50,50,0))
             self.assertEqual(db.execute("SELECT revoked FROM grants WHERE charge='fixture-charge'").fetchone()[0],1)
+
+
+class CatalogueAccess(unittest.TestCase):
+    @patch.dict(os.environ,{"OWNER_TELEGRAM_ID":"10"})
+    def test_batched_catalogue_honors_combo_and_preview_visibility(self):
+        import customer_experience
+        from media_controls import hide_episode
+        from owner_controls import block,update
+        from release_services import set_preview
+        with closing(connect(":memory:")) as db:
+            init(db)
+            sid=db.execute("SELECT id FROM stories LIMIT 1").fetchone()[0]
+            with db:
+                db.execute("UPDATE stories SET licensed=1 WHERE id=?",(sid,))
+                db.execute("INSERT INTO episodes VALUES(?,1,'digest','fixture.mp3')",(sid,))
+                db.execute("INSERT INTO grants(user_id,story_id,charge) VALUES(7,'combo:fixture','charge')")
+                db.execute("INSERT INTO combo_grant_items VALUES('charge',?)",(sid,))
+            set_preview(db,10,sid,"audio",1,True)
+            def entry(uid):
+                return next((item for item in customer_experience.catalogue(db,uid,False)
+                             if item["id"]==sid),None)
+            self.assertTrue(entry(7)["unlocked"])
+            self.assertFalse(entry(8)["unlocked"])
+            self.assertEqual(entry(8)["previews"],[{"kind":"audio","number":1}])
+            hide_episode(db,10,sid,"audio",1,True,"fixture")
+            self.assertFalse(entry(8)["previews"])
+            block(db,10,sid,7,True,"fixture")
+            self.assertFalse(entry(7)["unlocked"])
+            update(db,10,sid,"archived",True)
+            self.assertIsNone(entry(8))

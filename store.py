@@ -73,12 +73,22 @@ def init(db):
     init_ai(db)
     db.commit()
 
+ENTITLED_STORIES = """
+    FROM stories s JOIN grants g ON (g.story_id=s.id OR g.story_id='*' OR EXISTS(
+        SELECT 1 FROM combo_grant_items i WHERE i.charge=g.charge AND i.story_id=s.id))
+    LEFT JOIN story_controls c ON c.story_id=s.id
+    WHERE g.user_id=? AND g.revoked=0 AND (g.expires IS NULL OR g.expires>?)
+      AND s.licensed=1 AND COALESCE(c.playback,1)=1
+      AND NOT EXISTS(SELECT 1 FROM story_user_blocks b WHERE b.story_id=s.id AND b.user_id=g.user_id)
+"""
+
 def allowed(db,user,story,now=None):
     now=int(time.time()) if now is None else now
-    from owner_controls import playback_open
-    if not playback_open(db,user,story):return False
-    return bool(db.execute("""SELECT 1 FROM stories s JOIN grants g ON (g.story_id=s.id OR g.story_id='*' OR EXISTS(SELECT 1 FROM combo_grant_items i WHERE i.charge=g.charge AND i.story_id=s.id))
-        WHERE s.id=? AND s.licensed=1 AND g.user_id=? AND g.revoked=0 AND (g.expires IS NULL OR g.expires>?)""",(story,user,now)).fetchone())
+    return bool(db.execute("SELECT 1 "+ENTITLED_STORIES+" AND s.id=? LIMIT 1",(user,now,story)).fetchone())
+
+def entitled_story_ids(db,user,now=None):
+    now=int(time.time()) if now is None else now
+    return {row[0] for row in db.execute("SELECT DISTINCT s.id "+ENTITLED_STORIES,(user,now))}
 
 def settle(db,order,user,stars,charge,now=None):
     now=int(time.time()) if now is None else now

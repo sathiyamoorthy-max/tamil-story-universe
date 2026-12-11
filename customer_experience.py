@@ -1,6 +1,7 @@
 """Customer catalogue metadata and format-aware resume state."""
 import time,unicodedata
-from store import allowed
+from collections import defaultdict
+from store import allowed,entitled_story_ids
 def init_customer(db):
     db.execute("""CREATE TABLE IF NOT EXISTS playback_history(user_id INTEGER NOT NULL,story_id TEXT REFERENCES stories(id),kind TEXT CHECK(kind IN ('audio','video')),episode INTEGER NOT NULL,seconds INTEGER NOT NULL,completed INTEGER NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(user_id,story_id,kind,episode))""")
     db.execute("""CREATE TABLE IF NOT EXISTS story_profiles(
@@ -12,10 +13,50 @@ def fold(s):
     return " ".join(unicodedata.normalize("NFKC",str(s or "")).casefold().split())
 def matches(query,*fields):
     return all(any(token in fold(field) for field in fields) for token in fold(query).split())
-def metadata(db,sid,uid=None):
-    from payment_review import packages
-    from release_services import preview_list
-    return {"previews":preview_list(db,sid,uid),"aliases":[r[0] for r in db.execute("SELECT alias FROM story_title_aliases WHERE story_id=?",(sid,))],"packages":packages(db,sid),**profile(db,sid)}
+def catalogue(db,uid,checkout):
+    unlocked=entitled_story_ids(db,uid)
+    aliases=defaultdict(list)
+    for sid,alias in db.execute("SELECT story_id,alias FROM story_title_aliases"):
+        aliases[sid].append(alias)
+    packages=defaultdict(list)
+    for sid,plan,rupees,stars in db.execute("""
+        SELECT p.story_id,p.plan,p.rupees,p.stars FROM series_packages p
+        LEFT JOIN story_controls c USING(story_id)
+        WHERE p.enabled=1 AND COALESCE(c.archived,0)=0 AND COALESCE(c.sales,1)=1
+          AND COALESCE(c.playback,1)=1 ORDER BY p.plan
+    """):
+        packages[sid].append({"plan":plan,"rupees":rupees,"stars":stars})
+    previews=defaultdict(list)
+    for sid,kind,number in db.execute("""
+        SELECT p.story_id,p.kind,p.number FROM free_previews p
+        JOIN stories s ON s.id=p.story_id LEFT JOIN story_controls c ON c.story_id=s.id
+        WHERE s.licensed=1 AND COALESCE(c.archived,0)=0 AND COALESCE(c.playback,1)=1
+          AND NOT EXISTS(SELECT 1 FROM story_user_blocks b WHERE b.story_id=s.id AND b.user_id=?)
+          AND ((p.kind='audio' AND EXISTS(
+               SELECT 1 FROM visible_audio a WHERE a.story_id=s.id AND a.number=p.number))
+            OR (p.kind='video' AND EXISTS(
+               SELECT 1 FROM visible_video v WHERE v.story_id=s.id AND v.number=p.number)))
+    """,(uid,)):
+        previews[sid].append({"kind":kind,"number":number})
+    rows=db.execute("""
+        SELECT s.id,s.title,s.kind,s.plan,s.price,s.licensed,s.author,s.studio,s.genre,
+            COALESCE((SELECT MAX(e.created) FROM episode_events e WHERE e.story_id=s.id),0) AS latest,
+            COALESCE(c.archived,0) AS archived, COALESCE(p.status,'unknown') AS status,
+            COALESCE(p.description,d.description,'') AS description,
+            (SELECT COUNT(*) FROM visible_audio a WHERE a.story_id=s.id) AS audio_count,
+            (SELECT COUNT(*) FROM visible_video v WHERE v.story_id=s.id) AS video_count
+        FROM stories s LEFT JOIN story_controls c ON c.story_id=s.id
+        LEFT JOIN story_profiles p ON p.story_id=s.id
+        LEFT JOIN genre_candidates d ON d.story_id=s.id ORDER BY s.title
+    """)
+    result=[]
+    for row in rows:
+        sid=row["id"]
+        has_access=sid in unlocked
+        if not row["archived"] or has_access:
+            result.append(dict(row,unlocked=has_access,checkout_enabled=checkout,
+                               aliases=aliases[sid],packages=packages[sid],previews=previews[sid]))
+    return result
 
 def profile(db,sid):
     row=db.execute("SELECT status,description FROM story_profiles WHERE story_id=?",(sid,)).fetchone()

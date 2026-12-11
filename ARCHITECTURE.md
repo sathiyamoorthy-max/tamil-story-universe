@@ -10,7 +10,7 @@
 | `studio.py` | Original drafts, continuity, voice chunks, QA and private release workflow | `STUDIO_ROOT` and shared catalogue on publication |
 | `studio_image.py` and `studio_video.py` | Optional artwork adapter and local FFmpeg export | Rights-cleared assets and render receipts under `STUDIO_ROOT` |
 
-Flask and Telegram use the same entitlement rules in `store.allowed`, with `playback_access.access_state` providing expiry information. Episode visibility, previews, rights and account blocks apply on the server. Media responses and owner APIs require a current application session. Staff write controls require signed Telegram authentication and the relevant role. Bot payments and receipt-driven refund reconciliation use the same database.
+Flask and Telegram use the same entitlement rules in `store.allowed`, with `playback_access.access_state` providing expiry information. Episode visibility, previews, rights and account blocks apply on the server. The catalogue batches entitlement, profile, preview and package reads using indexed SQLite tables. Media responses and owner APIs require a current application session. Staff write controls require signed Telegram authentication and the relevant role. Bot payments and receipt-driven refund reconciliation use the same database.
 
 Original Bot-copy- was inspected read-only at `1f2feee304ed7c6b01a8f6d48b903cf73880bd3f`. It remains an independent operation. The Main Bot accepts explicitly authorized channel posts or unprotected owner submissions. There is no shared customer database with the original bot, no user session bridging and no access to historical dealer messages. The Main Bot can consume a signed publisher manifest as a separate opt-in source. See [owner intake](OWNER_MEDIA_INTAKE.md).
 

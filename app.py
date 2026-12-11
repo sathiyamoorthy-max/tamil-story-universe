@@ -137,21 +137,7 @@ def stories():
     from miniapp_mode import miniapp_url
     with closing(db()) as c:
         checkout=controls.payments_open(c,os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true") and bool(miniapp_url()) and review.configured(c)
-        rows=c.execute("""SELECT s.id,s.title,s.kind,s.plan,s.price,s.licensed,s.author,s.studio,s.genre,
-                         COALESCE((SELECT MAX(e.created) FROM episode_events e WHERE e.story_id=s.id),0) AS latest,
-                         COALESCE(p.archived,0) AS archived
-                         FROM stories s LEFT JOIN story_controls p ON p.story_id=s.id ORDER BY s.title""")
-        catalogue=[]
-        for row in rows:
-            sid=row["id"]
-            unlocked=allowed(c,uid,sid)
-            if row["archived"] and not unlocked:continue
-            info=customer.metadata(c,sid,uid)
-            info["checkout_enabled"]=checkout
-            info["audio_count"]=c.execute("SELECT COUNT(*) FROM visible_audio WHERE story_id=?",(sid,)).fetchone()[0]
-            info["video_count"]=c.execute("SELECT COUNT(*) FROM visible_video WHERE story_id=?",(sid,)).fetchone()[0]
-            catalogue.append(dict(row,**info,unlocked=unlocked))
-        return jsonify(catalogue)
+        return jsonify(customer.catalogue(c,uid,checkout))
 @app.get("/api/admin/report")
 def admin_report():
     staff("reports")
