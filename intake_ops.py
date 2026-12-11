@@ -13,12 +13,19 @@ def init_ops(db):
     CREATE TABLE IF NOT EXISTS intake_copy_reservations(
         chat TEXT NOT NULL,message INTEGER NOT NULL,kind TEXT NOT NULL,
         story_id TEXT NOT NULL,number INTEGER NOT NULL,file_unique TEXT NOT NULL,
-        digest TEXT NOT NULL,fingerprint TEXT,
+        digest TEXT NOT NULL,fingerprint TEXT,vault TEXT NOT NULL,started INTEGER NOT NULL,
         PRIMARY KEY(chat,message),UNIQUE(kind,story_id,number),UNIQUE(kind,file_unique),
         UNIQUE(kind,digest),UNIQUE(fingerprint),
         FOREIGN KEY(chat,message) REFERENCES telegram_inbox(chat,message)
     );
     """)
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        columns={r[1] for r in db.execute("PRAGMA table_info(intake_copy_reservations)")}
+        if "vault" not in columns:
+            db.execute("ALTER TABLE intake_copy_reservations ADD COLUMN vault TEXT NOT NULL DEFAULT ''")
+        if "started" not in columns:
+            db.execute("ALTER TABLE intake_copy_reservations ADD COLUMN started INTEGER NOT NULL DEFAULT 0")
 
 def enabled(db,sid):
     return not db.execute("SELECT 1 FROM intake_pauses WHERE story_id=?",(sid,)).fetchone()
@@ -69,7 +76,7 @@ def defer(db,row,sid):
         db.execute("BEGIN IMMEDIATE")
         return not can_process(db,row,sid)
 
-def reserve_copy(db,row,kind,sid,number,digest,fingerprint,revalidate):
+def reserve_copy(db,row,kind,sid,number,digest,fingerprint,vault,revalidate):
     """Persist exclusive ownership before issuing Telegram copyMessage."""
     key=(row["chat"],row["message"])
     with db:
@@ -87,8 +94,8 @@ def reserve_copy(db,row,kind,sid,number,digest,fingerprint,revalidate):
         if fingerprint and db.execute("SELECT 1 FROM audio_fingerprints WHERE digest=?",(fingerprint,)).fetchone():
             raise ValueError("Duplicate audio content")
         if not db.execute("""INSERT OR IGNORE INTO intake_copy_reservations
-                             VALUES(?,?,?,?,?,?,?,?)""",
-                          (*key,kind,sid,number,row["file_unique"],digest,fingerprint)).rowcount:
+                             VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                          (*key,kind,sid,number,row["file_unique"],digest,fingerprint,vault,int(time.time()))).rowcount:
             raise ValueError("Conflicting active or uncertain copy; review the archive")
         db.execute("""UPDATE telegram_inbox SET state='copying',
                       reason='Copy started; reconcile against archive if interrupted'

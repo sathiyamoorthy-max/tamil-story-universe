@@ -3,7 +3,7 @@
 | Check | Observed result |
 |---|---|
 | Exact starting PR head `624b8f3` | 87 tests passed locally. GitHub baseline unit and Docker checks were green. |
-| Candidate unit and integration suite | 94 passed on Python 3.12, including concurrent vault reservations, uncertain copy restart and cancellation, original document extraction, Studio session controls, and a mocked provider refund reconciliation. |
+| Candidate unit and integration suite | 95 passed on Python 3.12, including concurrent vault reservations, uncertain copy restart, independent archive reconciliation and cancellation, original document extraction, Studio session controls, and a mocked provider refund reconciliation. |
 | Real media tools, synthetic inputs | FFmpeg decoded MP3/M4A and encoded/decoded 16:9 and 9:16 H.264/AAC MP4 with a Tamil SRT fixture. Verified checksums and track lengths. The TTS endpoint was mocked with a generated PCM tone; no model produced speech. |
 | Capacity/recovery fixtures | Existing SQLite 1,200-story / 12,000-episode synthetic capacity test, staged restore, checksum corruption rejection and prior-schema migrations passed. These do not measure production throughput. |
 | Local browser | Chromium 390×844 and 1280×900 using real HTTP requests, a mock Telegram WebApp SDK and signed fixture logins. Tamil author search, Originals filter, language/theme, range prompt, media Range 206, prior episode, speed, import pause, Studio draft and guest access denials passed. |

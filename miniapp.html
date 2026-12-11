@@ -240,6 +240,12 @@ async function ownerImportQueue() {
       item.append(el('strong',row.caption || 'Unlabelled episode'),el('p',row.state+' · '+(row.kind || 'audio')),
                   el('small',[row.reason,row.chat+'/'+row.message].filter(Boolean).join(' · ')));
       if (row.retryable) item.append(button('Retry verified failure',()=>change('retry',target)));
+      if (row.state==='copying' && row.reserved_archive) {
+        item.append(button('Verify archive copy',()=>{
+          const archive_message=Number(prompt('Received media message ID in archive '+row.reserved_archive));
+          if(Number.isSafeInteger(archive_message) && archive_message>0) change('reconcile',{...target,archive_message});
+        }));
+      }
       if (['queued','paused','review'].includes(row.state)) {
         item.append(button('Cancel import',()=>{if(confirm('Cancel this queued import?')) change('cancel',target)}));
       }

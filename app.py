@@ -363,9 +363,10 @@ def owner_intake():
     owner_user()
     with closing(db()) as c:
         rows=c.execute("""SELECT i.chat,i.message,i.caption,i.state,i.reason,
-                          k.kind, r.message IS NOT NULL AS retryable
+                          k.kind, r.message IS NOT NULL AS retryable, p.vault AS reserved_archive
                           FROM telegram_inbox i LEFT JOIN vault_media_kind k USING(chat,message)
                           LEFT JOIN intake_retryable r USING(chat,message)
+                          LEFT JOIN intake_copy_reservations p USING(chat,message)
                           ORDER BY i.rowid DESC LIMIT 100""")
         return {"enabled":intake_ops.globally_enabled(c),"items":[dict(r) for r in rows],
                 "counts":dict(c.execute("SELECT state,COUNT(*) FROM telegram_inbox GROUP BY state").fetchall())}
@@ -379,8 +380,12 @@ def owner_intake_change():
             if operation=="global":intake_ops.set_global(c,uid,v.get("enabled"))
             elif operation=="cancel":intake_ops.cancel(c,uid,v.get("chat"),v.get("message"))
             elif operation=="retry":intake_ops.retry(c,uid,v.get("chat"),v.get("message"))
+            elif operation=="reconcile":
+                from telegram_vault import reconcile_copy
+                reconcile_copy(c,uid,v.get("chat"),v.get("message"),v.get("archive_message"))
             else:raise ValueError("Unknown intake operation")
     except ValueError as e:return {"error":str(e)},400
+    except (OSError,RuntimeError):return {"error":"Archive verification unavailable"},503
     return {"ok":True}
 @app.get("/api/owner/studio")
 def owner_studio():

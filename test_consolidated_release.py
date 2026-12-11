@@ -115,6 +115,30 @@ class VaultConcurrency(unittest.TestCase):
         process(self.db, row, self.fail, self.fail)
         self.assertEqual(self.state(1), "cancelled")
 
+    def test_uncertain_copy_can_use_independent_archive_evidence(self):
+        from telegram_vault import reconcile_copy
+        first=self.add(1)
+        def interrupted(*args,**kwargs):
+            raise TimeoutError()
+        with self.assertRaises(TimeoutError):
+            process(self.db,first,interrupted,lambda _: b"original",lambda _: ("hash","fingerprint"))
+        with self.db:
+            self.db.execute("UPDATE intake_copy_reservations SET started=0")
+        sources=json.loads(os.environ["TELEGRAM_VAULT_SOURCES_JSON"])
+        sources["-1002"]=sources["-1001"]
+        with patch.dict(os.environ,{"TELEGRAM_VAULT_SOURCES_JSON":json.dumps(sources)}):
+            enqueue(self.db,{"chat":{"id":-1002},"message_id":100,"caption":"Alpha Ep 1",
+                             "audio":{"file_id":"archive-file","file_unique_id":"archive-unique"}})
+            with self.assertRaisesRegex(ValueError,"checksums"):
+                reconcile_copy(self.db,10,"-1001",1,100,lambda _:b"different",lambda *_:("bad","audio/mpeg","other"))
+            self.assertEqual(self.state(1),"copying")
+            reconcile_copy(self.db,10,"-1001",1,100,lambda _:b"original",
+                           lambda *_:("hash","audio/mpeg","fingerprint"))
+        self.assertEqual(self.state(1),"stored")
+        self.assertEqual(self.state(100),"stored")
+        self.assertEqual(tuple(self.db.execute("SELECT file_id,vault_message FROM telegram_audio").fetchone()),
+                         ("archive-file",100))
+
 
 SCRIPT = " ".join(["காற்றின் வழியில் மீரா பழைய கதவைத் திறந்தாள். புதிய பாதையைப் பார்த்து அவள் மகிழ்ந்தாள்."] * 5)
 BIBLE = "மீரா ஒரு கடலோர நகரத்தில் மறைந்திருக்கும் கதவுகளைத் தேடும் இளம் ஆய்வாளர்."

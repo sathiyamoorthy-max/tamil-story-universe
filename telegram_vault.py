@@ -137,7 +137,7 @@ def copy_into_vault(db,row,kind,route,digest,fingerprint,call):
     def revalidate():
         if resolve_import(db,row)!=route:
             raise ValueError("Source or storage changed; review required")
-    if not reserve_copy(db,row,kind,sid,n,digest,fingerprint,revalidate):
+    if not reserve_copy(db,row,kind,sid,n,digest,fingerprint,vault,revalidate):
         return None
     if row["chat"]==vault:
         return row["message"]
@@ -149,7 +149,7 @@ def copy_into_vault(db,row,kind,route,digest,fingerprint,call):
     return mid
 
 def process(db,row,call=api,download=fetch_audio,inspect=None):
-    from intake_ops import defer,complete_copy
+    from intake_ops import defer
     route=resolve_import(db,row)
     sid,n,vault,_=route
     if defer(db,row,sid):return
@@ -168,12 +168,66 @@ def process(db,row,call=api,download=fetch_audio,inspect=None):
     if mid is None:return
     with db:
         db.execute("BEGIN IMMEDIATE")
+        index_copy(db,row,"audio",sid,n,sha,mime,pcm,vault,mid)
+
+def index_copy(db,row,kind,sid,n,sha,mime,pcm,vault,mid):
+    from intake_ops import complete_copy
+    if kind=="audio":
         db.execute("INSERT INTO episodes VALUES(?,?,?,?)",(sid,n,sha,"telegram:"+sha))
         db.execute("INSERT INTO telegram_audio VALUES(?,?,?,?,?,?)",(sid,n,row["file_id"],row["file_unique"],vault,mid))
         db.execute("INSERT INTO audio_fingerprints VALUES(?,?,?)",(pcm,sid,n))
         db.execute("INSERT INTO vault_audio_format VALUES(?,?,?)",(sid,n,mime))
-        db.execute("INSERT OR IGNORE INTO episode_events VALUES(?,?,?)",(sid,n,int(time.time())))
-        complete_copy(db,row)
+    else:
+        db.execute("INSERT INTO video_assets VALUES(?,?,?,?,?,?,?)",(sid,n,sha,row["file_id"],row["file_unique"],vault,mid))
+    db.execute("INSERT OR IGNORE INTO episode_events VALUES(?,?,?)",(sid,n,int(time.time())))
+    complete_copy(db,row)
+
+def reconcile_copy(db,actor,chat,message,archive_message,download=None,probe=None):
+    """Complete an uncertain copy using an independently received approved archive post."""
+    from intake_ops import identifier
+    from owner_controls import owner,audit
+    from video_library import media_probe
+    owner(actor)
+    identifier(chat,message)
+    identifier(chat,archive_message)
+    key=(chat,message)
+
+    def evidence():
+        reservation=db.execute("SELECT * FROM intake_copy_reservations WHERE chat=? AND message=?",key).fetchone()
+        if not reservation or int(time.time())-reservation["started"]<300:
+            raise ValueError("Wait five minutes for an unresolved copy before reconciliation")
+        vault=reservation["vault"]
+        if not vault:
+            raise ValueError("Legacy copy has no recorded destination")
+        if (vault,archive_message)==key:
+            raise ValueError("Archive evidence must come from a separate received post")
+        row=db.execute("""SELECT i.*,k.kind FROM telegram_inbox i
+                         JOIN vault_media_kind k USING(chat,message) WHERE i.chat=? AND i.message=?
+                         AND i.state IN ('queued','paused','review')""",(vault,archive_message)).fetchone()
+        expected=(reservation["story_id"],reservation["number"],vault)
+        if not row or row["kind"]!=reservation["kind"] or resolve_import(db,row)[:3]!=expected:
+            raise ValueError("Use a received post from the same authorized archive, episode and format")
+        return reservation,row
+
+    reservation,archive=evidence()
+    try:
+        sha,mime,pcm=(probe or media_probe)((download or fetch_audio)(archive["file_id"]),archive["kind"])
+    except subprocess.SubprocessError:
+        raise ValueError("Archive evidence media could not be decoded") from None
+    if sha!=reservation["digest"] or pcm!=reservation["fingerprint"]:
+        raise ValueError("Archive evidence does not match the reserved media checksums")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        current,confirmed=evidence()
+        if tuple(current)!=tuple(reservation) or confirmed["file_id"]!=archive["file_id"]:
+            raise ValueError("Archive evidence changed during verification")
+        sid,n,vault=(current[k] for k in ("story_id","number","vault"))
+        index_copy(db,archive,archive["kind"],sid,n,sha,mime,pcm,vault,archive_message)
+        from intake_ops import complete_copy
+        complete_copy(db,{"chat":chat,"message":message})
+        db.execute("DELETE FROM intake_deferred WHERE chat=? AND message=?",(vault,archive_message))
+        db.execute("DELETE FROM intake_retryable WHERE chat=? AND message=?",(vault,archive_message))
+        audit(db,actor,"reconcile_vault_copy",sid,{"episode":n,"source_message":message,"archive_message":archive_message})
 def tick(db):
     from intake_ops import globally_enabled
     vault,_=config()

@@ -1,5 +1,5 @@
 """Private Telegram video assets, separate numbering from audio."""
-import io,hashlib,json,subprocess,tempfile,re,time
+import io,hashlib,json,subprocess,tempfile,re
 def init_video(db):
     db.executescript("""
     CREATE TABLE IF NOT EXISTS video_assets(story_id TEXT REFERENCES stories(id),number INTEGER CHECK(number>0),digest TEXT UNIQUE NOT NULL,file_id TEXT NOT NULL,file_unique TEXT UNIQUE NOT NULL,vault_chat TEXT NOT NULL,vault_message INTEGER NOT NULL,PRIMARY KEY(story_id,number));
@@ -37,8 +37,8 @@ def media_probe(data,kind):
         if not re.fullmatch("[a-f0-9]{64}",fp) or fp==hashlib.sha256(b"").hexdigest():raise ValueError("Invalid audio fingerprint")
         return hashlib.sha256(data).hexdigest(),mime,fp
 def ingest(db,row,call,download,probe=media_probe):
-    from telegram_vault import resolve_import,copy_into_vault,update
-    from intake_ops import defer,complete_copy
+    from telegram_vault import resolve_import,copy_into_vault,index_copy,update
+    from intake_ops import defer
     route=resolve_import(db,row)
     sid,n,vault,_=route
     if defer(db,row,sid):return
@@ -51,9 +51,7 @@ def ingest(db,row,call,download,probe=media_probe):
     if mid is None:return
     with db:
         db.execute("BEGIN IMMEDIATE")
-        db.execute("INSERT INTO video_assets VALUES(?,?,?,?,?,?,?)",(sid,n,sha,row["file_id"],row["file_unique"],vault,mid))
-        db.execute("INSERT OR IGNORE INTO episode_events VALUES(?,?,?)",(sid,n,int(time.time())))
-        complete_copy(db,row)
+        index_copy(db,row,"video",sid,n,sha,mime,None,vault,mid)
 def playback(db,sid,n):
     from telegram_vault import config,story_routes,fetch_audio
     common,_=config()
