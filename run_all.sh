@@ -17,6 +17,8 @@ if not any(x.startswith("APP_SECRET=") and len(x.split("=",1)[1].strip())>=32 fo
     p.write_text("\n".join(lines)+"\n")
 p.chmod(0o600)
 PY
+bash -n "$0"
+python3 -m compileall -q .
 python3 -m unittest -v
 docker compose up -d --build --wait catalogue worker
 if grep -Eq '^TELEGRAM_BOT_TOKEN=.+$' .env; then

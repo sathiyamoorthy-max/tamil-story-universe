@@ -14,13 +14,15 @@ ExecStart=/bin/bash $repo/update_all.sh
 EOF
 cat > "$HOME/.config/systemd/user/tamil-story-update.timer" <<'EOF'
 [Unit]
-Description=Check Tamil Story Universe updates hourly
+Description=Check Tamil Story Universe updates every five minutes
 [Timer]
-OnCalendar=hourly
+OnCalendar=*:0/5
+AccuracySec=10s
 Persistent=true
 [Install]
 WantedBy=timers.target
 EOF
 systemctl --user daemon-reload
 systemctl --user enable --now tamil-story-update.timer
+systemctl --user restart tamil-story-update.timer
 echo "For updates while logged out, configure loginctl enable-linger for this deployment user."
