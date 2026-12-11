@@ -215,7 +215,7 @@ def handle(u,c):
         rows=c.execute("SELECT id,title FROM stories WHERE licensed=1").fetchall()
         call("sendMessage",chat_id=chat,text=("Available offers:\n"+"\n".join(r["title"]+" /buy "+r["id"] for r in rows))[:4000] if rows else "No offers available yet.")
     else:
-        call("sendMessage",chat_id=chat,text="Welcome to Tamil Story Universe. /catalogue for offers; /all monthly or /all lifetime for configured packages; /referral for referral link.",**({"reply_markup":{"inline_keyboard":[[{"text":"Open Story Universe","web_app":{"url":URL}}]]}} if URL else {}))
+        call("sendMessage",chat_id=chat,text="Command not recognized. Use /menu for the main navigation.",**({"reply_markup":{"inline_keyboard":[[{"text":"Open Story Universe","web_app":{"url":URL}}]]}} if URL else {}))
 if __name__=="__main__":
     Path(DB).parent.mkdir(parents=True,exist_ok=True)
     bot_heartbeat.reset()

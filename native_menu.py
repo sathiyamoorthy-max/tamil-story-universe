@@ -37,7 +37,10 @@ def home(db,uid,call):
     if owner_chat(uid):text+="\n\n👑 Owner access verified"
     send(call,uid,text,keyboard=True)
     if owner_chat(uid):dashboard(db,uid,call)
-    else:send(call,uid,"Explore / உங்கள் நூலகம்",[[btn("📚 Browse","stories"),btn("🔎 Search","search")],[btn("🎧 My Library","library"),btn("💳 My Plan","plan")],[btn("🎁 Packages","packages"),btn("👤 Account","account")]])
+    else:
+        rows=[[btn("📚 Browse","stories"),btn("🔎 Search","search")],[btn("🎧 My Library","library"),btn("💳 My Plan","plan")],[btn("🎁 Packages","packages"),btn("👤 Account","account")]]
+        if review.role(uid,db)=="admin":rows.append([btn("💰 Staff reviews","payments")])
+        send(call,uid,"Explore / உங்கள் நூலகம்",rows)
 def dashboard(db,uid,call):
     controls.owner(uid)
     d=support.inbox(db,uid)
@@ -156,6 +159,25 @@ def action(db,uid,call,code):
     if code=="tickets":
         rows=support.my_tickets(db,uid)
         send(call,uid,"\n\n".join(r["topic"]+" • "+r["state"]+"\n"+r["message"]+"\n"+(r["reply"] or "Awaiting reply") for r in rows[:10]) or "No support tickets.");return
+    if code=="payments" or re.fullmatch(r"paypage:\d{1,4}",code):
+        role=review.role(uid,db)
+        if role not in ("admin","owner"):raise ValueError("Staff only")
+        items=[x for x in review.pending(db,uid) if x["user_id"]!=uid]
+        page=int(code.split(":")[1]) if ":" in code else 0
+        pages=max(1,(len(items)+5)//6);page=min(page,pages-1)
+        rows=[[btn(("Step 2" if x["admin_by"] else "Step 1")+" · "+str(x["stars"])+" Stars · "+x["order_id"][:8],"receipt:"+x["order_id"])] for x in items[page*6:(page+1)*6]]
+        nav=[]
+        if page:nav.append(btn("◀ Prev","paypage:"+str(page-1)))
+        nav.append(btn(f"{page+1}/{pages}","noop"))
+        if page+1<pages:nav.append(btn("Next ▶","paypage:"+str(page+1)))
+        rows.extend([nav,[btn("🔄 Refresh","payments"),btn("⬅ Back","owner" if role=="owner" else "home")]])
+        if role=="owner":rows.append([btn("⚠️ Payment exceptions","exceptions")])
+        send(call,uid,f"💰 Payment review queue\n{len(items)} pending receipts (up to 100)\nSelect a receipt to open its current approval card.",rows);return
+    if re.fullmatch(r"receipt:[a-f0-9]{32}",code):
+        if review.role(uid,db) not in ("admin","owner"):raise ValueError("Staff only")
+        order=code.split(":")[1]
+        if not any(x["order_id"]==order and x["user_id"]!=uid for x in review.pending(db,uid)):raise ValueError("Receipt unavailable")
+        payment_cards.notify(db,order,call,recipient=uid);return
     controls.owner(uid)
     if code=="owner":dashboard(db,uid,call)
     elif code=="new":prompt(db,uid,call,"new")
@@ -169,9 +191,10 @@ def action(db,uid,call,code):
     elif code=="storage":
         q=media.review_queue(db,uid)
         send(call,uid,"📦 Storage & Imports\nHeld items: "+str(len(q))+"\n"+("\n".join(str(x["chat"])+"/"+str(x["message"])+" • "+str(x["reason"]) for x in q[:10]) or "No held imports.")+"\nSelect a series to configure its archive.",[[btn("📂 Select series","series:0"),btn("⬅ Owner","owner")]])
-    elif code=="payments":
-        rows=review.pending(db,uid)
-        send(call,uid,"💰 Pending payment reviews\n"+("\n".join(x["order_id"]+" • "+str(x["stars"])+" Stars" for x in rows)[:3300] or "No pending receipts.")+"\nUse /approve ORDER after independent review.",[[btn("⬅ Owner","owner")]])
+    elif code=="exceptions":
+        from order_status import exceptions
+        rows=exceptions(db,uid)
+        send(call,uid,"⚠️ Payment exceptions\n"+("\n".join(x["order_id"]+" · "+str(x["stars"])+" Stars · "+x["state"] for x in rows[:15]) or "No exceptions.")+"\nDo not retry an unconfirmed payment or grant access from a screenshot. Provider reconciliation required.",[[btn("⬅ Reviews","payments"),btn("🏠 Home","home")]])
     elif code=="reports":
         total=db.execute("SELECT COUNT(*) FROM stories").fetchone()[0]
         licensed=db.execute("SELECT COUNT(*) FROM stories WHERE licensed=1").fetchone()[0]
@@ -191,7 +214,7 @@ def action(db,uid,call,code):
         r=db.execute("SELECT value FROM owner_settings WHERE key='payments'").fetchone()
         hard=os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true"
         effective=bool(miniapp_url()) and controls.payments_open(db,hard) and review.configured(db)
-        send(call,uid,"⚙️ Sales settings\nOwner switch: "+("ON" if not r or r[0]=="on" else "OFF")+"\nServer payments: "+("ON" if hard else "OFF")+"\nProtected player: "+("Configured" if miniapp_url() else "Not configured")+"\nIndependent reviewers: "+("Configured" if review.configured(db) else "Missing")+"\nEffective checkout: "+("ON" if effective else "OFF")+"\nOwner switch cannot override server safety.",[[btn("Change sales switch","salesglobal"),btn("⬅ Owner","owner")]])
+        send(call,uid,"⚙️ Sales settings\nOwner switch: "+("ON" if not r or r[0]=="on" else "OFF")+"\nServer payments: "+("ON" if hard else "OFF")+"\nProtected player: "+("Configured" if miniapp_url() else "Not configured")+"\nIndependent reviewer: "+("Configured" if review.configured(db) else "Missing")+"\nEffective checkout: "+("ON (eligible offers only)" if effective else "OFF")+"\nOwner switch cannot override server safety.",[[btn("Change sales switch","salesglobal"),btn("⬅ Owner","owner")]])
     elif code in ("reply","salesglobal","staffedit","globaledit"):prompt(db,uid,call,code)
     else:raise ValueError("Unknown menu action")
 def onoff(s):
@@ -243,7 +266,7 @@ def input_value(db,uid,call,state,text):
     clear(db,uid);send(call,uid,"✅ Saved successfully.")
     if sid:detail(db,uid,call,sid)
     else:dashboard(db,uid,call)
-KEYS={"👤 Account":"account","/account":"account","🏠 Home":"home","📚 Stories":"stories","🔎 Search":"search","🎧 My Library":"library","💳 My Plan":"plan","🧾 My Payments":"orders","🎁 Packages":"packages","🔔 Alerts":"alerts","💬 Support":"support","⚙️ Owner Panel":"owner","➕ New Series":"new","📂 Manage Series":"series:0","📦 Storage":"storage","💰 Payments":"payments","📊 Reports":"reports","/menu":"home","/owner":"owner","/support":"support","/manage":"series:0","/home":"home","/cancel":"home"}
+KEYS={"👤 Account":"account","/account":"account","🏠 Home":"home","📚 Stories":"stories","🔎 Search":"search","🎧 My Library":"library","💳 My Plan":"plan","🧾 My Payments":"orders","🎁 Packages":"packages","🔔 Alerts":"alerts","💬 Support":"support","⚙️ Owner Panel":"owner","➕ New Series":"new","📂 Manage Series":"series:0","📦 Storage":"storage","💰 Payments":"payments","📊 Reports":"reports","/menu":"home","/owner":"owner","/support":"support","/manage":"series:0","/payments":"payments","/home":"home","/cancel":"home"}
 def message(db,uid,chat,text,call):
     if uid!=chat:return False
     if not isinstance(text,str) or not text.strip():return False
