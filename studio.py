@@ -8,9 +8,9 @@ from studio_qa import compare
 from studio_mix import mix_music
 from studio_guard import render_identity,check_render_identity
 from studio_release import eligible
-from studio_jobs import lock,reserve,artifact_hashes,matches
+from studio_jobs import lock,reserve,artifact_hashes,matches,file_digest
 from studio_cast import plan as voice_plan, pronunciation, pronounce, draft_captions
-import studio_sfx
+import studio_sfx, universe
 from datetime import datetime
 from contextlib import closing
 from zoneinfo import ZoneInfo
@@ -86,9 +86,26 @@ def wav_format(data):
     except (wave.Error,EOFError):
         raise ValueError("Expected a complete PCM16 WAV chunk") from None
 
-def synthesize(script,job,rules=None):
+def speech(profile,text):
+    if profile.startswith("custom-"):
+        voice,emotion=profile.split(":")
+        universe.consent(voice)
+        url=os.environ["STUDIO_CUSTOM_URL"]
+        token=os.environ["STUDIO_CUSTOM_TOKEN"]
+        if not url.startswith("https://") or len(token)<32:raise ValueError("Secure private voice endpoint required")
+        return post(url,{"text":text,"voice":voice,"emotion":emotion},token,timeout=600,cap=32*1024*1024)
+    if os.getenv("STUDIO_TTS_ENGINE")=="espeak":
+        from local_voice import speak
+        voice,emotion=profile.split(":") if ":" in profile else ("female",profile if profile in ("question","urgent") else "calm")
+        return speak(text,voice,emotion,os.getenv("STUDIO_LANGUAGE","ta"))
+    return post(os.environ["STUDIO_TTS_URL"],{"text":text,"profile":profile},os.environ["STUDIO_TTS_TOKEN"],timeout=600,cap=32*1024*1024)
+
+def synthesize(script,job,rules=None,plan=None,ctx=None):
+    plan=plan or {}
     lengths=[]
     pieces=voice_plan(script,os.getenv("STUDIO_DIALOGUE_VOICES","false")=="true")
+    if plan.get("dialogue") or plan.get("narrator"):
+        pieces=universe.pieces(script,plan,ctx)
     if not pieces or len(pieces)>250: raise ValueError("Invalid chunk count")
     expected_format=None
     total_bytes=0
@@ -97,7 +114,7 @@ def synthesize(script,job,rules=None):
         existing=path.is_file()
         if existing and path.stat().st_size>32*1024*1024:
             raise ValueError("Cached TTS chunk exceeds byte limit")
-        data=path.read_bytes() if existing else post(os.environ["STUDIO_TTS_URL"],{"text":pronounce(part,rules or {}),"profile":profile},os.environ["STUDIO_TTS_TOKEN"],timeout=600,cap=32*1024*1024)
+        data=path.read_bytes() if existing else speech(profile,pronounce(part,rules or {}))
         total_bytes+=len(data)
         if total_bytes>256*1024*1024:
             raise ValueError("Combined TTS chunks exceed the 256 MiB job limit")
@@ -112,7 +129,7 @@ def synthesize(script,job,rules=None):
     listing=job/"parts.txt"
     atomic(listing,("\n".join("file 'part-%04d.wav'"%i for i in range(len(pieces)))+"\n").encode())
     tmp=job/"audio.tmp.mp3"
-    speed=float(os.getenv("STUDIO_VOICE_SPEED","1.3"))
+    speed=float(plan.get("speed",os.getenv("STUDIO_VOICE_SPEED","1.3")))
     if not .75<=speed<=2: raise ValueError("Invalid speed")
     subprocess.run(["ffmpeg","-nostdin","-v","error","-xerror","-y","-f","concat","-safe","1","-i",str(listing),"-af",f"atempo={speed},loudnorm=I=-18:TP=-1.5:LRA=11","-ar","48000","-c:a","libmp3lame","-b:a","96k",str(tmp)],check=True,timeout=600)
     duration=float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(tmp)],text=True,timeout=30))
@@ -249,6 +266,7 @@ def job_details(job,include_script=False):
         script=job/"script.txt"
         details["script"]=script.read_text() if script.is_file() else ""
         details["bible"]=meta["bible"]
+        details["plan"]=universe.read_plan(job)
     return details
 
 def job_list():
@@ -261,16 +279,17 @@ def transition(job,operation,script=None):
         if not acquired:
             raise ValueError("Episode worker is active")
         current=json.loads((job/"state.json").read_text())["status"]
-        if operation=="edit" and current in ("draft","needs_revision","review","failed"):
-            validate_script(script)
+        if operation in ("edit","rerender") and current in ("draft","needs_revision","review","failed"):
             baseline=job/"script.txt"
-            if baseline.is_file() and baseline.read_text()==script:
+            if operation=="rerender":script=baseline.read_text()
+            validate_script(script)
+            if operation=="edit" and baseline.is_file() and baseline.read_text()==script:
                 return
             state(job,status="draft")
             revisions=job/"revisions"
             revisions.mkdir(exist_ok=True)
             archive=Path(tempfile.mkdtemp(prefix="revision-",dir=revisions))
-            for pattern in ("script.txt","part-*.wav","parts.txt","*.mp3","*.m4a","render_identity","*.srt","transcript.txt","qa.json","continuity.json","originality.json","video-*.mp4","video-*.json"):
+            for pattern in ("script.txt","part-*.wav","parts.txt","*.mp3","*.m4a","render_identity","*.srt","transcript.txt","qa.json","continuity.json","originality.json","video-*.mp4","video-*.json","universe.json","production.json","clips-*.mp4"):
                 for artifact in job.glob(pattern):
                     artifact.rename(archive/artifact.name)
             atomic(baseline,script.encode())
@@ -316,15 +335,19 @@ def process(job):
         if seal.is_file() and hashlib.sha256(previous_script.read_bytes()).hexdigest()!=seal.read_text():
             raise ValueError("Previously approved chapter changed")
         prior=previous_script.read_text()[-16000:]
+    plan=universe.read_plan(job)
+    ctx=universe.context(job,plan)
+    voice_checks=universe.voices(plan,ctx)
+    story_context=meta["bible"]+"\nApproved facts, timeline and chapter plan:\n"+json.dumps(ctx,ensure_ascii=False)
     script_path=job/"script.txt"
     if not script_path.exists():
-        atomic(script_path,write_episode(meta["title"],meta["bible"],number,prior).encode())
+        atomic(script_path,write_episode(meta["title"],story_context,number,prior).encode())
     text=script_path.read_text()
     originality=reserve(ROOT,meta["story_id"]+":"+str(number),text)
     atomic(job/"originality.json",json.dumps(originality).encode())
     if not originality["passed"]:
         state(job,status="needs_revision",originality=originality);return
-    continuity=continuity_review(meta,prior,text)
+    continuity=continuity_review(dict(meta,bible=story_context),prior,text)
     atomic(job/"continuity.json",json.dumps(continuity,ensure_ascii=False).encode())
     if os.getenv("STUDIO_CONTINUITY_QA","false")=="true" and not continuity["passed"]:
         state(job,status="needs_revision",continuity=continuity);return
@@ -335,13 +358,21 @@ def process(job):
         if not music.is_relative_to(music_root) or not music.is_file(): raise ValueError("Invalid track")
         with music.open("rb") as f: settings["music_digest"]=hashlib.file_digest(f,"sha256").hexdigest()
     if settings["STUDIO_SFX_ENABLED"]=="true": settings["sfx_rules"]=studio_sfx.load_rules(ROOT/"licensed_sfx")
-    rules=pronunciation(job)
+    rules={**pronunciation(job),**plan.get("pronunciation",{})}
+    if plan:settings.update(plan=plan,consents=voice_checks)
+    if os.getenv("STUDIO_TTS_ENGINE"):settings.update(engine=os.environ["STUDIO_TTS_ENGINE"],language=os.getenv("STUDIO_LANGUAGE","ta"))
     if rules: settings['pronunciation']=rules
     check_render_identity(job,render_identity(text,settings))
-    duration=synthesize(text,job,rules) if not (job/"audio.mp3").exists() else None
+    duration=synthesize(text,job,rules,plan,ctx) if not (job/"audio.mp3").exists() else studio_sfx.duration(job/"audio.mp3")
+    ctx["recaps"]=(ctx["recaps"]+[{"episode":number,"recap":plan.get("summary") or text[-500:]}])[-8:]
+    atomic(job/"universe.json",json.dumps(ctx,ensure_ascii=False).encode())
+    receipt={"consents":voice_checks,"engine":os.getenv("STUDIO_TTS_ENGINE") or "remote",
+             "model":os.getenv("STUDIO_LLM_MODEL"),"revision":settings["STUDIO_TTS_REVISION"],
+             "duration":duration,"plan":render_identity("",plan),"universe":file_digest(job/"universe.json")}
+    atomic(job/"production.json",json.dumps(receipt).encode())
     report=audio_qa(text,job)
     atomic(job/"qa.json",json.dumps(report,indent=2).encode())
-    state(job,status="review",duration_seconds=duration,qa=report,continuity=continuity,originality=originality,artifacts=artifact_hashes(job))
+    state(job,status="review",duration_seconds=duration,qa=report,continuity=continuity,originality=originality,artifacts=artifact_hashes(job),receipt=file_digest(job/"production.json"))
 def publish(job):
     """Operator must explicitly approve listening/continuity QA before release."""
     if os.getenv("STUDIO_PUBLISH_ENABLED")!="true":
@@ -355,6 +386,14 @@ def publish(job):
         raise ValueError("Narration needs passing continuity QA")
     if not matches(job,review): raise ValueError("Reviewed artifacts changed or need fresh QA")
     if meta.get("original") is not True or not meta["story_id"].startswith("own-"): raise ValueError("Not original")
+    if not review.get("receipt") or review["receipt"]!=file_digest(job/"production.json"):
+        raise ValueError("Fresh render receipt required")
+    receipt=json.loads((job/"production.json").read_text())
+    plan=universe.read_plan(job)
+    if receipt["engine"]=="espeak":raise ValueError("Preview voice cannot be released")
+    if (receipt["plan"]!=render_identity("",plan) or receipt["universe"]!=file_digest(job/"universe.json")
+            or receipt["consents"]!=universe.voices(plan,universe.context(job,plan))):
+        raise ValueError("Plan, universe or voice consent changed")
     key=os.environ["SOURCE_MANIFEST_KEY"]
     if len(key)<32: raise ValueError("Configure manifest signing key")
     audio=job/"audio.mp3";digest=hashlib.sha256(audio.read_bytes()).hexdigest()
@@ -380,6 +419,7 @@ def publish(job):
                 register_original(db)
     atomic(job/"approved.sha256",review["artifacts"]["script"].encode())
     atomic(job/"approved.audio.sha256",digest.encode())
+    atomic(job/"canon.sha256",receipt["universe"].encode())
     atomic(job/"approved",b"approved\n")
     state(job,status="published")
 def loop():

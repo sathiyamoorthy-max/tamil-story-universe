@@ -326,6 +326,17 @@ async function showStudioJob(job, canPublish) {
       catch(e) { status.textContent=e.message; }
     }
     if(edit) extra.append(button('Save draft',()=>change('edit',{script:script.value})));
+    if(edit && entry.status!=='draft') extra.append(button('Archive render and return to draft',()=>{
+      if(confirm('Keep the script and archive the current audio and video?'))change('rerender');
+    }));
+    if(entry.status==='draft'){
+      const details=el('details',''), summary=el('summary','Story continuity, voices and pronunciation');
+      const [planLabel,plan]=labelledField('Chapter plan (JSON)','textarea',JSON.stringify(entry.plan||{},null,2));
+      plan.rows=12;
+      details.append(summary,el('p','Use day, characters, cast, dialogue, summary, plan, pronunciation and speed. Give one cue for each quoted line.'),planLabel,
+        button('Save chapter plan',()=>{try{change('plan',{plan:JSON.parse(plan.value)})}catch{status.textContent='Check the JSON syntax.'}}));
+      extra.append(details);
+    }
     if(entry.status==='draft') extra.append(button('Queue narration',async()=>{
       if(script.value!==entry.script) {
         try { await post(url,{operation:'edit',script:script.value}); }

@@ -422,7 +422,10 @@ def owner_studio_change(sid,number):
         abort(403)
     try:
         job=studio.find_job(sid,number)
-        studio.transition(job,op,v.get("script"))
+        if op=="plan":
+            import universe
+            universe.save(job,v.get("plan"))
+        else:studio.transition(job,op,v.get("script"))
         return studio.job_details(job)
     except LookupError:abort(404)
     except (ValueError,FileNotFoundError) as e:return {"error":str(e) if isinstance(e,ValueError) else "Studio artifact unavailable"},400

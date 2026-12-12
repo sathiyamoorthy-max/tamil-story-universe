@@ -5,6 +5,14 @@ import re
 VOICES={"narration":("Jaya","calm expressive narration"),"dialogue":("Kavitha","natural conversation"),
         "question":("Kavitha","curious conversation"),"urgent":("Kavitha","animated urgent conversation")}
 def description(profile):
+    if isinstance(profile,str) and ":" in profile:
+        from universe import EMOTIONS
+        voice,emotion=profile.split(":",1)
+        if voice not in ("male","female") or emotion not in EMOTIONS:raise ValueError("Invalid stock voice")
+        import os
+        speaker=os.getenv("STUDIO_TAMIL_"+voice.upper(), "Jaya" if voice=="female" else "")
+        if not re.fullmatch("[A-Za-z ]{2,40}",speaker):raise ValueError("Configure verified Tamil speaker name")
+        return f"{speaker}'s {voice} voice delivers {emotion} Tamil dialogue with clear speech and no background noise."
     if profile not in VOICES: raise ValueError("Unknown voice profile")
     speaker,style=VOICES[profile]
     return f"{speaker}'s voice delivers {style} in Tamil, at a moderate pace, with very clear audio and no background noise."
