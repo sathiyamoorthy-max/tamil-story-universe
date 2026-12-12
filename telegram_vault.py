@@ -1,4 +1,5 @@
 """Authorized Telegram audio vault. No history scraping or protected-source copying."""
+import gateway
 import os,re,json,time,hashlib,unicodedata,urllib.request,io,subprocess
 from pathlib import Path
 LIMIT=20*1024*1024
@@ -12,6 +13,8 @@ def init_vault(db):
     init_intake(db)
     from intake_ops import init_ops
     init_ops(db)
+    import delivery
+    delivery.init(db)
 def norm(s):
     return " ".join(unicodedata.normalize("NFKC",s).casefold().split())
 def config():
@@ -76,7 +79,7 @@ def parse_source(caption,aliases,chat,common,db=None):
         if m and 1<=int(m[1])<=1000000:
             return owner,int(m[1])
     return parse(caption,aliases)
-def enqueue(db,m):
+def enqueue(db,m,*,delivery_sha=None):
     chat=str(m.get("chat",{}).get("id",""))
     if not source_config(chat,db): return False
     audio=m.get("audio") or m.get("video") or m.get("document") or {}
@@ -87,22 +90,25 @@ def enqueue(db,m):
     size=audio.get("file_size",0)
     protected=bool(m.get("has_protected_content") or m.get("chat",{}).get("has_protected_content"))
     with db:
+        if delivery_sha:
+            db.execute("UPDATE deliveries SET message=?,state='sent' WHERE digest=?",(m["message_id"],delivery_sha))
         db.execute("INSERT OR IGNORE INTO telegram_inbox(chat,message,caption,file_id,file_unique,size,protected) VALUES(?,?,?,?,?,?,?)",(chat,m["message_id"],caption[:1000],audio["file_id"],audio["file_unique_id"],size if type(size)==int else 0,int(protected)))
         db.execute("INSERT OR IGNORE INTO vault_media_kind VALUES(?,?,?)",(chat,m["message_id"],kind))
     return True
 def api(method,**data):
     token=os.environ["TELEGRAM_BOT_TOKEN"]
-    req=urllib.request.Request("https://api.telegram.org/bot"+token+"/"+method,data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
-    with urllib.request.urlopen(req,timeout=25) as r: obj=json.load(r)
+    req=urllib.request.Request(gateway.base()+"/bot"+token+"/"+method,data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
+    with gateway.request(req,timeout=25) as r: obj=json.load(r)
     if not obj.get("ok"): raise RuntimeError("Telegram API rejected")
     return obj["result"]
 def fetch_audio(file_id,call=api):
     obj=call("getFile",file_id=file_id)
+    if gateway.base()!=gateway.CLOUD:return gateway.local_file(obj)
     path=obj.get("file_path","")
     if not isinstance(path,str) or not re.fullmatch(r"[a-zA-Z0-9_./-]+",path) or path.startswith("/") or ".." in path.split("/"): raise ValueError("Invalid Telegram file path")
     if obj.get("file_size",0)>LIMIT: raise ValueError("Telegram cloud download limit")
     url="https://api.telegram.org/file/bot"+os.environ["TELEGRAM_BOT_TOKEN"]+"/"+path
-    with urllib.request.urlopen(url,timeout=40) as r: data=r.read(LIMIT+1)
+    with gateway.request(url,timeout=40) as r: data=r.read(LIMIT+1)
     if not data or len(data)>LIMIT: raise ValueError("Invalid audio size")
     return data
 def inspect_audio(data):
@@ -122,7 +128,7 @@ def resolve_import(db,row):
     owned=resolve(db,row)
     vault,_=config();entry=source_config(row["chat"],db) if not owned else None
     if not vault or (not owned and not entry): raise ValueError("Source not approved")
-    if row["size"]>LIMIT: raise ValueError("File exceeds cloud limit")
+    if row["size"]>gateway.limit(): raise ValueError("File exceeds cloud limit")
     sid,n=owned or parse_source(row["caption"],entry["aliases"],row["chat"],vault,db)
     vault=storage_target(vault,sid,row["chat"],db)
     if row["protected"] and row["chat"]!=vault: raise ValueError("Protected external source; request publisher delivery")
@@ -135,6 +141,8 @@ def copy_into_vault(db,row,kind,route,digest,fingerprint,call):
     from intake_ops import reserve_copy
     sid,n,vault,owned=route
     def revalidate():
+        from delivery import verify_received
+        verify_received(db,row,sid,kind,n,digest)
         if resolve_import(db,row)!=route:
             raise ValueError("Source or storage changed; review required")
     if not reserve_copy(db,row,kind,sid,n,digest,fingerprint,vault,revalidate):
@@ -181,6 +189,7 @@ def index_copy(db,row,kind,sid,n,sha,mime,pcm,vault,mid):
         db.execute("INSERT INTO video_assets VALUES(?,?,?,?,?,?,?)",(sid,n,sha,row["file_id"],row["file_unique"],vault,mid))
     db.execute("INSERT OR IGNORE INTO episode_events VALUES(?,?,?)",(sid,n,int(time.time())))
     complete_copy(db,row)
+    db.execute("UPDATE deliveries SET state='stored' WHERE archive=? AND message=? AND digest=?",(row["chat"],row["message"],sha))
 
 def reconcile_copy(db,actor,chat,message,archive_message,download=None,probe=None):
     """Complete an uncertain copy using an independently received approved archive post."""
@@ -250,5 +259,4 @@ def playback(db,sid,n,sha):
     from media_controls import historical_route,visible
     if not row or not historical_route(db,sid,row["vault_chat"],vault) or not visible(db,sid,"audio",n): raise ValueError("Vault item missing or hidden")
     data=fetch_audio(row["file_id"])
-    if hashlib.sha256(data).hexdigest()!=sha: raise ValueError("Vault audio checksum mismatch")
-    return io.BytesIO(data)
+    return gateway.verified(data,sha)

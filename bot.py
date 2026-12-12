@@ -1,4 +1,5 @@
 """Telegram long-polling storefront. Stars prices explicitly configured by operator."""
+import gateway
 import os,json,time,uuid,urllib.request
 from pathlib import Path
 from store import connect,init,settle,refund,allowed
@@ -31,8 +32,8 @@ from chat_protection import outgoing,protect_for
 
 def call(method,**data):
     data=outgoing(method,data)
-    req=urllib.request.Request("https://api.telegram.org/bot"+TOKEN+"/"+method,data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
-    with urllib.request.urlopen(req,timeout=40) as r: result=json.load(r)
+    req=urllib.request.Request(gateway.base()+"/bot"+TOKEN+"/"+method,data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
+    with gateway.request(req,timeout=40) as r: result=json.load(r)
     if not result["ok"]: raise RuntimeError(method)
     return result["result"]
 def offer_callback(c,q):

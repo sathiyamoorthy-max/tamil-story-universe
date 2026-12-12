@@ -1,6 +1,7 @@
 """Optional dedicated subscriber announcement channel and opt-in renewal reminders.
 The channel must contain announcements only, not protected media.
 """
+import gateway
 import hashlib,os,time,json,urllib.request,logging
 LOG=logging.getLogger(__name__)
 
@@ -76,7 +77,7 @@ def reminders(db,call,now=None):
         except Exception:LOG.warning("Renewal reminder unconfirmed")
 def telegram_call(method,**data):
     token=os.environ["TELEGRAM_BOT_TOKEN"]
-    req=urllib.request.Request("https://api.telegram.org/bot"+token+"/"+method,data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
-    with urllib.request.urlopen(req,timeout=15) as r:obj=json.load(r)
+    req=urllib.request.Request(gateway.base()+"/bot"+token+"/"+method,data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
+    with gateway.request(req,timeout=15) as r:obj=json.load(r)
     if not obj.get("ok"):raise RuntimeError("Telegram operation rejected")
     return obj["result"]

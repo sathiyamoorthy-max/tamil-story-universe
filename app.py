@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from telegram_auth import authenticate
 from features import recommendations, support_answer
 from rewards import balance,redeem,claim_promo
+import gateway
 import email_auth
 import sms_auth
 import local_assistant
@@ -663,7 +664,7 @@ def watch(sid,number):
         try:media=video_library.playback(c,sid,number)
         except (ValueError,OSError,RuntimeError):abort(503)
         if not media_allowed(c,uid,sid,"video",number,preview):abort(403)
-    return protected_media(send_file(media,mimetype="video/mp4",conditional=True,as_attachment=False,download_name="episode.mp4"),uid,sid,"video",number,preview)
+    return protected_media(gateway.response(media,"video/mp4","episode.mp4"),uid,sid,"video",number,preview)
 @app.get("/api/admin/vault")
 def vault_report():
     staff("reports")
@@ -693,7 +694,7 @@ def listen(sid,number):
                 fmt=c.execute("SELECT mime FROM vault_audio_format WHERE story_id=? AND number=?",(sid,number)).fetchone()
                 if not media_allowed(c,uid,sid,"audio",number,preview): abort(403)
         except (ValueError,OSError,RuntimeError): abort(503)
-        return protected_media(send_file(audio,mimetype=fmt[0] if fmt else "audio/mpeg",conditional=True,as_attachment=False,download_name="episode.m4a" if fmt and fmt[0]=="audio/mp4" else "episode.mp3"),uid,sid,"audio",number,preview)
+        return protected_media(gateway.response(audio,fmt[0] if fmt else "audio/mpeg","episode.m4a" if fmt and fmt[0]=="audio/mp4" else "episode.mp3"),uid,sid,"audio",number,preview)
     p=(MEDIA/row["path"]).resolve()
     if not p.is_relative_to(MEDIA) or not p.is_file(): abort(404)
     return protected_media(send_file(p,mimetype="audio/mpeg",conditional=True,as_attachment=False),uid,sid,"audio",number,preview)

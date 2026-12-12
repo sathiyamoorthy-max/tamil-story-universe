@@ -1,3 +1,4 @@
+import gateway
 """Owner-only intake of lawfully delivered, unprotected media. No upstream account access."""
 import re,time
 from chat_protection import owner_chat
@@ -39,7 +40,7 @@ def queue(db,uid,sid,m):
     media=m.get("audio") or m.get("video") or m.get("document") or {}
     if not media.get("file_id") or not media.get("file_unique_id"):raise ValueError("Send an audio or video file.")
     size=media.get("file_size",0)
-    if type(size)!=int or size<0 or size>LIMIT:raise ValueError("File exceeds the current 20 MB limit.")
+    if type(size)!=int or size<0 or size>gateway.limit():raise ValueError("File exceeds the configured Bot API limit.")
     kind="video" if m.get("video") or str(media.get("mime_type","")).startswith("video/") or str(media.get("file_name","")).lower().endswith(".mp4") else "audio"
     if not m.get("audio") and not m.get("video") and not str(media.get("mime_type","")).startswith(("audio/","video/")) and not str(media.get("file_name","")).lower().endswith((".mp3",".m4a",".mp4")):
         raise ValueError("MP3, M4A or MP4 required.")

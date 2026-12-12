@@ -1,0 +1,14 @@
+# Use only with a separately provisioned official telegram-bot-api --local daemon.
+x-files: &files
+  - story-data:/data
+  - ${BOT_MEDIA_MOUNT:?Set private Bot API media directory}:${BOT_MEDIA_MOUNT}:ro
+services:
+  catalogue:
+    volumes: *files
+  bot:
+    volumes: *files
+  worker:
+    volumes:
+      - story-data:/data
+      - ${BOT_MEDIA_MOUNT}:${BOT_MEDIA_MOUNT}:ro
+      - ${SIGNED_EXPORT_MOUNT:?Set private export directory}:/exports:ro

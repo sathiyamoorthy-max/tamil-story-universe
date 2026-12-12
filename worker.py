@@ -1,4 +1,5 @@
 """Trusted local inbox ingestion and daily SQLite backup. Never scrapes third parties."""
+import gateway
 import os,time,json,sqlite3,logging,hashlib,urllib.request,tempfile
 from contextlib import closing
 from datetime import datetime
@@ -53,9 +54,9 @@ def notify(db):
         with db:
             claimed=db.execute("INSERT OR IGNORE INTO episode_notices VALUES(?,?,?)",(uid,sid,num)).rowcount
         if not claimed: continue
-        req=urllib.request.Request("https://api.telegram.org/bot"+token+"/sendMessage",data=json.dumps({"chat_id":uid,"text":row["title"]+" — new episode "+str(num)+" is available in your library."}).encode(),headers={"Content-Type":"application/json"})
+        req=urllib.request.Request(gateway.base()+"/bot"+token+"/sendMessage",data=json.dumps({"chat_id":uid,"text":row["title"]+" — new episode "+str(num)+" is available in your library."}).encode(),headers={"Content-Type":"application/json"})
         try:
-            with urllib.request.urlopen(req,timeout=10) as r:
+            with gateway.request(req,timeout=10) as r:
                 if not json.load(r).get("ok"): raise RuntimeError("Rejected")
         except Exception: logging.warning("Notice delivery not confirmed")
         time.sleep(.1)
@@ -73,9 +74,9 @@ def promotion(db):
         claimed=db.execute("INSERT OR IGNORE INTO promotion_log VALUES(?)",(now.date().isoformat(),)).rowcount
     if not claimed: return
     text="Tamil Story Universe — available stories\n"+"\n".join(r["title"]+" • ₹"+str(r["price"])+" reference price" for r in rows)+"\nPurchase via our Telegram bot; final payment price in Stars."
-    req=urllib.request.Request("https://api.telegram.org/bot"+token+"/sendMessage",data=json.dumps({"chat_id":channel,"text":text}).encode(),headers={"Content-Type":"application/json"})
+    req=urllib.request.Request(gateway.base()+"/bot"+token+"/sendMessage",data=json.dumps({"chat_id":channel,"text":text}).encode(),headers={"Content-Type":"application/json"})
     try:
-        with urllib.request.urlopen(req,timeout=15) as response:
+        with gateway.request(req,timeout=15) as response:
             if not json.load(response).get("ok"): raise RuntimeError("Promotion rejected")
     except Exception: logging.warning("Promotion not confirmed; check channel before retry")
 def tick():
@@ -96,6 +97,10 @@ def tick():
                 except FileExistsError:pass
             finally:tmp.unlink(missing_ok=True)
             for old in sorted(backups.glob("*.db"))[:-14]:old.unlink(missing_ok=True)
+        try:
+            import delivery
+            delivery.tick(db)
+        except Exception:logging.warning("Bridge configuration held")
         try: vault_tick(db)
         except Exception: logging.warning("Telegram vault configuration held")
         try:
