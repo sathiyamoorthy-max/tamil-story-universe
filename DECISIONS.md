@@ -11,3 +11,7 @@
 ## 2026-12-12
 
 Keep SQLite for one host. Persist retry deadlines in a side table to preserve existing inbox column order. Limit automatic retry to transient errors while the row remains queued. Keep uncertain external outcomes reserved. Display Stars directly until verified merchant settlement data exists. Use whole-word pronunciation rules without rewriting the source manuscript. Preserve manual subtitle review.
+
+## 2026-12-12 • integration boundaries
+
+Keep one SQLite grant authority. Separate the INR ledger, website host and provider callback from Stars. Choose a read-only mounted official Bot API directory for large files. Retain unresolved sends for human evidence to avoid duplicate publication. Use explicit character facts with expected previous values, separate manual voice consent and preview-only CPU speech. The model host is independent from the store. Count supervised production work per India day.

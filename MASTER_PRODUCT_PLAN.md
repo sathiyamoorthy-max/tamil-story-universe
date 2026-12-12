@@ -64,3 +64,7 @@ Original Story Studio is a first-class product line alongside authorized distrib
 ## 2026-12-12 checkpoint
 
 See [candidate status](PROJECT_STATUS.md), [remaining P0–P5 work](TODO.md) and [verification](TEST_REPORT.md). Keep customer deployment on hold pending the recorded external checks.
+
+## December 12 review handoff
+
+Use [the current matrix](PROJECT_STATUS.md) to distinguish implemented code, local verification and external acceptance across sections 1–25. Keep the independent website host separate from Telegram. Both rely on the same grants and protected playback. No approval for live use is implied.

@@ -47,3 +47,12 @@ See [project status](PROJECT_STATUS.md), [remaining work](TODO.md) and [test rep
 - [ ] Verify unchanged build recipe in CI, ARM64 staging runner and restoration on a private volume.
 - [ ] Verify authorized Telegram delivery and revocation, Stars reconciliation and original Tamil model quality before enabling each service.
 - [ ] Review unresolved scope in TODO.md before approving any deployment.
+
+## Integrated candidate follow-up
+
+- [x] Verified 9bdc5c1 baseline and preserved the independent bot.
+- [x] Tested signed export to mocked archive, local large ranges, backup blob and revocation.
+- [x] Tested 13-minute Tamil CPU speech with recovery, BGM and effects, plus real FFmpeg video and vertical clip.
+- [x] Tested standalone website, Mini App, mock payment verification, role gates, refund and campaign uncertainty.
+- [ ] Review GitHub checks at the exact PR tip and approve the release separately.
+- [ ] Complete external staging tests listed in TODO.md. No live switches, merge or Oracle deployment until authorized.

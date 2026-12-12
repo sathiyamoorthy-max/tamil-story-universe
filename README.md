@@ -6,3 +6,7 @@ Tamil-first Telegram catalogue, subscriptions, authorized private media and orig
 - [Architecture](ARCHITECTURE.md), [security review](SECURITY_AUDIT.md) and [Oracle runbook](DEPLOYMENT.md)
 - [வாடிக்கையாளர் வழிகாட்டி](USER_GUIDE.md), [உரிமையாளர் வழிகாட்டி](OWNER_GUIDE.md) and [AI Studio guide](AI_STUDIO_GUIDE.md)
 - [Release checklist](RELEASE_CHECKLIST.md) and [remaining work](TODO.md)
+
+## Integrated candidate • December 12
+
+Start with [release status](PROJECT_STATUS.md), [the operator guide](RC_GUIDE.md), [model evaluation](MODEL_REVIEW.md) and [test evidence](TEST_REPORT.md). Deployment is on hold.

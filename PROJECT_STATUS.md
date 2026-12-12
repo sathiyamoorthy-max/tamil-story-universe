@@ -1,3 +1,19 @@
+# Integrated review candidate • 2026-12-12 • second increment
+
+**Code review ready. Production on hold.** Work continued from verified PR #2 and owner-auto-route-intake at 9bdc5c1. The previous status sections below are historical. No changes to Bot-copy-, main, actual customer databases or external accounts.
+
+| Master sections | Implemented in the combined codebase | Outstanding acceptance |
+|---|---|---|
+| 1–4 | Existing authorized delivery plus signed batch bridge, local Bot API, direct range streams, checksums and file-backed backup | Actual upstream export, channel rights, API migration, cache quota and large-file load at target size |
+| 5–8 | Shared player and library, website sign-in, independent hosted order flow, provider verification, dual review, expiry, dashboard, sales and queue evidence | Merchant webhook trials, disputes, real refunds, additional package types and richer management |
+| 9–11 | Original outline, structured facts and recaps, casting, pronunciation, consent records, chapter import, audio recovery and QA gates | Real Tamil LLM, neural voices, trained reviewer, long-series validation and ASR |
+| 12–14 | Prompt and seed reuse, image adapter, cached scene renders, ASR cues, landscape and vertical output, short clips and controlled audio release | Actual checkpoint, consistency review, animated scene generation and fully automatic vault publication |
+| 15–17 | Platform adapters, owner schedule, metrics entry, INR goal, Tamil catalogue, registration, search and protected first-party playback | Provider approvals, automatic analytics, audience retention, token refresh and first-party merchant test |
+| 18–21 | SQLite additions, recovery tests, storage checks, worker quotas, private mounts and Docker validation | ARM64 execution, staging restore, real failure drills, external monitoring and operator review |
+| 22–25 | One branch, updated guides, model review, test evidence and continuation backlog | Review and separate deployment authorization |
+
+Use [owner setup](RC_GUIDE.md), [Studio](AI_STUDIO_GUIDE.md), [test results](TEST_REPORT.md), [security](SECURITY_AUDIT.md), [deployment](DEPLOYMENT.md) and [remaining work](TODO.md).
+
 # 2026-12-12 review candidate
 
 **Hold production.** Based on the verified open PR #2 head `7b9d45cb1a4542143aa35614c5da57e6fcb13793`. The fetched main and the two all-in-one branches were ancestors, respectively 8, 23 (media-payment-v2) and 42 (review-video) commits behind. No parallel entitlement store or original-bot code was introduced. Earlier status entries describe previous builds.

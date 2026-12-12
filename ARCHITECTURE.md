@@ -37,3 +37,11 @@ See [deployment](DEPLOYMENT.md), [security review](SECURITY_AUDIT.md) and [remai
 SQLite remains the authority. Each worker reads up to five due rows using the existing state index. The additive `intake_backoff` table uses the inbox composite key. A short immediate transaction checks queue state and due time. The reservation transaction repeats this check before external copying. Multiple workers can still download the same file, but only a reserved worker may issue the copy. Changing state away from queued or paused clears the timer via a trigger. No payment data is migrated.
 
 The owner queue uses descending rowid keyset pagination for live browsing. Restart from newest after database maintenance. Sales are computed from reviewed activation cohorts joined to refunds. The inbox groups unrevoked grants by customer and exact scope for expiry planning. A combo and an individual pass are different scopes. This count does not predict unique churn.
+
+## December 12 additions
+
+The main process accepts Telegram updates through a single official endpoint. The independent signed bridge exports bytes and a signed filename to a provider drop. The worker checks both, takes a SQLite reservation and posts to the protected dedicated archive. Returned identifiers enter the shared Telegram inbox. The temporary API media path is never returned to customers. SHA metadata is bounded in process. Storage capacity belongs to the dedicated daemon.
+
+Two host views share the same Flask service. A website-only email ID is allocated above Telegram's 52-bit range. Separate web_orders and web_refunds tables track INR. Provider verification and two roles activate the same grants and renewal ledger used by the Telegram customer. The website cannot use Telegram checkout or staff endpoints. A campaign job reserves the external attempt before network I/O, preserving uncertainty after crash.
+
+Studio workers use job directory locks and immutable approvals. Original chapters carry a structured snapshot and consent fingerprint. Private image and video jobs share the episode lock. Cached shots reuse a SHA-checked segment. The separate usage database limits distinct jobs across local workers. See [operator setup](RC_GUIDE.md) and [models](MODEL_REVIEW.md).

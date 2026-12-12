@@ -1,3 +1,11 @@
+## 2026-12-12 • second increment
+
+- 41c4604 adds gateway.py, delivery.py, compose.local.yaml, authenticated intake, playback, backup and test changes.
+- b2772b4 adds universe.py, local_voice.py, consent validation, chapter plans and Studio revisions.
+- 196d7fe adds storyboard.py, timed transcripts, reusable video segments and vertical clips.
+- 3cac2c0 adds website.py, website.html, website.js, webshop.py, campaigns.py, shared library workflows and browser/performance scripts.
+- e33e6ec adds operations.py, story_planner.py, Studio quotas, preflight, log limits and offline builds. Get exact paths with git diff --name-status 9bdc5c1..HEAD.
+
 ## 2026-12-12 — PR 2 follow-up
 
 - `telegram_auth.py`, `Dockerfile`, `import_qa.py` harden input handling, non-root file access and ASR transport.

@@ -77,3 +77,64 @@ Use exact, case-sensitive words, up to 250 entries and 32 KiB. Each source word 
 New narration writes `draft.srt` beside the MP3. WAV frame counts distribute the final duration across speech chunks. This is approximate timing. Split long cues, verify line breaks and sync by ear, then copy the reviewed SRT into the approved scene assets and reference its basename in the video manifest's `subtitles` field. No automatic distribution occurs.
 
 All publishing paths, including CLI, require `STUDIO_PUBLISH_ENABLED=true`. Configured ASR and enabled continuity checks must pass. Automatic publication also needs its separate flag and series approvals. Keep both publication flags off during evaluation.
+
+## December 12 follow-up • separate production workers
+
+Run heavy inference outside the storefront. Studio runs under its own Compose profile and shares the protected catalogue and Studio volume. Limit each orchestration worker with STUDIO_CPU_LIMIT and STUDIO_MEMORY_LIMIT. Provision external model memory separately. Distinct chapter, image and video jobs default to 20 each per India day on a single shared filesystem, with a 512 MiB free-space floor. Configure STUDIO_DAILY_CHAPTER_LIMIT, STUDIO_DAILY_IMAGE_LIMIT, STUDIO_DAILY_VIDEO_LIMIT and STUDIO_MIN_FREE_MB. Retries of an identical job reuse its allocation. These counters do not measure inference tokens or money.
+
+### Original Tamil writing
+
+Use a local Ollama endpoint with OLLAMA_URL and STUDIO_LLM_MODEL. Keep the optional paid provider switch off. The following example proposes a Tamil series outline in a new private JSON file. It makes no catalogue change.
+
+```sh
+python story_planner.py brief.txt மர்மம் 8 proposed.json
+```
+
+Review the proposed title, bible, named characters, relationships, locations, timeline, history, rules, factions, artifacts and 1–24 chapter plans. Check originality independently. Copy the reviewed bible and one plan into the owner creation form before AI drafting. The first plan includes the facts. Additional arcs can be prepared separately. Scheduled series can provide a plans object keyed by decimal chapter numbers.
+
+Example episode plan for two quoted lines:
+
+```json
+{
+  "day": 1,
+  "characters": {"நிலா":"படகோட்டி, நீலச் சட்டை","முத்து":"ஆசிரியர்"},
+  "cast": {"நிலா":"female","முத்து":"male"},
+  "narrator":"female",
+  "dialogue":[["நிலா","question"],["முத்து","urgent"]],
+  "pronunciation":{"TSU":"டி எஸ் யூ"},
+  "speed":1.3,
+  "plan":"பழைய படகின் உரிமையாளரை நிலா தேடுகிறாள்."
+}
+```
+
+For a manually edited script use one cue in order per paired English or curly quotation. Omit cues until the quoted passages are known. Supported directions are calm, urgent, question, sad, fear, joy, romantic and action. A provider may interpret them differently. Drafts can be revised. Archive a render and return to draft to change voice without changing the script. Preserve the private revisions folder.
+
+Only sealed approved snapshots carry forward. The next chapter verifies the preceding script and universe, carries forward facts and the latest eight recaps, and rejects backward days and silent fact changes. To advance a character explicitly provide e.g. `{"changes":{"characters/முத்து":["ஆசிரியர்","தலைமையாசிரியர்"]}}`. Use a reviewed summary for the recap or the engine uses the closing passage. Historical chapters from before this feature have no structured snapshot. Seed reviewed facts at the next chapter. Each snapshot has a size limit. Natural-language contradictions still need editorial review and optional model QA.
+
+### Private voice options
+
+- Default remote path uses the configured private TTS endpoint. Verify the Tamil stock speaker names for the specific checkpoint before setting STUDIO_TAMIL_MALE and STUDIO_TAMIL_FEMALE on the voice service. Missing male configuration fails closed. Keep the service private and version the model with STUDIO_TTS_REVISION. The renderer accepts complete PCM16 WAV chunks at a uniform format. Directions and speed are separate. Speed defaults to 1.3 and accepts 0.75–2.
+- CPU preview only. In a separate test virtual environment install espeakng-loader==0.2.4 and run `python tests/tamil_voice.py`. For a private preview worker use STUDIO_TTS_ENGINE=espeak and STUDIO_LANGUAGE=ta, hi or en. The standard application image excludes this optional GPL component. CPU preview artifacts cannot be published. The QA fixture uses synthetic backing tones and repeated Tamil sentences.
+- Custom voices are pre-authorized profiles on a separate private provider. No sample extraction or training is implemented. A cast entry such as custom-actor1 requires STUDIO_CUSTOM_ENABLED, a private HTTPS STUDIO_CUSTOM_URL, STUDIO_CUSTOM_TOKEN of at least 32 characters and a protected STUDIO_CONSENT_REGISTRY JSON file. Map the profile ID to owner, consent_reference, model_revision, expires (Unix seconds), approved true, revoked false and commercial_narration true. A human must verify ownership, permitted uses and consent evidence. The endpoint receives text, voice and emotion and returns WAV. Keep the same registry available to any reviewing service. The application checks expiry, revocation and consent fingerprint before release. Revoke access at the provider too. Previously distributed works require a separate takedown.
+
+### Books, scenes and clips
+
+```sh
+python universe.py 'மணல் கடிகாரம்' bible.txt book.docx --rights 'owned manuscript'
+python storyboard.py own-0123456789abcdef0123 1 scenes.json
+python studio_video.py own-0123456789abcdef0123 1 scenes.json --aspect 9:16 --clip 0 30
+```
+
+The book importer accepts the existing TXT, DOCX, EPUB and text PDF formats. Use standalone headings Chapter 1, அத்தியாயம் ௧ or பாகம் 2. Check section boundaries and remove prefaces before importing. Each chapter becomes a draft and must satisfy size and word limits. Existing episodes are never overwritten. Queue narration after editorial review. Review and seal the previous chapter first. The existing Studio publishes approved audio to the private local library. Publishing Studio video to Telegram still requires the authorized delivery flow.
+
+Use STUDIO_STORYBOARDS_ENABLED for worker polling. An illustration manifest uses operation illustrate, aspect, style, rights_reference and scenes containing name, characters and direction. The prompt incorporates the recorded visual description and a stable style/character seed. Inspect every resulting PNG. Consistent identity is not guaranteed. Failed illustration submissions are held for inspection before another attempt.
+
+A render manifest can use the following structure. Put the reviewed assets in the licensed_images folder. The clip must fit within the final duration.
+
+```json
+{"operation":"render","aspect":"9:16","rights_reference":"original assets","images_reviewed":true,
+ "scenes":[{"image":"harbour.png","motion":"push","end_seconds":12},{"image":"shore.png","motion":"pull"}],
+ "subtitles":"reviewed.srt","clip":[0,20]}
+```
+
+Use 16:9 without clip for full landscape output. Motion options are still, push and pull. These are camera moves over stills. Cached scene segments are SHA-checked on reuse. After changes, review timing and available disk before rendering again. Aligned.srt (actual filename `aligned.srt`) uses ASR segment timestamps when available. Correct transcription, Tamil line breaks and sync before using it. The draft timing fallback uses WAV lengths. Inspect short clips before any promotional scheduling. No automatic public posting.

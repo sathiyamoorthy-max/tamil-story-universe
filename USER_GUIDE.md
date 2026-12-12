@@ -10,3 +10,9 @@
 ## Delayed episodes and payment reviews
 
 If a release is missing, reopen the story and check available episode numbers. Report the story, format and episode to Support. For a pending order, check Account before buying again. Give Support the order reference only. Never share a Telegram login code, session or card details. A screenshot cannot activate access.
+
+## இணையதளத்தில் கதைகளைக் கேட்பது
+
+இணையதளம் செயல்படுத்தப்பட்ட பிறகு முகப்பில் கதை, ஆசிரியர் அல்லது வகையைத் தேடலாம். ஏற்கெனவே Telegram வழியாக வாங்கியிருந்தால் முதலில் அதே கணக்கில் மின்னஞ்சலை இணைக்கவும். பிறகு இணையதளத்தில் **உள்நுழைய** என்பதைத் தேர்ந்தெடுக்கவும். தனியாகப் பதிவு செய்தால் புதிய கணக்கு உருவாகும். பழைய வாங்குதல்கள் அதில் தானாகச் சேராது.
+
+மின்னஞ்சலில் வரும் ஆறு இலக்கக் குறியீட்டை பத்து நிமிடங்களுக்குள் உள்ளிடவும். **என் நூலகம்** பகுதியில் கேட்கும் இடத்திலிருந்து தொடரலாம். **கணக்கு → சந்தாக்கள் மற்றும் கட்டணங்கள்** பகுதியில் இணையதள ஆர்டர்களையும் காலாவதித் தேதிகளையும் பார்க்கலாம். கட்டண நிலை தெளிவில்லையெனில் மீண்டும் செலுத்தாமல் ஆதரவை அணுகவும். பொதுக் கணினியில் பயன்படுத்திய பின் வெளியேறவும்.

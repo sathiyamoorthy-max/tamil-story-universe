@@ -1,3 +1,14 @@
+# Open work after e33e6ec
+
+Use this list before the historical backlog below. Retain the existing implementations and verify their boundaries.
+
+- P0. Verify target ARM64 runner, HTTPS, credentials, secrets access, restore from a real separate volume, reboot, disk alerts and service incident response. Verify sessions, intake and ledger continuity on a scrubbed staging copy. Never send customer data into test fixtures.
+- P1. Provision authorized producer export, private daemon and read-only media mounts. Prove getFile and file URI handoff, rate limits, protected delivery, seek under concurrent load, 512 MiB or larger staging, monitoring and failure reconciliation. Add bridge exception UI, automatic approved-source discovery and fuzzy audio similarity. Confirm per-source fairness on large drops.
+- P2. Exercise genuine Stars and Razorpay sandbox accounts including duplicate, hold, refund, dispute, expired link and missed webhook recovery. Build automated provider reconciliation, optional trials, gifts, advance-episode and yearly plans. Do not combine Stars with INR.
+- P3. Load verified Tamil model weights. Review natural voices, narrator names, pronunciation of mixed-language numbers, quality and cost. Verify custom-provider consent withdrawal, provider revisions and historical takedown handling. Stress-test 1,000 chapters, retrospective canon changes and full book approvals. Cartoontamilan requires documented access or owned exports.
+- P4. Validate real images, reference-guided consistency, shot motion, ASR timing, full-length video and reviewed automated video delivery. Test each platform in isolation. Add performance retrieval, refresh tokens, calendar automation from episode events and robust upload-session resumption.
+- P5. Deploy a staging domain only after authorization. Test real SMTP, SMS, cross-device identity linking and accessibility. Add conversion and cohort reporting with explicit consent, versioned client API, Android client and optional partner integrations. No official partner credentials supplied.
+
 ## 2026-12-12 handoff
 
 Covered here: bounded transient download retry, historical queue pages, payment decision logs, expiry indicators, initial pronunciation dictionary and chunk-timed draft SRT. Remove the basic dictionary from prior pending scope. Remaining work includes editing rules in the owner UI, regenerating unchanged scripts with fresh voices, word-level subtitle alignment, long-form listening tests, rights-approved publishing adapters, staging operations and the P0–P5 items below. No upstream private histories or account automation are required.

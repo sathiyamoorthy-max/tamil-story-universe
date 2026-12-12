@@ -1,3 +1,38 @@
+# Verification • 2026-12-12 • integrated candidate e33e6ec
+
+Earlier reports below are historical. At the start, verified GitHub PR #2 and fetched development head both resolved to 9bdc5c1. All 102 baseline tests passed. No production data, live provider accounts, model billing or customer publication were used.
+
+| Test | Actual local observation |
+|---|---|
+| Python 3.12 | 116 automated tests passed in 8.199 s. Covers audio/video verification, intake overlap, signed bridge, uncertain copies, restart, grant isolation, payment review, refund, staged restore and migrations. |
+| Security | pip-audit --strict -r requirements.txt returned no known vulnerabilities for the resolved application requirements. Python compileall, Node syntax, individual bash -n checks, diff whitespace and static scan passed. Optional AI environments, OS and external services remain separate review items. |
+| Mini App | Real Chromium with signed fixtures and mocked Telegram JS. 390×844 and 1280×900. Playback, activity report, owner chapter plan save/reload, draft, import paging and guest denials passed. |
+| Website | Chromium 390×844. Rendered Tamil title pages, registration with an isolated email sink, session, denied guest access, blocked Telegram checkout on web, disabled web checkout, subscription view and logout passed. No real email was sent. |
+| Large media | FFmpeg generated a 32,421,365-byte lossless H.264 MP4. Decode and SHA 1.296 s. Forty verified 64 KiB Flask ranges with four clients, median 19.32 ms and p95 34.63 ms. Python peak RSS 42,192 KiB. Remote blob checksum copy passed. Revocation returned HTTP 403. Local data and mocked getFile, no external transfer. |
+| Catalogue | In-process authenticated test with 1,200 added stories and 12,000 episodes. Twenty requests after warm-up. Median / p95 19.0 / 25.7 ms serial, 193.1 / 255.4 ms with four clients. Excludes network and media delivery. |
+| Tamil voice | CPU eSpeak NG male and female variants generated speech from Tamil text. The interruption fixture resumed without rewriting the first WAV. 55 chunks produced 792.24 s at configured 1.3 speed with synthetic backing and effects. MP3 stage 61.68 s wall time including the deliberate interruption. Python peak RSS 29,212 KiB excludes child FFmpeg processes. M4A export 12,840,065 bytes. Repeated QA prose does not establish natural narration quality. |
+| Visual tools | Real FFmpeg encoded and validated landscape and portrait H.264/AAC with Tamil SRT plus a one-second vertical clip. Mock image endpoint returned a generated solid PNG. No diffusion inference. |
+| External protocols | Mocked Telegram, merchant, social and language model responses. Rejected mismatched prices, duplicate activation, invalid signatures, stale canon and revoked consent. Live provider schemas and delivery require staging. |
+| Docker | Local Compose smoke passed with compose.offline.yaml, previously downloaded trusted wheels, and the checked-in recipe. Catalogue and worker healthy, anonymous HTTP 401, seeded database checks and restart passed. This run preceded the last outline form change. CI runs the online recipe at the PR commit. Local mount overlay validated with fixture paths. Python 3.12 slim manifest advertises linux/arm64/v8. No actual ARM64 or Oracle execution. |
+
+### Reproduce in an isolated checkout
+
+Install requirements.txt, Node, FFmpeg, Noto Tamil fonts, Chromium, Playwright, pip-audit and optional espeakng-loader==0.2.4. Set TSU_TEST_CHROMIUM to the Chromium executable. Do not load real secrets. Run the following in the repository root.
+
+```sh
+python -m compileall -q .
+python -m unittest -v
+python tests/miniapp_smoke.py
+python tests/website_smoke.py
+python tests/large_media.py
+python tests/tamil_voice.py
+pip-audit --strict -r requirements.txt
+node --check website.js
+git diff --check
+```
+
+Run bash smoke_test.sh only in an isolated checkout without .env and with no existing tsu-smoke project. Its teardown deletes its disposable volume. GitHub Actions is the authoritative per-commit online build record.
+
 # Verification — 2026-12-12
 
 The following observations supersede the older local baseline below.

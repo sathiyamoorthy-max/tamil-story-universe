@@ -30,3 +30,15 @@ The original Bot-copy- code includes user-session, clone, external interaction a
 ### Local static checks
 
 Parsed 122 Python files with the standard AST parser. No direct eval/exec calls or literal shell=True calls matched the check. Scanned tracked files plus the new test for Telegram bot-token structure, PEM private-key headers and classic GitHub personal-token patterns. No matches. This narrow check does not cover arbitrary secrets, dynamic calls or repository history.
+
+## December 12 follow-up • targeted assessment
+
+Local checks covered signed delivery, symlink rejection, file limits, data integrity, queue idempotency, host isolation, one-time codes, staff separation, provider amount mismatch, signature rejection, refund replay and consent revocation. The first-party web identity range is reserved separately. Telegram and Twilio transports reject redirects. Explicit provider allowlists and private file roots are deployment trust boundaries. Production approvals and external account changes were excluded.
+
+Remaining risks and controls:
+
+- Restrict volumes to isolated writers. The file-backed gateway assumes a trusted local API daemon and immutable exports. Enforce host quotas. A local administrator can change files, logs or consent records. Never log bot paths or allow shared unrelated directories.
+- Require HTTPS and reject arbitrary Host headers at the proxy. Rate-limit registration and redemption. Link existing accounts before signup. Verify SMTP authentication, cookie behavior and OTP expiry in the actual webviews.
+- Independently verify merchant account, amount fields, signature secret rotation and callback behavior under replay and outage. An unconfirmed hosted link needs manual review. Refund events fail closed on access. Dispute handling and missing events require reconciliation. Use a dedicated account.
+- Require explicit rights review for public and generated media. No private exports in public asset directories. Confirm each remote scope, licence, approved voice and revocation process. An entered consent record is not proof of ownership.
+- App dependency checks exclude optional model wheels, base image, native libraries and host. Secret pattern checks covered common Telegram, PEM and GitHub formats on tracked files only. No claim of exhaustive security or resistance to recording.

@@ -13,3 +13,12 @@
 Open **Owner Control Centre → Import queue**. Use **Older imports** for the next 100 records and **Newest imports** to restart. The displayed time is the earliest download attempt in your device timezone. Temporary network failures get three further attempts after 1, 5 and 30 minutes, subject to pauses, worker polling and longer numeric HTTP Retry-After headers. An exhausted attempt goes to review. Correct the underlying source or network problem before using the manual retry. Never resubmit a copying item on a timeout. Verify independent archive evidence first.
 
 **Action inbox** lists pending receipts at least 24 hours old, plans ending within seven days and rolling 1/7/30-day Stars totals. A plan means one customer and one exact grant scope. Refunds reduce the original activation period. These figures cannot establish INR settlement. In **Activity history**, check payment_verified, payment_activated and payment_held by order ID. A hold requires separate reconciliation.
+
+## புதிய உரிமையாளர் வசதிகள்
+
+- **Audience and campaigns** பகுதியில் செயலில் உள்ளவர்கள், அணுகல் காலாவதியானவர்கள், 30 நாட்களின் பிரபலக் கதைகள் மற்றும் மாதாந்திர ரூபாய் இலக்கு தெரியும். ரூபாய் வரவு அங்கீகரித்த இணையதள ஆர்டர்களைக் கணக்கிடுகிறது. வங்கியில் சேர்ந்த தொகையை தனியாகச் சரிபார்க்கவும்.
+- **Storage and operational checks** பகுதியில் இடவசதி, காப்புப்பிரதி எடுக்கப்பட்ட நேரம், உறுதிப்படுத்தப்படாத அனுப்புதல்கள் தெரியும். உறுதி கிடைக்காத கோப்பையோ விளம்பரத்தையோ மீண்டும் அனுப்பாதீர்கள்.
+- **Original Story Studio** பகுதியில் அத்தியாயம் உருவாக்குவதற்கு முன் கதைத் திட்டத்தைச் சேர்க்கலாம். ஒரு குரலை மாற்ற, முந்தைய ஒலிப்பதிவைச் சேமித்துவிட்டு வரைவுக்குத் திரும்பவும். உச்சரிப்பு, கதாபாத்திரங்கள் மற்றும் காலவரிசையைச் சரிபார்க்கவும்.
+- **Website payments** பகுதியில் வழங்குநரின் பதிவைச் சரிபார்த்த பின் முதலில் நிர்வாகியும் பிறகு தனி உரிமையாளரும் ஒப்புதல் அளிக்க வேண்டும். வாடிக்கையாளரின் படத்தை மட்டும் வைத்து அனுமதி அளிக்க வேண்டாம்.
+
+[தனிப்பட்ட சேமிப்பகம், வலைத்தளம், கட்டணங்கள் மற்றும் விளம்பர அமைப்பு](RC_GUIDE.md) · [கதை உருவாக்கம்](AI_STUDIO_GUIDE.md)

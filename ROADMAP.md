@@ -1,3 +1,7 @@
+# 2026-12-12 • current priorities
+
+The [integrated status matrix](PROJECT_STATUS.md) and [open work](TODO.md) supersede the older phase list. Local Bot API, signed drop, web account, hosted checkout, production and campaign adapters now exist. Their external acceptance remains gated.
+
 # P0–P4 master backlog (41 requirements)
 Status: Implemented = code exists, not live verified; Partial = further development needed; Blocked = external setup/permission; Pending = not implemented.
 
