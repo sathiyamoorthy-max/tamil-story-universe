@@ -21,7 +21,7 @@ def transcribe():
             device=os.getenv("ASR_DEVICE","cpu")
             model=WhisperModel(os.getenv("ASR_MODEL","small"),device=device,compute_type="int8" if device=="cpu" else "float16")
         segments,info=model.transcribe(f.name,language="ta",vad_filter=True,beam_size=5)
-        text=" ".join(s.text for s in segments)
-        return {"text":text}
+        cues=[{"start":s.start,"end":s.end,"text":s.text.strip()} for s in segments if s.text.strip()]
+        return {"text":" ".join(x["text"] for x in cues),"segments":cues}
 if __name__=="__main__":
     app.run(host=os.getenv("STUDIO_ASR_BIND","127.0.0.1"),port=8094,threaded=False)

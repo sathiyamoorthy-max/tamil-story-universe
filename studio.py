@@ -189,6 +189,9 @@ def audio_qa(script,job):
     result=json.loads(data)
     text=result["text"]
     atomic(job/"transcript.txt",text.encode())
+    if result.get("segments"):
+        from studio_video import aligned
+        atomic(job/"aligned.srt",aligned(result["segments"]).encode())
     return compare(script,text,float(os.getenv("STUDIO_QA_THRESHOLD",".85")))
 
 def schedule():
@@ -289,7 +292,7 @@ def transition(job,operation,script=None):
             revisions=job/"revisions"
             revisions.mkdir(exist_ok=True)
             archive=Path(tempfile.mkdtemp(prefix="revision-",dir=revisions))
-            for pattern in ("script.txt","part-*.wav","parts.txt","*.mp3","*.m4a","render_identity","*.srt","transcript.txt","qa.json","continuity.json","originality.json","video-*.mp4","video-*.json","universe.json","production.json","clips-*.mp4"):
+            for pattern in ("script.txt","part-*.wav","parts.txt","*.mp3","*.m4a","render_identity","*.srt","transcript.txt","qa.json","continuity.json","originality.json","video-*.mp4","video-*.json","universe.json","production.json","clips-*.mp4","clips-*.json"):
                 for artifact in job.glob(pattern):
                     artifact.rename(archive/artifact.name)
             atomic(baseline,script.encode())
@@ -446,6 +449,9 @@ def loop():
                 except Exception as e:
                     LOG.error("Studio job %s stopped: %s",job.name,type(e).__name__)
                     state(job,status="failed",error=type(e).__name__)
+        if os.getenv("STUDIO_STORYBOARDS_ENABLED")=="true":
+            import storyboard
+            storyboard.poll()
         time.sleep(30)
 if __name__=="__main__":
     logging.basicConfig(level=logging.INFO)

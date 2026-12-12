@@ -228,11 +228,14 @@ class StudioWorkflow(unittest.TestCase):
         subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=128x96", "-frames:v", "1", "-threads", "1", str(images / "still.png")], check=True)
         (images / "ta.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\nகடலின் கதைகள்\n")
         for aspect in ("16:9", "9:16"):
-            manifest = {"rights_reference":"Owned fixtures", "scenes":[{"image":"still.png"}], "subtitles":"ta.srt"}
+            manifest = {"rights_reference":"Owned fixtures", "scenes":[{"image":"still.png","motion":"push"}], "subtitles":"ta.srt"}
             output = render(job, manifest, images, aspect)
             result = json.loads(output.with_suffix(".json").read_text())
             self.assertEqual(result["sha256"], hashlib.sha256(output.read_bytes()).hexdigest())
             self.assertEqual(media_probe(output.read_bytes(), "video")[1], "video/mp4")
+        from studio_video import clip,aligned
+        self.assertTrue(clip(job,0,1).is_file())
+        self.assertIn("00:00:00,100",aligned([{"start":0.1,"end":1.8,"text":"தமிழ்"}]))
         self.assertFalse(list(job.glob(".render-*")))
 
 
