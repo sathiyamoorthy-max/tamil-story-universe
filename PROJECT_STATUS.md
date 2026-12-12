@@ -1,3 +1,7 @@
+# Lightweight staging for the shared Oracle host • 2026-12-12
+
+PR #2 continues from `4134b73`. Use [the revised staging guide](ORACLE_STAGING.md) and [one Termux block](termux_stage.sh) for the existing two-core, 11 GiB Ubuntu ARM64 server. The new profile starts at 200 MiB with 2,688 MiB of combined service limits, a one-core CPU budget and a private loopback listener. The old large-host example and Caddy setup do not apply here. There is no automatic Oracle rollout or payment activation. Staging remains unverified on the actual host. See [evidence](TEST_REPORT.md) for local tests and release blockers.
+
 # Media storage audit • 2026-12-12
 
 The latest PR #2 increment builds on `7d3b474`. Telegram channels hold the catalogue. The isolated [ARM64 rehearsal](ORACLE_STAGING.md) uses read-only daemon downloads and a separate bounded playback cache. The owner dashboard reports usage and storage alarms. See [verification](TEST_REPORT.md) and [operating limits](TELEGRAM_VAULT.md).

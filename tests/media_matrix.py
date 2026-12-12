@@ -68,6 +68,9 @@ def run(root, originals, server):
                       TELEGRAM_VAULT_ENABLED="true", TELEGRAM_VAULT_CHAT_ID="-1001",
                       ONE_SESSION_ENABLED="false", TELEGRAM_STORY_CHANNELS_JSON="{}",
                       MANUAL_UPI_ENABLED="false", LIVE_PAYMENTS_ENABLED="false", WEB_CHECKOUT_ENABLED="false")
+    if "--lite" in sys.argv:
+        os.environ.update(MEDIA_CACHE_MAX_MB="256", MEDIA_MIN_FREE_MB="48", MEDIA_CACHE_MAX_FILES="12",
+                          MEDIA_CACHE_TTL_SECONDS="600", LOCAL_BOT_MAX_MB="200", MEDIA_DECODE_THREADS="1")
     import app
     with closing(app.db()) as db, db:
         sid = db.execute("SELECT id FROM stories LIMIT 1").fetchone()[0]
@@ -79,6 +82,8 @@ def run(root, originals, server):
     sizes = [2*gateway.MIB, 3*gateway.MIB] if "--small" in sys.argv else [
         mb * 1000000 for mb in (100, 200, 500, 2000) for _ in ("audio", "video")
     ] + [2000 * gateway.MIB] * 2
+    if "--lite" in sys.argv:
+        sizes = [100000000, 100000000, 200000000, 200000000]
     for index, size in enumerate(sizes, 1):
         video = index % 2 == 0
         media = "video" if video else "audio"
@@ -132,6 +137,15 @@ def run(root, originals, server):
         assert server.downloads == 3
         print(media, size, "bytes verified, 4 ranges, 1 playback getFile, 401/403, original intact", flush=True)
         path.unlink()  # Generated fixture owned solely by this test.
+    if "--lite" in sys.argv:
+        with closing(app.db()) as db:
+            assert telegram_vault.enqueue(db, {"chat":{"id":-1001}, "message_id":99,
+                "caption":"Sample episode 99", "video":{"file_id":"oversize",
+                "file_unique_id":"oversize", "file_size":500000000}})
+            telegram_vault.tick(db)
+            assert db.execute("SELECT state FROM telegram_inbox WHERE message=99").fetchone()[0]=="review"
+            assert server.downloads == 3
+        print("500 MB held before getFile")
 
 
 if __name__ == "__main__":

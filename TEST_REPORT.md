@@ -1,3 +1,18 @@
+# Shared-host Oracle rehearsal • 2026-12-12
+
+Based on PR #2 at `4134b73`. No live Oracle access, Telegram credentials or bank data were used. [Installation and acceptance instructions](ORACLE_STAGING.md) describe the current lightweight profile. The large-host figures further down apply only to the earlier candidate.
+
+| Check | Result |
+|---|---|
+| Automated tests | 143 baseline and 159 after this increment. The new checks cover available-memory, disk, CPU and controller gates, project and volume boundaries, duplicate install protection, reviewed SHA selection, recovery into a fresh slot, alert reserves, retention, failing health checks, bot identity, existing webhook refusal and promotion gates. The Termux test substitutes the SSH, Git and Docker commands. |
+| Media | UID 10001 in a network-isolated local x86-64 container. The loopback getFile fixture exercised 100,000,000 and 200,000,000 bytes each for AAC and H.264 with 320 MiB and 768 MiB tmpfs ceilings. Four ranges shared one playback retrieval. Source bytes survived cleanup. A 500 MB message was held before download. These are generated short tracks with padding. |
+| ARM64 | Verified the pinned ARM64 image manifest. With QEMU user-mode emulation and networking disabled outside the container, the ARM64 executable reported Bot API 10.5, supported local mode and separate auxiliary and temporary paths, and opened the local listener with dummy application settings. This does not establish native hardware performance, Telegram login or transfer success. |
+| Containers and NGINX | All three Compose profiles rendered with separate read-only mounts and explicit CPU, RAM and process ceilings. An offline x86-64 smoke test used the existing application base with updated code. It verified app health, anonymous denial, cache writes, snapshot transfer, new-volume restore and repeat-restore refusal. A disposable NGINX container accepted the location in a test server block. The target's combined TLS configuration has not been loaded or changed. |
+| Regression | Mini App, website and synthetic UPI Chromium checks passed. The 32,421,365-byte range test passed 40 reads and revocation. Compile, shell, JavaScript and whitespace checks passed. Strict pip-audit reported no known vulnerabilities in resolved Python requirements. |
+| Open checks | The local Docker daemon lacks resource enforcement. Verify host controller support, free memory, actual cgroup limits, latency of existing bots, DNS and certificates, dedicated bot and channel rights, real 100 and 200 MB transfers, long playback and encrypted off-host recovery on Oracle before considering any larger tier. |
+
+Run `python -m unittest -v`, `python tests/media_matrix.py --lite` and `bash tests/stage_config.sh` in an isolated checkout. CI builds the lightweight application and runs `bash tests/stage_smoke.sh tsu-lite-ci:app` in a disposable Docker environment. Never run the general smoke suite in a production directory.
+
 # Pre-deployment media audit • 2026-12-12
 
 Reviewed PR #2 at `7d3b474` with a clean index, working tree and matching remote head. The 129-test baseline passed. This increment adds 14 automated cases. All tests used generated or synthetic data. **Hold release pending [live staging acceptance](ORACLE_STAGING.md).**

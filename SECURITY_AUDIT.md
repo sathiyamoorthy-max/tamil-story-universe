@@ -1,3 +1,9 @@
+# Shared Oracle staging • 2026-12-12
+
+The [Termux procedure](termux_stage.sh) uses a private clone at a reviewed branch SHA, isolated project, new database slots and private configuration. It never reads other bots' environment files. The existing Docker administrator can still inspect secrets. Use only a fresh test bot and private channels. Host RAM and disk checks are a point-in-time safeguard. Observe production latency during every rehearsal. The staging application installer uses wheels and distro binaries. The owner must choose between the pinned third-party aiogram ARM64 package and an independently verified local ARM64 Bot API image. A matching manifest digest and executable version cannot attest to the build process.
+
+The NGINX location is for a new test virtual host. Installation never edits or reloads NGINX. Protect configuration backups, avoid logging Telegram paths and verify the combined configuration separately. Stop staging on memory pressure, unclear archive delivery or identity failure. Do not restore over an active database. Follow [the current host procedure](ORACLE_STAGING.md).
+
 # PR #2 media audit • 2026-12-12
 
 **Release held.** [Evidence](TEST_REPORT.md) covers application quotas, concurrent fills and stream leases, authorization rechecks, independent mount boundaries, redacted alerts and reference-only restore. [Staging gates](ORACLE_STAGING.md) cover the outstanding risks.

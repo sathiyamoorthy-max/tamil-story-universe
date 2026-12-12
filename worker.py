@@ -1,5 +1,5 @@
 """Trusted local inbox ingestion and daily SQLite backup. Never scrapes third parties."""
-import gateway,media_cache
+import gateway,media_cache,shutil
 import os,time,json,sqlite3,logging,hashlib,urllib.request,tempfile
 from contextlib import closing
 from datetime import datetime
@@ -89,7 +89,13 @@ def tick():
         init(db)
         import manual_upi
         manual_upi.maintain(db)
-        if not dest.exists():
+        keep = int(os.getenv("DAILY_BACKUPS","14"))
+        if not 1 <= keep <= 30:
+            raise ValueError("Invalid daily backup retention")
+        floor = int(os.getenv("DATA_MIN_FREE_MB","0")) * gateway.MIB
+        if not dest.exists() and floor and shutil.disk_usage(backups).free < floor + DB.stat().st_size:
+            logging.warning("Daily backup deferred due to disk pressure")
+        elif not dest.exists():
             fd,name=tempfile.mkstemp(prefix=".daily-",suffix=".tmp",dir=backups)
             os.close(fd)
             tmp=Path(name)
@@ -98,7 +104,7 @@ def tick():
                 try:os.link(tmp,dest)
                 except FileExistsError:pass
             finally:tmp.unlink(missing_ok=True)
-            for old in sorted(backups.glob("*.db"))[:-14]:old.unlink(missing_ok=True)
+            for old in sorted(backups.glob("[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].db"))[:-keep]:old.unlink(missing_ok=True)
         try:
             import delivery
             delivery.tick(db)

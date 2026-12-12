@@ -1,123 +1,82 @@
-# Oracle ARM64 staging runbook
+# Shared Oracle ARM64 staging
 
-**Production is on hold.** This procedure is for a new disposable staging VM, bot, channels, site and database. The files in this PR prepare a rehearsal. They do not start a server, switch bots or collect money.
+**Use this guide for the existing Ubuntu 24.04 machine.** It supersedes the large-host staging example. Capacity is 2 cores, 11 GiB RAM, no swap and a 45 GB disk with 28 GB reported free. Existing production bots stay up. The installer leaves other checkouts, containers, volumes, databases, SSH settings and NGINX alone. It performs no automatic deployment on push.
 
-**உரிமையாளருக்கான குறிப்பு** — நிரந்தர ஒலி, காணொளிக் கோப்புகள் தனிப்பட்ட Telegram சேனலிலேயே இருக்கும். சோதனைக்குத் தனி bot, தனி சேனல்கள், தனி Oracle VM தேவை. உண்மையான வாடிக்கையாளர் தரவு அல்லது பணத்தைப் பயன்படுத்த வேண்டாம். பணம் பெறும் வசதிகளை முடக்கியே வைத்திருக்கவும்.
+## Termux வழியாக ஒரே நிறுவல்
 
-## 1. Provision a clean host
+1. Termux Bash-ல் ஏற்கெனவே வேலை செய்யும் SSH முகவரியைப் பயன்படுத்தவும். உதாரணம் `ubuntu@HOST`. Host key-ஐ முன்பே சரிபார்க்கவும். சர்வரில் Docker-ஐ இயக்கும் அனுமதியும் தனிப்பட்ட GitHub repository-ஐ வாசிக்க SSH அனுமதியும் தேவை. பழைய bot token, database அல்லது சேனலைப் பயன்படுத்த வேண்டாம்.
+2. [termux_stage.sh](termux_stage.sh) கோப்பின் முழு உள்ளடக்கத்தையும் ஒரே முறை Termux-ல் ஒட்டவும். [PR #2](https://github.com/sathiyamoorthy-max/tamil-story-universe/pull/2) தலைப்பிலுள்ள CI வெற்றிபெற்ற 40 எழுத்து commit SHA-ஐ உள்ளிடவும். ஏற்கெனவே நிறுவிய அடைவு இருந்தால் script அதை மாற்றாது.
+3. புதிய சோதனை bot-இன் username, token, உரிமையாளர் ID, விருப்பமான இரண்டாவது சரிபார்ப்பாளர் ID, தனி private channel ID, Telegram API ID/hash ஆகியவற்றை உள்ளிடவும். Token மற்றும் API விவரங்கள் திரையில் காட்டப்படாது. புதிய சோதனை முகவரிகள் தயாராக இல்லாவிட்டால் DNS கேள்விகளை வெறுமையாக விடலாம்.
+4. மூன்றாம் தரப்பு aiogram தொகுப்பை ஆய்வு செய்து ஏற்றுக்கொண்டால் மட்டும் `aiogram` என உள்ளிடவும். மாற்றாக வேறு ARM64 இயந்திரத்தில் உருவாக்கிச் சரிபார்த்த உள்ளூர் image ID-ஐ உள்ளிடலாம். இறுதியில் `STAGE` என உள்ளிட்டால் மட்டும் சோதனைச் சேவைகள் தொடங்கும். வேறு எந்தப் பதிலும் நிறுவலைத் தயார்நிலையில் நிறுத்தும்.
+5. முதலில் 100 MB, பின்னர் 200 MB பரிசோதிக்கவும். சேமிப்பிடம் மற்றும் பழைய bot-களின் செயல்திறனைப் பார்த்த பிறகே அளவை உயர்த்தவும். பணப் பரிவர்த்தனைகளை இயக்க வேண்டாம்.
 
-- Use a separate Oracle Ampere A1 instance running a supported 64-bit Ubuntu LTS image. Budget 4 cores and 24 GiB of RAM for this example. Allow at least 40 GiB free for the native C++ build and Docker images. The three media-related tmpfs ceilings alone sum to 11.75 GiB. Leave headroom for the OS, FFmpeg, the daemon, workers and page cache. Disable swap or encrypt it. Keep crash dumps and memory snapshots private. A smaller VM needs smaller ceilings and a lower file limit.
-- Use a separate subnet/security list, deployment account, encrypted boot disk and encrypted backup block volume. Restrict SSH to administrators and open only TCP 80 and 443 to the reverse proxy for certificate validation and HTTPS. Limit testers at the edge where feasible. Never publish 8081, 8091, 18091, database files or Docker's socket. Allow outbound Telegram, DNS, time sync, certificate issuance and trusted package sources. Review both OCI and host firewall rules.
-- Follow the [Docker Engine Ubuntu installation guide](https://docs.docker.com/engine/install/ubuntu/) for ARM64 including BuildKit and Compose v2. Install Git and [Caddy 2](https://caddyserver.com/docs/install#debian-ubuntu-raspbian). Keep this host out of production update timers and self-hosted runner groups. Docker administrators can see container credentials.
-- Use a clean checkout of the reviewed PR head from `sathiyamoorthy-max/tamil-story-universe`. Verify the exact SHA in PR #2 before running any build. Do not run `run_all.sh`, `enable_updates.sh` or `update_all.sh` on this VM. Leave other installations and bots alone.
+## Prerequisites and trust
 
-```bash
-test "$(uname -m)" = aarch64
-docker compose version
-git branch --show-current
-git rev-parse HEAD
-git status --short
-df -h /var/lib/docker
-free -h
-bash tests/stage_config.sh
-umask 077
-test ! -e .env.staging && install -m 600 .env.staging.example .env.staging
-```
+- Use Termux Bash and OpenSSH with the existing SSH identity. The account on Oracle needs Git, Python 3.11+, local rootful Docker Engine with CPU, PID and memory controllers, Compose v2.24+ and a repository-scoped read-only key for `git@github.com:sathiyamoorthy-max/tamil-story-universe.git`. The procedure disables agent and port forwarding for this connection. Verify the two SSH host keys independently. Never copy a production key or token into this repository.
+- Use a **fresh** BotFather test bot without another poller, webhook or active cloud session. Use a separate Telegram application ID and hash from [my.telegram.org](https://core.telegram.org/api/obtaining_api_id), a new private common vault and a second private channel for the test series. The bot needs permission to post. Avoid delete rights. Each test user starts this bot privately. The runtime compares the supplied bot name and token ID with getMe, rejects webhooks and verifies archive privacy and posting rights. Telegram cannot reliably identify a competing poller in advance. Never log out a production bot or redirect its updates.
+- The default lightweight option uses the [aiogram packaging](https://github.com/aiogram/telegram-bot-api) of [Telegram Bot API](https://github.com/tdlib/telegram-bot-api) 10.5. This is a third-party image. [Dockerfile.telegram.lite](Dockerfile.telegram.lite) pins the ARM64 manifest by SHA-256, creates a private state directory and calls the binary directly as UID 10001. The pin fixes the selected bytes. It does not prove equivalence to source. Only proceed if that supplier is trusted for the staging credentials.
+- Alternative supply path for an operator-controlled build machine with sufficient CPU, memory and disk **elsewhere**: build [Dockerfile.telegram](Dockerfile.telegram) from the reviewed official source and its submodules on native ARM64. Check version and `--files-dir`, export using `docker save`, transfer privately, independently verify SHA-256 and load into Oracle under a new unique staging tag. Supply its full local `sha256:…` image ID. The installer never invokes the C++ build. The application build installs binary Python wheels and distro FFmpeg only. No AI generation service runs. Keep any optional Studio service on a separate machine.
+- Pick an unused loopback port, default `127.0.0.1:18091`. No firewall rule, public Bot API port, Docker daemon restart, swap setup, global prune, systemd service or production updater is needed. Keep `run_all.sh`, `update_all.sh`, the default Compose project and the old Caddy example out of this procedure.
 
-## 2. Configure only test identities
+## Admission and capacity
 
-Edit the private `.env.staging` with an editor that leaves no shared backups. Use an independent random secret of at least 32 bytes for `STAGE_APP_SECRET`. Keep staging variables out of the shell environment because exported values can override Compose files. Never print a resolved Compose configuration, signed login data or bot request paths.
+The entry point creates only `$HOME/tsu-lite-stage` with mode 0700, immutable-by-convention release directories, a private mode-0600 configuration, a generated application secret, unique Docker project and image tags, a fresh external SQLite volume, independent persistent Bot API state and disposable tmpfs volumes. Never print the private JSON, Docker environment or resolved Compose configuration. Docker administrators have access to credentials. The snapshot and state directories need encrypted storage.
 
-| Field | Value |
+| Service | CPU ceiling | Memory ceiling at startup | Scratch |
+|---|---:|---:|---|
+| Local Bot API | 0.25 | 1,280 MiB | 768 MiB auxiliary files and 64 MiB HTTP temporary files |
+| Catalogue | 0.25 | 704 MiB | 320 MiB shared playback mount and 32 MiB temporary files |
+| Worker | 0.40 | 512 MiB | 32 MiB temporary files, single-threaded input decode |
+| Test bot | 0.10 | 192 MiB | 32 MiB temporary files |
+| Total | **1.00** | **2,688 MiB** | Shared files count against memory when pages are allocated |
+
+These are configured limits. Actual usage varies. No RAM is preallocated for the full cache. The host gate measures current `MemAvailable`, requires an additional 2 GiB reserve, checks the five-minute load average is below 1.25, and requires at least 12 GiB free on the Docker and checkout filesystems. Disk warnings and daily backup deferral start at an 8 GiB data reserve. The separate playback reserve is 48 MiB. Service log rotation is 2 MiB × 2 files per container. Builds and temporary snapshot helpers are additional short-lived workloads. Use quiet windows. Stop the test if other bots slow down.
+
+| File ceiling | Bot API tmpfs | Playback quota / tmpfs | Combined service caps | Required available RAM |
+|---|---:|---:|---:|---:|
+| 200 MiB initial | 768 MiB | 256 / 320 MiB | 2,688 MiB | 4,736 MiB |
+| 500 MiB optional | 1,152 MiB | 576 / 640 MiB | 3,392 MiB | 5,440 MiB |
+| 2,000 MiB optional | 2,816 MiB | 2,112 / 2,176 MiB | 6,592 MiB | 8,640 MiB |
+
+The profiles use matching cache and process limits. Resizing selects size-specific volatile volumes while preserving the database. No automatic promotion. The two larger tiers may be unsafe on this shared host. Keep the 200 MiB profile if headroom or real device tests are inconclusive. Telegram documents uploads up to 2,000 **MB** with its official local API. The application's MiB ceiling does not expand Telegram's actual limits. The small HTTP temp space is intentional. Use Telegram posts and file IDs, never large multipart uploads into this daemon.
+
+Telegram channels remain the permanent media store. App services mount the daemon files read-only. Playback uses SHA-256, one fill per digest, a 12-file limit, ten-minute idle expiry, and active-file locks. The daemon handles its own file lifetime within a separate hard limit. If it fills, pause intake, drain streams and uncertain writes, stop the whole staging project and restart it. Once all consumers have stopped the tmpfs mounts release their contents. Confirm the probe still retrieves a known Telegram original. Never delete channel messages, edit TDLib state or prune Docker volumes. See [storage behavior](TELEGRAM_VAULT.md).
+
+## Integrate existing NGINX
+
+The installer only renders `~/tsu-lite-stage/nginx-location.txt` from [nginx.staging.conf](nginx.staging.conf). No NGINX file is installed or reloaded. A server administrator should check the proposed test hostnames for conflicts, provision dedicated staging DNS and TLS certificates using the existing certificate process, and include this **location snippet** inside new staging HTTPS server blocks only. Never drop a location snippet at the top level of `conf.d` or into a production virtual host. Use the existing HTTP-to-HTTPS policy. Keep both production and test secrets out of access and error logs. Preserve existing virtual hosts, upstreams and certificates.
+
+Review the diff, validate the combined configuration with `sudo nginx -t`, then perform an authorized graceful reload through the site's normal process. If it fails validation, leave the running instance untouched. To undo, withdraw only the newly added staging server blocks and snippet through the same validation process. Test HTTPS health, guest 401 at `/api/stories`, denial of website `/login`, correct Host forwarding and uncached 206 ranges. Confirm current production routes remain healthy. The location disables response buffering, proxy cache, proxy storage and temporary response files.
+
+Set only the new test bot's Main Mini App and menu button in BotFather to the test Mini App HTTPS URL after checking TLS. Keep the independent website on a different hostname. If DNS was left blank, stop staging first and edit only `settings.STAGE_MINIAPP_URL` and `settings.STAGE_WEBSITE_HOST` in the private JSON using a secure editor. Use an HTTPS origin with trailing slash for the former and a bare host for the latter. Then start and verify again. Do not configure a real merchant handle. [UPI review](MANUAL_UPI.md) stays synthetic. Telegram Stars, UPI, hosted web payments, signups, provider reconciliation, publishing and promotions remain disabled.
+
+## Operator commands over SSH
+
+Run these on Oracle from `cd "$HOME/tsu-lite-stage"`. The installation block also supports preparation without startup. The no-restart policy prevents automatic restarts after host reboot or memory failure. Review capacity before resuming.
+
+| Command | Expected result |
 |---|---|
-| STAGE_BOT_TOKEN | Newly created BotFather test bot token. Use no existing poller or webhook. |
-| STAGE_API_ID and STAGE_API_HASH | Dedicated Telegram application credentials from [my.telegram.org](https://core.telegram.org/api/obtaining_api_id). Only the official daemon receives them. |
-| STAGE_OWNER_ID and STAGE_REVIEWER_ID | Different numeric Telegram users. Each person starts the test bot privately. |
-| STAGE_VAULT_ID | A new private common archive channel ID beginning with `-100`. Give the test bot posting rights. Create a second private channel for the test series. No delete privilege is needed. |
-| STAGE_MINIAPP_URL and STAGE_WEBSITE_HOST | Initially empty for chat-only checks. Later use the Mini App HTTPS URL and the separate website hostname without scheme. |
-| STAGE_OWNER_ALERTS | Initially false. Set true only for an agreed test delivery to the test owner. |
-| STAGE_PAYEE_VPA and STAGE_PAYEE_NAME | Initially empty. For a format-only check use a synthetic handle and label. Keep the actual receiving account in an approved secret store. |
+| `python3 control.py start` | Start a stopped staging stack after host checks. Verify mounts, private test identity and channel before starting worker and poller. |
+| `python3 control.py health` | Check four services, enforced limits, OOM state, bot identity, mounted quotas, backups, SQLite and current CPU/RAM. |
+| `python3 control.py nginx` | Print only the location snippet for the chosen port. |
+| `python3 control.py backup` | Write a verified database and SHA-256 file under `state/snapshots`. |
+| `python3 control.py stop --drained` | Stop only staging after intake and active transfers drain. Preserve all volumes. |
 
-Use the standalone Compose file. It sets a separate project name, forbids payment and automatic marketing switches, and passes only selected variables. The shell function below targets this project for every command in the rest of the guide.
+Check existing bot heartbeats, memory, disk space and latency before and after each start. Review **Owner Control Centre → Audience and campaigns → Storage and operational checks**. The monitor warns at 85% and on low free space. Owner Telegram alerts are optional. Use independent host monitoring as a failed worker cannot deliver its own alert.
 
-```bash
-tsu_stage() {
-  docker compose --env-file .env.staging -p tsu-arm64-stage -f compose.staging.yaml --profile poll "$@"
-}
-tsu_stage config --quiet
-tsu_stage build telegram-bot-api catalogue worker bot
-tsu_stage run --rm --no-deps telegram-bot-api --help 2>&1 | grep -E -- '--(local|files-dir|temp-dir)'
-```
+If preparation stopped before `private.json` exists, preserve the directory, review the reported error and retry `python3 control.py install REVIEWED_FULL_SHA` from the fresh staging root after correction. If the config exists, use health and start instead of rerunning the installer. Never copy the live database or a production bot's settings to unblock staging.
 
-The [pinned official 10.5 source](https://github.com/tdlib/telegram-bot-api/tree/5df614c91dab8662cfbb24a501ec89949fdcfebb) builds natively with its TDLib submodule. Verify the revision and all three options before proceeding. Its [local mode](https://github.com/tdlib/telegram-bot-api/blob/5df614c91dab8662cfbb24a501ec89949fdcfebb/README.md#usage) returns an absolute file path from getFile, lifts the cloud download restriction and documents uploads up to 2,000 MB. The application independently caps accepted data at `LOCAL_BOT_MAX_MB × 1,048,576` bytes. Staging sets 2000. Cloud mode retains a 20 MiB ceiling. The application ceiling cannot extend Telegram's upload or account limits.
+## Live media acceptance
 
-## 3. Local Bot API and storage
+1. Create a test series, record rights and assign its new dedicated private channel. Send an authorized file with an explicit episode number as a document to prevent transcoding. Confirm successful indexing in the owner queue. A held external protected post must stay held.
+2. Start with **100,000,000 bytes**, then **200,000,000 bytes**. Test distinct AAC M4A and H.264 MP4 inputs, including a real long decode. Compare the resulting digest to your local original. Use the real story ID and episode, for example `python3 control.py probe STORY_ID audio 1 100000000` followed by `python3 control.py probe STORY_ID video 2 200000000`. The probe makes a fresh getFile call, verifies size and SHA-256 against the licensed visible index, and records successful sizes. Exact 100 and 200 MiB fixtures are also accepted for the size gates.
+3. Test signed Telegram login, one allowed preview, denied access after revocation, start/middle/end seeks, disconnects, duplicate requests and idle cleanup. Check owner alerts, cold and warm playback and the existing production bots during each test. Check again after a drained restart. Never pay to create test access.
+4. Pause intake and let all transfers finish. Only if the above checks and headroom permit, use `python3 control.py resize 500 --drained`. A successful 500 MB probe is additionally required for `python3 control.py resize 2000 --drained`. Recheck capacity and health. Return with `python3 control.py resize 200 --drained`. Bigger tiers require fresh measurements each time.
 
-Only use the new staging bot. If someone has already used its cloud session, stop the staging poller first, check for pending updates and follow Telegram's [logOut procedure](https://core.telegram.org/bots/api#logout) before moving that staging bot to local mode. Cloud return has a ten-minute delay after logout. A pre-existing webhook needs a reviewed change on that bot before polling. Never log out or redirect a production bot. Do not send tokens through command-line URLs.
+## Database, GitHub updates and rollback
 
-```bash
-tsu_stage up -d --wait telegram-bot-api catalogue worker
-tsu_stage exec -T catalogue python preflight.py
-tsu_stage exec -T catalogue df -h /data /playback /tg-files /tmp
-tsu_stage exec -T telegram-bot-api df -h /tg-state /tg-files /tmp
-tsu_stage exec -T catalogue python - <<'PY'
-import os, media_cache, telegram_vault
-assert os.statvfs('/tg-files').f_flag & os.ST_RDONLY
-assert len({os.stat(p).st_dev for p in ('/data','/playback','/tg-files')}) == 3
-media_cache.configured().clean()
-try:
-    me = telegram_vault.api('getMe')
-    assert me['is_bot'] and str(me['id']) == os.environ['TELEGRAM_BOT_TOKEN'].split(':')[0]
-except Exception:
-    raise SystemExit('Local staging bot identity check failed') from None
-print('Local bot identity and isolated mounts verified')
-PY
-tsu_stage up -d --wait bot
-tsu_stage ps
-tsu_stage exec -T catalogue python operations.py
-```
+The worker keeps three rotating daily SQLite snapshots inside the staging data volume. Explicit snapshots include channel references and ledger records, without catalogue bytes. Online backup uses SQLite's backup API and checks integrity and foreign keys. Transfer the database and checksum to independent encrypted storage and verify there using `sha256sum -c NAME.sha256`. Local copies alone do not protect against disk loss. Retain the credentials and Telegram channel rights separately. The original bot is needed after recovery. Track growth of release images, old database slots and snapshots. No unattended cleanup of release data or other Docker resources is performed.
 
-Expect `media_cache_ready`, `telegram_only_storage` and `storage_policy_consistent` to be true. Verify payments and website checkout are false. The worker takes an initial daily snapshot. Recheck operations after its first successful tick. Stop on missing quotas, writable Telegram mounts, an unexpected bot identity, stale backup, integrity failure or storage alarm.
-
-| Filesystem | Policy |
-|---|---|
-| Private Telegram channels | Permanent authorized originals. Preserve channel ownership, bot membership and access to earlier archives. Hiding an episode or evicting a cache entry never calls Telegram delete. |
-| /data and /tg-state | Separate private named volumes for SQLite, daily snapshots and daemon authorization/state. Do not expose daemon state to the app. No bulk catalogue export or Studio publisher in this profile. |
-| /tg-files | 6,144 MiB shared tmpfs for official daemon downloads. Only the daemon writes. The app consumes approved media paths read-only. |
-| /playback | 3,584 MiB shared tmpfs. Application payload budget 3,072 MiB, 128 entries including reservations, 512 MiB free floor, one hour idle lifetime. |
-| /tmp | Daemon HTTP temporary files limited to 2,304 MiB. Each app service gets 128 MiB. Telegram intake uses file IDs and mounted paths. |
-
-The daemon manages its own files. Its tmpfs can fill independently of the application cache. Check free space before another large transfer. If the daemon cannot reclaim enough space, pause intake, drain streams and copies, confirm there are no unconfirmed deliveries, then stop the entire staging project with `tsu_stage stop`. Confirm all consumers of the tmpfs volumes have stopped and the temporary mounts have been released. Start the project again with `tsu_stage up -d --wait`, recheck sizes and retrieve a known original. Keep the state and database volumes. Never delete Telegram messages, edit TDLib files or run volume-pruning commands to reclaim media space. Loss of an ephemeral file may require a new getFile call.
-
-## 4. Database recovery rehearsal
-
-Daily online SQLite snapshots rotate locally over 14 days. Also mount a separate encrypted block filesystem at `/mnt/tsu-stage-backup`, accessible only by the operator and the container UID 10001. Check the mount before writing. This procedure leaves channel references in the database and excludes audio and video bytes. Keep application credentials separately recoverable. Backups contain customer and payment metadata when used with real data. Apply restricted retention, off-host encrypted copies and regular restore drills.
-
-```bash
-mountpoint -q /mnt/tsu-stage-backup || exit 1
-sudo install -d -m 700 -o 10001 /mnt/tsu-stage-backup/snapshots
-tsu_stage run --rm --no-deps -v /mnt/tsu-stage-backup/snapshots:/private \
-  -e PRIVATE_BACKUP_DIR=/private worker python private_backup.py
-# Replace the placeholder with just the new directory name printed above.
-snapshot=snapshot-REPLACE
-tsu_stage run --rm --no-deps -v /mnt/tsu-stage-backup/snapshots:/private:ro \
-  worker python backup_restore.py "/private/$snapshot" --restore-to /tmp/verified-restore
-```
-
-For a database approaching 128 MiB, bind a separate empty encrypted scratch directory at `/restore` and restore to a new child there. Require matching counts, SHA-256, integrity and foreign keys. Check the original bot can still retrieve both audio and video. A database alone cannot restore a deleted channel or lost Telegram media. Keep legally required master copies separately with the rights holder.
-
-## 5. HTTPS and Mini App activation
-
-1. Point two staging DNS records to this VM. Copy [Caddyfile.staging](Caddyfile.staging) to an isolated Caddy configuration and replace both reserved hostnames. Use Caddy's automatic certificates. Allow large response waits for cold getFile and byte ranges. Disable access logging of auth data, UTR headers, URLs and bodies. Apply edge request limits for signed login and uploads. Validate before enabling the new virtual hosts.
-2. Use `sudo caddy validate --config /etc/caddy/Caddyfile` followed by `sudo systemctl reload caddy` on the dedicated VM. Verify certificate names and renewal. Set `STAGE_MINIAPP_URL=https://mini-stage.YOURDOMAIN/` and `STAGE_WEBSITE_HOST=web-stage.YOURDOMAIN` with the actual hosts. Apply with `tsu_stage up -d --wait`. Check `python preflight.py` inside catalogue again. Confirm both HTTPS and host separation checks.
-3. Request `/health` on the Mini App host, expect 200. Expect 401 from an anonymous `/api/stories` and 404 from website `/login` and Mini App `/web/browse`. Verify the proxy rejects unexpected hosts. No public endpoint should serve the Bot API, cache directories or SQLite.
-4. In BotFather select only the test bot. Configure its Main Mini App and menu button for the staging HTTPS URL. Open from Telegram on Android and iOS, check signed login, Tamil text, owner-only controls and customer denial. Ordinary browser visits cannot create a signed Telegram session. Confirm there is just one poller.
-
-## 6. Live staging acceptance, no payment
-
-- Record rights and license a synthetic test series. Assign its dedicated private staging channel through owner controls. Verify channel posting permission. Use generated or explicitly authorized AAC M4A and H.264/AAC MP4 files. Send as files to preserve bytes. Use one caption per item such as `Episode 1` on the dedicated route. Do not reuse identical decoded audio across episodes. Exercise owner intake with a separate item. Confirm a protected external source stays held.
-- For each format, target 100,000,000, 200,000,000, 500,000,000 and 2,000,000,000 bytes where the account, client and server support them. Record exact sizes, original hashes, ingest time, peak memory, cold start and warm seek times. Use a long real decode as well as size fixtures. Separate upload refusal, getFile failure, codec failure, archive uncertainty and space pressure in results. An unsupported size remains unverified.
-- Once the owner sees a stored item, use the actual story ID, type, episode number and source byte count. For example, run `tsu_stage exec -T catalogue python stage_probe.py STORY_ID video 4 2000000000`. It calls getFile for a licensed, visible, indexed archive reference, bypasses the playback cache and compares size and SHA-256. It makes no uploads or Telegram mutations. Run again after expiry and a drained restart.
-- Enable an episode preview for test users. Seek to beginning, middle and end with four concurrent clients. Check HTTP 206 and Content-Range, disconnect a client, hide the episode or withdraw preview and check 403/404 on subsequent requests. Confirm one cold fill, subsequent hits, no public paths, retention of an active stream under pressure and reclamation after close. Never log token-bearing requests. Check the owner dashboard and `operations.py` during the test. Test alerts with synthetic limits on the disposable VM, without filling the host disk. Confirm warning and recovery.
-- For UPI, follow [MANUAL_UPI.md](MANUAL_UPI.md). The owner verifies the actual receiving name and VPA independently with the bank outside this rehearsal. `upi_payee_valid` checks format alone. Keep both manual switches, Stars, refunds, web checkout, sign-up and reconciliation off. Use `python tests/upi_smoke.py` only in an isolated development checkout with synthetic receipts. Verify separate staff IDs and owner pause. No real QR collection, bank transfer, OTP, proof or refund is part of staging.
-- Retain sanitized acceptance records. Stop on incorrect entitlement, secret exposure, duplicate grants, a missing original, filesystem pressure, backup failure, Telegram rate limits or uncertain archive delivery. Pause intake and reconcile through the owner queue. Drain and stop staging before switching versions. Restore only into an isolated new volume and preserve the previous state. Production release and live payments require separate approval after these gates.
+- **Before switching** pause staging intake, resolve uncertain archive copies, drain viewers and check the last health result. Run a backup and copy it off-host. Review the complete GitHub diff and the successful Actions run at the exact branch head. Do not follow moving tags, merge main or install a deployment runner.
+- **Update** with `python3 control.py update REVIEWED_FULL_SHA --drained`. The control script verifies the branch SHA, builds a separate app tag, takes a final snapshot and restores into a newly allocated empty database volume. A successful candidate starts at 200 MiB. It retains the prior release and DB for rollback. The original lightweight controller and Bot API image stay pinned. Review controller, API or incompatible configuration changes separately before adoption.
+- **Rollback** with `python3 control.py rollback --drained` after stopping new writes. It snapshots the current database and starts the previous image with its earlier database slot. Changes after cutover remain only in the newer slot and snapshot. Review and reconcile them before resuming intake. Failed candidate health checks stop staging. Fix the cause and start the previously selected release. Avoid any global restart, deletion, volume reset or in-place database overwrite.

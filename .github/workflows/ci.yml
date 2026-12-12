@@ -14,10 +14,10 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m compileall -q .
       - run: python -m unittest -v
-      - run: python tests/media_matrix.py --small
+      - run: python tests/media_matrix.py --lite
       - run: bash tests/stage_config.sh
       - run: |
-          for script in run_all.sh update_all.sh enable_updates.sh smoke_test.sh diagnose.sh; do
+          for script in run_all.sh update_all.sh enable_updates.sh smoke_test.sh diagnose.sh termux_stage.sh tests/stage_config.sh; do
             bash -n "$script"
           done
 
@@ -27,6 +27,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash smoke_test.sh
+      - run: docker build --file Dockerfile.staging --tag tsu-lite-ci:app .
+      - run: bash tests/stage_smoke.sh tsu-lite-ci:app
 
   oracle-deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

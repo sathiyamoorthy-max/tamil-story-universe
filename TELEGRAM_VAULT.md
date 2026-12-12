@@ -27,10 +27,11 @@ Set the following variables consistently on every Linux catalogue and worker pro
 | Setting | Staging | Purpose |
 |---|---|---|
 | MEDIA_CACHE_DIR | /playback | Private application copies inside tsu-cache-v1. Required for Telegram-only mode. Older installations with no setting and policy disabled retain direct playback. |
-| MEDIA_CACHE_MAX_MB | 3072 | Payload and concurrent allocation ceiling in MiB. Inodes, a bounded set of lock files, timestamps and filesystem overhead need additional headroom. |
-| MEDIA_CACHE_MAX_FILES | 128 | Includes incomplete reservations. |
-| MEDIA_CACHE_TTL_SECONDS | 3600 | Idle lifetime. In-use files can outlive the idle limit. Maximum seven days. |
-| MEDIA_MIN_FREE_MB | 512 | Free MiB kept after allocations. Also triggers warnings on monitored filesystems. |
+| MEDIA_CACHE_MAX_MB | 256 | Payload and concurrent allocation ceiling in MiB. Inodes, a bounded set of lock files, timestamps and filesystem overhead need additional headroom. |
+| MEDIA_CACHE_MAX_FILES | 12 | Includes incomplete reservations. |
+| MEDIA_CACHE_TTL_SECONDS | 600 | Idle lifetime. In-use files can outlive the idle limit. Maximum seven days. |
+| MEDIA_MIN_FREE_MB | 48 | Temporary mount reserve in MiB. The initial playback filesystem is 320 MiB and the separate daemon mount is 768 MiB. |
+| DATA_MIN_FREE_MB | 8192 | Independent data disk reserve. Low space triggers an alarm and defers the daily snapshot. |
 | MEDIA_ALERT_PERCENT | 85 | Warning at this percentage of filesystem or payload capacity. The entry cap also triggers a warning. |
 | MEDIA_DISK_ALERTS_ENABLED | false | Explicit opt-in to owner Telegram messages. Dashboard, local warnings and CLI checks work without it. |
 

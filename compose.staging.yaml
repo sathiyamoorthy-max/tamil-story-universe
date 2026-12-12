@@ -1,22 +1,24 @@
 # Standalone isolated staging only. Do not combine with compose.yaml.
-name: tsu-arm64-stage
+name: tsu-lite-stage
 
 x-isolation: &isolation
   platform: linux/arm64
-  restart: unless-stopped
+  restart: "no"
+  pids_limit: 96
   read_only: true
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   stop_grace_period: 90s
   logging:
     driver: json-file
-    options: {max-size: "5m", max-file: "2"}
+    options: {max-size: "2m", max-file: "2"}
 
 x-app: &app
   <<: *isolation
-  build: .
+  image: "${STAGE_APP_IMAGE:?Supply the reviewed local application image}"
+  pull_policy: never
   tmpfs:
-    - /tmp:size=128m,mode=1777,nosuid,nodev,noexec
+    - /tmp:size=32m,mode=1777,nosuid,nodev,noexec
   volumes:
     - stage-data:/data
     - type: volume
@@ -30,6 +32,14 @@ x-app: &app
       volume: {nocopy: true}
   environment:
     PYTHONDONTWRITEBYTECODE: "1"
+    PYTHONUNBUFFERED: "1"
+    STAGE_TEST_BOT: "${STAGE_TEST_BOT:?Missing test username}"
+    MEDIA_DECODE_THREADS: "1"
+    MEDIA_DECODE_TIMEOUT: "1800"
+    DATA_MIN_FREE_MB: "8192"
+    STAGE_FILES_MIB: "${STAGE_FILES_MIB:-768}"
+    STAGE_PLAYBACK_MIB: "${STAGE_PLAYBACK_MIB:-320}"
+    DAILY_BACKUPS: "3"
     APP_SECRET: "${STAGE_APP_SECRET:?Missing staging secret}"
     TELEGRAM_BOT_TOKEN: "${STAGE_BOT_TOKEN:?Use a separate test bot}"
     OWNER_TELEGRAM_ID: "${STAGE_OWNER_ID:?Missing test owner}"
@@ -46,12 +56,12 @@ x-app: &app
     TELEGRAM_VAULT_CHAT_ID: "${STAGE_VAULT_ID:?Use a separate private test channel}"
     LOCAL_BOT_API_URL: http://telegram-bot-api:8081
     LOCAL_BOT_MEDIA_ROOT: /tg-files
-    LOCAL_BOT_MAX_MB: "2000"
+    LOCAL_BOT_MAX_MB: "${STAGE_FILE_MIB:-200}"
     MEDIA_CACHE_DIR: /playback
-    MEDIA_CACHE_MAX_MB: "3072"
-    MEDIA_CACHE_MAX_FILES: "128"
-    MEDIA_CACHE_TTL_SECONDS: "3600"
-    MEDIA_MIN_FREE_MB: "512"
+    MEDIA_CACHE_MAX_MB: "${STAGE_QUOTA_MIB:-256}"
+    MEDIA_CACHE_MAX_FILES: "12"
+    MEDIA_CACHE_TTL_SECONDS: "600"
+    MEDIA_MIN_FREE_MB: "48"
     MEDIA_ALERT_PERCENT: "85"
     MEDIA_DISK_ALERTS_ENABLED: "${STAGE_OWNER_ALERTS:-false}"
     PRIVATE_BACKUP_REMOTE_ENABLED: "false"
@@ -73,9 +83,13 @@ x-app: &app
 services:
   telegram-bot-api:
     <<: *isolation
-    build:
-      context: .
-      dockerfile: Dockerfile.telegram
+    image: "${STAGE_API_IMAGE:?Supply the reviewed local Bot API image}"
+    pull_policy: never
+    user: "10001:10001"
+    cpus: 0.25
+    mem_limit: "${STAGE_API_MEMORY:-1280}m"
+    memswap_limit: "${STAGE_API_MEMORY:-1280}m"
+    entrypoint: ["/usr/local/bin/telegram-bot-api"]
     environment:
       TELEGRAM_API_ID: "${STAGE_API_ID:?Missing app ID}"
       TELEGRAM_API_HASH: "${STAGE_API_HASH:?Missing app hash}"
@@ -88,10 +102,14 @@ services:
         target: /tg-files
         volume: {nocopy: true}
     tmpfs:
-      - /tmp:size=2304m,mode=1777,nosuid,nodev,noexec
+      - /tmp:size=64m,mode=1777,nosuid,nodev,noexec
   catalogue:
     <<: *app
-    ports: ["127.0.0.1:18091:8091"]
+    cpus: 0.25
+    mem_limit: "${STAGE_WEB_MEMORY:-704}m"
+    memswap_limit: "${STAGE_WEB_MEMORY:-704}m"
+    command: ["gunicorn","--bind","0.0.0.0:8091","--workers","1","--threads","3","--timeout","120","app:app"]
+    ports: ["127.0.0.1:${STAGE_PORT:-18091}:8091"]
     depends_on: [telegram-bot-api]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/health',timeout=3)"]
@@ -100,6 +118,9 @@ services:
       retries: 5
   worker:
     <<: *app
+    cpus: 0.40
+    mem_limit: 512m
+    memswap_limit: 512m
     command: ["python", "worker.py"]
     depends_on:
       catalogue: {condition: service_healthy}
@@ -112,6 +133,9 @@ services:
   bot:
     <<: *app
     profiles: [poll]
+    cpus: 0.10
+    mem_limit: 192m
+    memswap_limit: 192m
     command: ["python", "bot.py"]
     depends_on:
       catalogue: {condition: service_healthy}
@@ -124,10 +148,14 @@ services:
 
 volumes:
   stage-data:
+    external: true
+    name: "${COMPOSE_PROJECT_NAME}-data-${STAGE_DB_SLOT:?Missing isolated database slot}"
   stage-state:
   stage-files:
+    name: "${COMPOSE_PROJECT_NAME}-files-${STAGE_FILES_MIB:-768}"
     driver: local
-    driver_opts: {type: tmpfs, device: tmpfs, o: "size=6144m,uid=10001,mode=0700,nosuid,nodev,noexec"}
+    driver_opts: {type: tmpfs, device: tmpfs, o: "size=${STAGE_FILES_MIB:-768}m,uid=10001,mode=0700,nosuid,nodev,noexec"}
   stage-playback:
+    name: "${COMPOSE_PROJECT_NAME}-playback-${STAGE_PLAYBACK_MIB:-320}"
     driver: local
-    driver_opts: {type: tmpfs, device: tmpfs, o: "size=3584m,uid=10001,mode=0700,nosuid,nodev,noexec"}
+    driver_opts: {type: tmpfs, device: tmpfs, o: "size=${STAGE_PLAYBACK_MIB:-320}m,uid=10001,mode=0700,nosuid,nodev,noexec"}

@@ -1,6 +1,6 @@
 import gateway
 """Private Telegram video assets, separate numbering from audio."""
-import io,hashlib,json,subprocess,tempfile,re
+import io,hashlib,json,os,subprocess,tempfile,re
 def init_video(db):
     db.executescript("""
     CREATE TABLE IF NOT EXISTS video_assets(story_id TEXT REFERENCES stories(id),number INTEGER CHECK(number>0),digest TEXT UNIQUE NOT NULL,file_id TEXT NOT NULL,file_unique TEXT UNIQUE NOT NULL,vault_chat TEXT NOT NULL,vault_message INTEGER NOT NULL,PRIMARY KEY(story_id,number));
@@ -23,11 +23,15 @@ def media_probe(data,kind):
 
 def probe_file(path,kind,header,pass_fds=()):
     timeout=max(120, min(3600, path.stat().st_size // gateway.MIB * 2))
+    timeout=max(timeout, int(os.getenv("MEDIA_DECODE_TIMEOUT","0")))
+    if timeout>3600:raise ValueError("Invalid media timeout")
     if kind not in ("audio","video"):raise ValueError("Invalid media type")
     mp4=header[4:8]==b"ftyp"
     demuxer="mov" if mp4 else "mp3"
     if kind=="video" and not mp4:raise ValueError("Expected MP4 container")
     input_options=["-protocol_whitelist","file","-f",demuxer]
+    if os.getenv("MEDIA_DECODE_THREADS")=="1":
+        input_options.extend(["-threads","1"])
     raw=subprocess.check_output(["ffprobe","-v","error",*input_options,"-show_entries","format=format_name,duration:stream=codec_name,codec_type","-of","json",str(path)],timeout=40,pass_fds=pass_fds,stderr=subprocess.PIPE)
     obj=json.loads(raw);streams=obj.get("streams",[]);fmt=obj.get("format",{}).get("format_name","").split(",")
     if not 0<float(obj["format"].get("duration",0))<24*3600:raise ValueError("Invalid media duration")

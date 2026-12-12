@@ -23,7 +23,8 @@ def report(data_root):
             stats = shutil.disk_usage(path)
             metrics[label + "_free_mib"] = stats.free // MIB
             metrics[label + "_used_pct"] = 100 * stats.used // max(1, stats.total)
-            if stats.free < floor or metrics[label + "_used_pct"] >= percent:
+            reserve = int(os.getenv("DATA_MIN_FREE_MB", str(floor // MIB))) * MIB if label == "data" else floor
+            if reserve <= 0 or stats.free < reserve or metrics[label + "_used_pct"] >= percent:
                 alarms.append(label)
 
         disk("data", data_root)

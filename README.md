@@ -2,6 +2,7 @@
 
 Tamil-first Telegram catalogue, subscriptions, authorized private media and original production Studio.
 
+- [Termux SSH installation](termux_stage.sh) for the 2-core shared Oracle machine. Read the staging guide and verify the full reviewed SHA first.
 - [Oracle ARM64 staging and live acceptance](ORACLE_STAGING.md) and [bounded Telegram media](TELEGRAM_VAULT.md). Production and payment activation remain on hold.
 - [Manual UPI setup and bank review](MANUAL_UPI.md) for the separate website. Telegram purchases use Stars. Sales switches default to off.
 - [Current release status](PROJECT_STATUS.md) and [test report](TEST_REPORT.md)
