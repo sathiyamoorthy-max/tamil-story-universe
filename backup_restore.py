@@ -12,10 +12,11 @@ def inspect(snapshot):
     snap=Path(snapshot).resolve()
     source=snap/"store.db"
     m=json.loads((snap/"manifest.json").read_text())
-    if not source.is_file() or digest(source)!=m["database_sha256"]:
+    if source.is_symlink() or not source.is_file() or digest(source)!=m["database_sha256"]:
         raise ValueError("Database checksum mismatch")
     with closing(sqlite3.connect(source.as_uri()+"?mode=ro&immutable=1",uri=True)) as db:
         if db.execute("PRAGMA integrity_check").fetchone()[0]!="ok": raise ValueError("Database integrity failed")
+        if db.execute("PRAGMA foreign_key_check").fetchone():raise ValueError("Broken database relationships")
         has_vault=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='telegram_audio'").fetchone()
         from remote_backup import remote_rows
         remote_items=remote_rows(db) if m.get("remote_media_complete") is True else []

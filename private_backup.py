@@ -21,6 +21,7 @@ def backup(db_path,media_root,destination,include_remote=False,download=None):
         from remote_backup import remote_rows,backup_remote
         with sqlite3.connect(snap/"store.db") as target:
             if target.execute("PRAGMA integrity_check").fetchone()[0]!="ok": raise ValueError("Database integrity check failed")
+            if target.execute("PRAGMA foreign_key_check").fetchone():raise ValueError("Broken database relationships")
             rows=target.execute("SELECT e.path,e.digest,t.file_id FROM episodes e LEFT JOIN telegram_audio t ON t.story_id=e.story_id AND t.number=e.number").fetchall()
             remote_items=remote_rows(target)
         blob=dest/"media";blob.mkdir(exist_ok=True)

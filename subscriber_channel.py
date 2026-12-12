@@ -64,7 +64,7 @@ def reminders(db,call,now=None):
     now=int(time.time()) if now is None else now
     rows=db.execute("""SELECT g.user_id,g.story_id,MAX(g.expires) expiry
         FROM grants g JOIN renewal_preferences p ON p.user_id=g.user_id AND p.enabled=1
-        WHERE g.revoked=0 AND (g.expires IS NULL OR g.expires>?)
+        WHERE g.user_id<4503599627370496 AND g.revoked=0 AND (g.expires IS NULL OR g.expires>?)
         GROUP BY g.user_id,g.story_id
         HAVING COUNT(*)=COUNT(g.expires) AND MAX(g.expires)<=?
         ORDER BY expiry LIMIT 500""",(now,now+3*86400)).fetchall()

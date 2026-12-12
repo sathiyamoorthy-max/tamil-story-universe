@@ -19,7 +19,8 @@ def provider(path,fields):
     if not re.fullmatch(r"VA[0-9a-fA-F]{32}",sid): raise ValueError("Invalid service ID")
     auth=base64.b64encode((os.environ["TWILIO_ACCOUNT_SID"]+":"+os.environ["TWILIO_AUTH_TOKEN"]).encode()).decode()
     req=urllib.request.Request("https://verify.twilio.com/v2/Services/"+sid+"/"+path,data=urllib.parse.urlencode(fields).encode(),headers={"Authorization":"Basic "+auth,"Content-Type":"application/x-www-form-urlencoded"})
-    with urllib.request.urlopen(req,timeout=12) as r: return json.loads(r.read(100000))
+    from gateway import request
+    with request(req,timeout=12) as r: return json.loads(r.read(100000))
 def begin(db,number,purpose,user=None,now=None,send=None):
     number=phone(number);now=int(time.time()) if now is None else now
     if purpose not in ("link","login"): raise ValueError("Invalid purpose")

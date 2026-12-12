@@ -98,7 +98,7 @@ def enqueue(db,m,*,delivery_sha=None):
 def api(method,**data):
     token=os.environ["TELEGRAM_BOT_TOKEN"]
     req=urllib.request.Request(gateway.base()+"/bot"+token+"/"+method,data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
-    with gateway.request(req,timeout=25) as r: obj=json.load(r)
+    with gateway.request(req,timeout=600 if method=="sendDocument" else 25) as r: obj=json.load(r)
     if not obj.get("ok"): raise RuntimeError("Telegram API rejected")
     return obj["result"]
 def fetch_audio(file_id,call=api):

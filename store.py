@@ -53,6 +53,10 @@ def init(db):
     init_recurring(db)
     from telegram_vault import init_vault
     init_vault(db)
+    import campaigns
+    campaigns.init(db)
+    import webshop
+    webshop.init(db)
     from chat_library import init_chat
     init_chat(db)
     from renewal_ledger import init_ledger

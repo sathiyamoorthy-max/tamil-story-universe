@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from telegram_auth import authenticate
 from features import recommendations, support_answer
 from rewards import balance,redeem,claim_promo
-import gateway
+import gateway, website
 import email_auth
 import sms_auth
 import local_assistant
@@ -58,6 +58,8 @@ def headers(r):
     return r
 @app.get("/")
 def index():
+    if website.web():
+        return app.view_functions["browse"]()
     response=send_file(MINIAPP)
     response.headers["Content-Security-Policy"]=(
         "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; "
@@ -82,7 +84,7 @@ def login():
 @app.post("/api/email/<purpose>/start")
 def email_start(purpose):
     if os.getenv("EMAIL_LOGIN_ENABLED","false")!="true": abort(404)
-    if purpose not in ("link","login"): abort(404)
+    if purpose not in ("link","login") and not (purpose=="register" and website.web() and os.getenv("WEB_SIGNUP_ENABLED")=="true"):abort(404)
     v=action()
     uid=user() if purpose=="link" else None
     if purpose=="link" and session.get("method")!="telegram": abort(403)
@@ -97,13 +99,13 @@ def email_start(purpose):
 @app.post("/api/email/<purpose>/finish")
 def email_finish(purpose):
     if os.getenv("EMAIL_LOGIN_ENABLED","false")!="true": abort(404)
-    if purpose not in ("link","login"): abort(404)
+    if purpose not in ("link","login") and not (purpose=="register" and website.web() and os.getenv("WEB_SIGNUP_ENABLED")=="true"):abort(404)
     v=action();uid=user() if purpose=="link" else None
     if purpose=="link" and session.get("method")!="telegram": abort(403)
     with db() as c:
         verified=email_auth.finish(c,v.get("challenge"),v.get("code"),purpose,os.environ["EMAIL_OTP_KEY"],uid)
     if not verified: abort(401)
-    if purpose=="login":
+    if purpose in ("login","register"):
         if str(verified)==os.getenv("ADMIN_TELEGRAM_ID",""): abort(403)
         establish_session(verified,"email")
     return {"ok":True}
@@ -137,7 +139,7 @@ def stories():
     uid=user()
     from miniapp_mode import miniapp_url
     with closing(db()) as c:
-        checkout=controls.payments_open(c,os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true") and bool(miniapp_url()) and review.configured(c)
+        checkout=session.get("method")=="telegram" and controls.payments_open(c,os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true") and bool(miniapp_url()) and review.configured(c)
         return jsonify(customer.catalogue(c,uid,checkout))
 @app.get("/api/admin/report")
 def admin_report():
@@ -701,6 +703,14 @@ def listen(sid,number):
     p=(MEDIA/row["path"]).resolve()
     if not p.is_relative_to(MEDIA) or not p.is_file(): abort(404)
     return protected_media(send_file(p,mimetype="audio/mpeg",conditional=True,as_attachment=False),uid,sid,"audio",number,preview)
+app.config["INLINE_HASHES"]=INLINE_HASHES
+website.install(app,db,user,action,owner_user,staff)
+
+@app.get("/web/library")
+def web_library():
+    user()
+    return MINIAPP.read_text().replace('<script src="https://telegram.org/js/telegram-web-app.js"></script>','')
+
 if __name__=="__main__":
     Path(DB).parent.mkdir(parents=True,exist_ok=True)
     with db() as c: init(c)

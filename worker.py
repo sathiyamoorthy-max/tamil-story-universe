@@ -43,7 +43,7 @@ def notify(db):
         JOIN grants g ON g.user_id=n.user_id AND (g.story_id=e.story_id OR g.story_id='*' OR EXISTS(SELECT 1 FROM combo_grant_items i WHERE i.charge=g.charge AND i.story_id=e.story_id))
           AND g.revoked=0 AND (g.expires IS NULL OR g.expires>?)
         LEFT JOIN episode_notices x ON x.user_id=n.user_id AND x.story_id=e.story_id AND x.number=e.number
-        WHERE x.user_id IS NULL
+        WHERE x.user_id IS NULL AND n.user_id<4503599627370496
           AND NOT EXISTS(SELECT 1 FROM story_controls c WHERE c.story_id=e.story_id AND (c.archived=1 OR c.playback=0))
           AND (EXISTS(SELECT 1 FROM visible_audio a WHERE a.story_id=e.story_id AND a.number=e.number)
                OR EXISTS(SELECT 1 FROM visible_video v WHERE v.story_id=e.story_id AND v.number=e.number))
@@ -108,6 +108,10 @@ def tick():
             from telegram_vault import api
             digest(db,api)
         except Exception: logging.warning("Owner intake report delivery not confirmed")
+        try:
+            import campaigns
+            campaigns.tick(db)
+        except Exception:logging.warning("Campaign held")
         promotion(db)
         try: meta_tick(db,ROOT)
         except Exception: logging.warning("Meta marketing configuration failed")

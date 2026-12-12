@@ -39,7 +39,11 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def request(req, timeout):
-    return urllib.request.build_opener(NoRedirect()).open(req, timeout=timeout)
+    handlers = [NoRedirect()]
+    url=req if isinstance(req,str) else req.full_url
+    if url.startswith("http://"):
+        handlers.append(urllib.request.ProxyHandler({}))
+    return urllib.request.build_opener(*handlers).open(req, timeout=timeout)
 
 
 def local_file(info):

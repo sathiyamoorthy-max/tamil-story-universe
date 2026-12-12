@@ -19,5 +19,5 @@ def authenticate(init_data,token,now=None):
     if age< -30 or age>3600: raise ValueError("Expired login")
     profile=json.loads(fields["user"])
     user=profile.get("id") if isinstance(profile,dict) else None
-    if type(user)!=int or not 0<user<2**63: raise ValueError("Invalid user")
+    if type(user)!=int or not 0<user<2**52: raise ValueError("Invalid user")
     return user
