@@ -14,6 +14,7 @@ def connect(path):
 def init(db):
     db.executescript("""
     PRAGMA journal_mode=WAL;
+    CREATE TABLE IF NOT EXISTS media_alerts(id INTEGER PRIMARY KEY CHECK(id=1),state TEXT NOT NULL,sent INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS stories(id TEXT PRIMARY KEY,title TEXT NOT NULL,kind TEXT NOT NULL,plan TEXT NOT NULL,price INTEGER NOT NULL,licensed INTEGER NOT NULL DEFAULT 0,author TEXT,studio TEXT,genre TEXT);
     CREATE TABLE IF NOT EXISTS episodes(story_id TEXT REFERENCES stories(id),number INTEGER CHECK(number>0),digest TEXT UNIQUE NOT NULL,path TEXT NOT NULL,PRIMARY KEY(story_id,number));
     CREATE TABLE IF NOT EXISTS grants(user_id INTEGER,story_id TEXT,expires INTEGER,charge TEXT UNIQUE NOT NULL,revoked INTEGER DEFAULT 0);

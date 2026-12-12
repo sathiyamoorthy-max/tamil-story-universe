@@ -17,17 +17,18 @@ def media_probe(data,kind):
         if before!=gateway.signature(data):raise ValueError("Media changed")
         return result
     if not data or len(data)>20*gateway.MIB:raise ValueError("Invalid media size")
-    with tempfile.NamedTemporaryFile() as f:
+    with tempfile.TemporaryFile() as f:
         f.write(data);f.flush()
-        return probe_file(Path(f.name),kind,data[:12])
+        return probe_file(Path(f"/proc/self/fd/{f.fileno()}"),kind,data[:12],(f.fileno(),))
 
-def probe_file(path,kind,header):
+def probe_file(path,kind,header,pass_fds=()):
+    timeout=max(120, min(3600, path.stat().st_size // gateway.MIB * 2))
     if kind not in ("audio","video"):raise ValueError("Invalid media type")
     mp4=header[4:8]==b"ftyp"
     demuxer="mov" if mp4 else "mp3"
     if kind=="video" and not mp4:raise ValueError("Expected MP4 container")
     input_options=["-protocol_whitelist","file","-f",demuxer]
-    raw=subprocess.check_output(["ffprobe","-v","error",*input_options,"-show_entries","format=format_name,duration:stream=codec_name,codec_type","-of","json",str(path)],timeout=40)
+    raw=subprocess.check_output(["ffprobe","-v","error",*input_options,"-show_entries","format=format_name,duration:stream=codec_name,codec_type","-of","json",str(path)],timeout=40,pass_fds=pass_fds,stderr=subprocess.PIPE)
     obj=json.loads(raw);streams=obj.get("streams",[]);fmt=obj.get("format",{}).get("format_name","").split(",")
     if not 0<float(obj["format"].get("duration",0))<24*3600:raise ValueError("Invalid media duration")
     aud=[s for s in streams if s.get("codec_type")=="audio"]
@@ -36,13 +37,13 @@ def probe_file(path,kind,header):
         if "mp4" not in fmt or len(vid)!=1 or vid[0].get("codec_name")!="h264" or any(x.get("codec_name")!="aac" for x in aud):raise ValueError("H264/AAC MP4 required")
         if len(aud)>1:raise ValueError("At most one audio track is supported")
         check=["-abort_on","empty_output_stream","-map","0:v:0","-map","0:a?","-f","null","-"]
-        subprocess.run(["ffmpeg","-nostdin","-v","error","-xerror",*input_options,"-i",str(path),*check],capture_output=True,check=True,timeout=120)
+        subprocess.run(["ffmpeg","-nostdin","-v","error","-xerror",*input_options,"-i",str(path),*check],capture_output=True,check=True,timeout=timeout,pass_fds=pass_fds)
         return gateway.digest(path),"video/mp4",None
     if vid or len(aud)!=1:raise ValueError("Audio-only file required")
     if "mp3" in fmt and aud[0]["codec_name"]=="mp3":mime="audio/mpeg"
     elif "mp4" in fmt and aud[0]["codec_name"]=="aac":mime="audio/mp4"
     else:raise ValueError("MP3 or AAC M4A required")
-    result=subprocess.run(["ffmpeg","-nostdin","-v","error","-xerror",*input_options,"-i",str(path),"-map","0:a:0","-ac","1","-ar","16000","-f","hash","-hash","sha256","-"],capture_output=True,check=True,timeout=90).stdout
+    result=subprocess.run(["ffmpeg","-nostdin","-v","error","-xerror",*input_options,"-i",str(path),"-map","0:a:0","-ac","1","-ar","16000","-f","hash","-hash","sha256","-"],capture_output=True,check=True,timeout=timeout,pass_fds=pass_fds).stdout
     fp=result.decode().strip().split("=")[-1]
     if not re.fullmatch("[a-f0-9]{64}",fp) or fp==hashlib.sha256(b"").hexdigest():raise ValueError("Invalid audio fingerprint")
     return gateway.digest(path),mime,fp
@@ -69,5 +70,5 @@ def playback(db,sid,n):
     row=db.execute("SELECT * FROM video_assets WHERE story_id=? AND number=?",(sid,n)).fetchone()
     from media_controls import historical_route,visible
     if not row or not historical_route(db,sid,row["vault_chat"],common) or not visible(db,sid,"video",n):raise ValueError("Video unavailable")
-    data=fetch_audio(row["file_id"])
-    return gateway.verified(data,row["digest"])
+    import media_cache
+    return media_cache.playback(row["digest"], lambda: fetch_audio(row["file_id"]))

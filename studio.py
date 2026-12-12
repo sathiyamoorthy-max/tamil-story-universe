@@ -383,6 +383,9 @@ def process(job):
     atomic(job/"qa.json",json.dumps(report,indent=2).encode())
     state(job,status="review",duration_seconds=duration,qa=report,continuity=continuity,originality=originality,artifacts=artifact_hashes(job),receipt=file_digest(job/"production.json"))
 def publish(job):
+    from media_cache import telegram_only
+    if telegram_only():
+        raise ValueError("Permanent media copies disabled by Telegram-only storage")
     """Operator must explicitly approve listening/continuity QA before release."""
     if os.getenv("STUDIO_PUBLISH_ENABLED")!="true":
         raise ValueError("Studio publishing disabled")

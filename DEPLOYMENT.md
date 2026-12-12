@@ -1,3 +1,7 @@
+# Pre-deployment hold
+
+Use [the isolated ARM64 staging guide](ORACLE_STAGING.md) for PR #2. Its independent project, credentials, storage caps and disabled payment flags are required for the rehearsal. The older starter instructions below are background only. Do not use the production update path for staging.
+
 # Integrated starter deployment
 This is not a production-certified service. Prerequisites: Python 3.10+, Docker Engine and Compose with --wait, private GitHub SSH deploy key. Run bash run_all.sh. Local web server: 127.0.0.1:8091. A configured public HTTPS reverse proxy is necessary before Telegram works. Set TELEGRAM_BOT_TOKEN and MINIAPP_URL in .env (never commit). Rerun launcher. Live payments stay off by default; configure actual XTR prices and test refunds and payment recovery before enabling.
 Server-only admin: docker compose exec catalogue python admin.py stories or report. For authorized catalogue entries, use license STORY_ID --evidence DOCUMENT_REFERENCE. This records operator-provided rights evidence; it does not verify the legal document.

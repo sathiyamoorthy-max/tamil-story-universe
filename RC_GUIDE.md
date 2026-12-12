@@ -8,6 +8,8 @@ Keep the original bot, its token and its sessions independent. The main bot alre
 
 ### Private file gateway
 
+For PR #2 use [isolated staging](ORACLE_STAGING.md) with bounded volatile daemon storage and shared playback cache. The external-daemon overlay below is a separate legacy option. It provides no daemon quota on its own.
+
 - Cloud downloads retain the 20 MiB limit. For large media provision a dedicated [official Bot API server](https://github.com/tdlib/telegram-bot-api) with local mode, its own Telegram API ID/hash and persistent storage. Review the official cloud logout and migration procedure with a staging bot before switching. Do not run parallel pollers. No bot migration was performed.
 - LOCAL_BOT_API_URL must be a private HTTPS origin with explicit port or trusted http://telegram-bot-api:8081 on an isolated Docker network. Loopback means the calling container. Redact request URLs and file paths. Never expose the daemon publicly.
 - Set BOT_MEDIA_MOUNT and LOCAL_BOT_MEDIA_ROOT to the same dedicated absolute directory, e.g. /srv/tsu-bot-files. The API and the application must see identical paths. A direct child named for the configured bot token is supported. UID 10001 needs read and traverse access. Accepted subdirectories are music, audio, videos, documents and voice. Symlinks and nonregular files fail verification.

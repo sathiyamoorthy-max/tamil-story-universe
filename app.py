@@ -675,21 +675,33 @@ def playback_status(sid):
     return result
 def media_allowed(c,uid,sid,kind,number,preview):
     return release.preview_allowed(c,uid,sid,kind,number) if preview else allowed(c,uid,sid)
-def protected_media(response,uid,sid,kind,number,preview=False):
+def protected_media(response,uid,sid,kind,number,preview=False,expected=None):
+    try:
+        return authorize_stream(response,uid,sid,kind,number,preview,expected)
+    except BaseException:
+        response.close()
+        raise
+def authorize_stream(response,uid,sid,kind,number,preview,expected):
     with closing(db()) as c:
         grant=access_state(c,uid,sid)
         if preview:grant.update(allowed=release.preview_allowed(c,uid,sid,kind,number),expires_at=None)
     if not grant["allowed"]:
-        response.close();abort(403)
+        abort(403)
+    def current(c):
+        if expected is None:
+            return media_control.visible(c,sid,kind,number)
+        view = "visible_audio" if kind == "audio" else "visible_video"
+        return c.execute("SELECT 1 FROM "+view+" WHERE story_id=? AND number=? AND digest=?",
+                         (sid,number,expected)).fetchone() is not None
     with closing(db()) as c:
-        if not media_control.visible(c,sid,kind,number):response.close();abort(404)
+        if not current(c):abort(404)
     deadline=min(session["until"],grant["expires_at"] or session["until"])
     session_id=session.get("sid","")
     single=os.getenv("ONE_SESSION_ENABLED","false").lower()=="true"
     def check():
         try:
             with closing(db()) as c:
-                if not media_allowed(c,uid,sid,kind,number,preview) or not media_control.visible(c,sid,kind,number):return False
+                if not media_allowed(c,uid,sid,kind,number,preview) or not current(c):return False
                 if single:
                     row=c.execute("SELECT session_id FROM login_sessions WHERE user_id=?",(uid,)).fetchone()
                     if not row or not secrets.compare_digest(row[0],session_id):return False
@@ -713,11 +725,11 @@ def watch(sid,number):
     uid=user();preview=request.args.get('preview')=='1'
     with db() as c:
         if not media_allowed(c,uid,sid,"video",number,preview):abort(403)
-        if not c.execute("SELECT 1 FROM visible_video WHERE story_id=? AND number=?",(sid,number)).fetchone():abort(404)
+        item=c.execute("SELECT digest FROM visible_video WHERE story_id=? AND number=?",(sid,number)).fetchone()
+        if not item:abort(404)
         try:media=video_library.playback(c,sid,number)
         except (ValueError,OSError,RuntimeError):abort(503)
-        if not media_allowed(c,uid,sid,"video",number,preview):abort(403)
-    return protected_media(gateway.response(media,"video/mp4","episode.mp4"),uid,sid,"video",number,preview)
+    return protected_media(gateway.response(media,"video/mp4","episode.mp4"),uid,sid,"video",number,preview,item[0])
 @app.get("/api/admin/vault")
 def vault_report():
     staff("reports")
@@ -743,11 +755,10 @@ def listen(sid,number):
         try:
             with db() as c:
                 if not media_allowed(c,uid,sid,"audio",number,preview): abort(403)
-                audio=playback(c,sid,number,row["digest"])
                 fmt=c.execute("SELECT mime FROM vault_audio_format WHERE story_id=? AND number=?",(sid,number)).fetchone()
-                if not media_allowed(c,uid,sid,"audio",number,preview): abort(403)
+                audio=playback(c,sid,number,row["digest"])
         except (ValueError,OSError,RuntimeError): abort(503)
-        return protected_media(gateway.response(audio,fmt[0] if fmt else "audio/mpeg","episode.m4a" if fmt and fmt[0]=="audio/mp4" else "episode.mp3"),uid,sid,"audio",number,preview)
+        return protected_media(gateway.response(audio,fmt[0] if fmt else "audio/mpeg","episode.m4a" if fmt and fmt[0]=="audio/mp4" else "episode.mp3"),uid,sid,"audio",number,preview,row["digest"])
     p=(MEDIA/row["path"]).resolve()
     if not p.is_relative_to(MEDIA) or not p.is_file(): abort(404)
     return protected_media(send_file(p,mimetype="audio/mpeg",conditional=True,as_attachment=False),uid,sid,"audio",number,preview)

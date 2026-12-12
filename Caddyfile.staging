@@ -1,0 +1,18 @@
+# Replace both reserved domains. No request logging or public Bot API route.
+mini-stage.example.invalid, web-stage.example.invalid {
+	header {
+		Strict-Transport-Security "max-age=86400"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+	}
+	request_body {
+		max_size 2MiB
+	}
+	reverse_proxy 127.0.0.1:18091 {
+		header_up Host {host}
+		flush_interval 100ms
+		transport http {
+			response_header_timeout 32m
+		}
+	}
+}

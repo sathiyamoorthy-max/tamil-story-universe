@@ -12,7 +12,21 @@ def checks(env):
         keys=json.loads(env.get("BRIDGE_KEYS_JSON","{}"))
         signed=isinstance(keys,dict) and bool(keys) and all(isinstance(k,str) and len(k)>=32 for k in keys.values())
     except (ValueError,TypeError):signed=False
+    import media_cache
+    try:
+        cache=media_cache.configured(env)
+        maximum=int(env.get("LOCAL_BOT_MAX_MB","512")) if env.get("LOCAL_BOT_API_URL") else 20
+        cache_ready=bool(cache and 1<=int(env.get("MEDIA_ALERT_PERCENT","85"))<=100
+                         and 20<=maximum<=2000 and cache.quota>=maximum*1048576)
+    except (ValueError,OSError):
+        cache_ready=False
     return {
+        "media_cache_ready":cache_ready,
+        "telegram_only_storage":yes("TELEGRAM_ONLY_STORAGE"),
+        "storage_policy_consistent":not yes("TELEGRAM_ONLY_STORAGE") or (
+            cache_ready and yes("TELEGRAM_VAULT_ENABLED") and not any(yes(k) for k in (
+            "AUTHORIZED_SOURCE_ENABLED","STUDIO_ENABLED","PUBLISHER_SYNC_ENABLED","PRIVATE_BACKUP_REMOTE_ENABLED"))),
+        "upi_payee_valid":bool(manual_upi.payee(env)),
         "website_separate_host":bool(env.get("WEBSITE_HOST")) and env.get("WEBSITE_HOST")!=urlsplit(env.get("MINIAPP_URL","") if https else "").hostname,
         "website_signup_ready":yes("EMAIL_LOGIN_ENABLED") and length("EMAIL_OTP_KEY") and all(env.get(k) for k in ("SMTP_FROM","SMTP_USERNAME","SMTP_PASSWORD","SMTP_HOST")),
         "manual_upi_configured":manual_upi.configured(env),

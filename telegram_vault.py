@@ -98,7 +98,10 @@ def enqueue(db,m,*,delivery_sha=None):
 def api(method,**data):
     token=os.environ["TELEGRAM_BOT_TOKEN"]
     req=urllib.request.Request(gateway.base()+"/bot"+token+"/"+method,data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
-    with gateway.request(req,timeout=600 if method=="sendDocument" else 25) as r: obj=json.load(r)
+    timeout = 600 if method=="sendDocument" else 25
+    if method in ("sendDocument", "getFile") and gateway.base()!=gateway.CLOUD:
+        timeout = 1800
+    with gateway.request(req,timeout=timeout) as r: obj=json.load(r)
     if not obj.get("ok"): raise RuntimeError("Telegram API rejected")
     return obj["result"]
 def fetch_audio(file_id,call=api):
@@ -128,7 +131,7 @@ def resolve_import(db,row):
     owned=resolve(db,row)
     vault,_=config();entry=source_config(row["chat"],db) if not owned else None
     if not vault or (not owned and not entry): raise ValueError("Source not approved")
-    if row["size"]>gateway.limit(): raise ValueError("File exceeds cloud limit")
+    if row["size"]>gateway.limit(): raise ValueError("File exceeds configured Telegram limit")
     sid,n=owned or parse_source(row["caption"],entry["aliases"],row["chat"],vault,db)
     vault=storage_target(vault,sid,row["chat"],db)
     if row["protected"] and row["chat"]!=vault: raise ValueError("Protected external source; request publisher delivery")
@@ -241,13 +244,25 @@ def tick(db):
     from intake_ops import globally_enabled,due_imports
     vault,_=config()
     if not vault or not globally_enabled(db):return
+    import media_cache
+    from contextlib import nullcontext
+    cache=media_cache.configured()
     for row in due_imports(db):
         try:
-            kind=db.execute("SELECT kind FROM vault_media_kind WHERE chat=? AND message=?",(row["chat"],row["message"])).fetchone()
-            if kind and kind[0]=="video":
-                from video_library import ingest
-                ingest(db,row,api,fetch_audio)
-            else:process(db,row)
+            key=hashlib.sha256(row["file_unique"].encode()).hexdigest()
+            with cache.gate(key,timeout=0) if cache else nullcontext():
+                if not globally_enabled(db):return
+                if cache:
+                    row=next((i for i in due_imports(db) if (i["chat"],i["message"])==(row["chat"],row["message"])),None)
+                    if row is None:continue
+                kind=db.execute("SELECT kind FROM vault_media_kind WHERE chat=? AND message=?",(row["chat"],row["message"])).fetchone()
+                if kind and kind[0]=="video":
+                    from video_library import ingest
+                    ingest(db,row,api,fetch_audio)
+                else:process(db,row)
+        except media_cache.FillInProgress:
+            # The other worker owns the claim. Leave this row queued.
+            continue
         except Exception as exc:
             # No exception text from network calls (may contain bot token).
             from intake_ops import failure
@@ -258,5 +273,5 @@ def playback(db,sid,n,sha):
     row=db.execute("SELECT file_id,vault_chat FROM telegram_audio WHERE story_id=? AND number=?",(sid,n)).fetchone()
     from media_controls import historical_route,visible
     if not row or not historical_route(db,sid,row["vault_chat"],vault) or not visible(db,sid,"audio",n): raise ValueError("Vault item missing or hidden")
-    data=fetch_audio(row["file_id"])
-    return gateway.verified(data,sha)
+    import media_cache
+    return media_cache.playback(sha, lambda: fetch_audio(row["file_id"]))

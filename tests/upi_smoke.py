@@ -122,7 +122,11 @@ with tempfile.TemporaryDirectory() as folder:
         expect(reader.get_by_text("கட்டணம் அங்கீகரிக்கப்பட்டது")).to_be_visible()
         assert reader.request.get(web+"/listen/sea/1").status==200
         page.locator("#ownerPanel").click()
-        page.get_by_text("Audience and campaigns").click()
+        with patch("media_monitor.report",return_value={"media_alert":"cache_quota","cache_mib":2700,
+                   "cache_limit_mib":3072,"cache_entries":3,"cache_entry_limit":128}):
+            page.get_by_text("Audience and campaigns").click()
+            expect(page.get_by_role("alert").filter(has_text="Storage alert")).to_be_visible()
+            expect(page.get_by_text("Playback cache · 2700 / 3072 MiB",exact=False)).to_be_visible()
         expect(page.get_by_text("1 approved this month",exact=False)).to_be_visible()
         page.get_by_role("button",name="Back",exact=True).click()
         page.get_by_role("button",name="Price proposals",exact=True).click()

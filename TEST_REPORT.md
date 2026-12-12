@@ -1,3 +1,31 @@
+# Pre-deployment media audit • 2026-12-12
+
+Reviewed PR #2 at `7d3b474` with a clean index, working tree and matching remote head. The 129-test baseline passed. This increment adds 14 automated cases. All tests used generated or synthetic data. **Hold release pending [live staging acceptance](ORACLE_STAGING.md).**
+
+| Verification | Evidence |
+|---|---|
+| Automated suite | 143 passed. Covers LRU and idle eviction, file and byte limits, low free space, orphan and active partial files, process exit, concurrent download suppression, lock timeout, changed bytes, invalid sizes, hidden paths, crash and filesystem failures, cancellation, HEAD and 416 release, alerts, policy, reference-only restore and probe refusal. |
+| Large media | In an x86-64 container running as UID 10001 with read-only root, separate tmpfs filesystems and external networking disabled, both AAC M4A and H.264 MP4 passed at **100,000,000, 200,000,000, 500,000,000, 2,000,000,000 and 2,097,152,000 bytes**. Ten independent generated files. A one-byte overrun is rejected by a separate boundary test. |
+| Transfer path | Each fixture used a loopback HTTP implementation of the official local getFile response contract with an absolute token-scoped path. One getFile for authorized channel ingestion, one for four simultaneous playback ranges, and one deliberate independent probe after eviction. Checked 206 bytes and headers, anonymous 401, revoked 403, idle removal, source SHA-256 and size. No Telegram upload or genuine Telegram getFile was performed. |
+| Recovery | A separate-filesystem SQLite backup restored into a fresh target with both audio and video references. A changed manifest count was rejected. No catalogue blobs were exported in Telegram-only mode. |
+| Browser and business | Mini App, website and synthetic UPI Chromium checks passed. The dashboard displayed a simulated storage warning and usage. Tested QR decoding, two reviewer identities, activation, INR sales, pricing, trials, gifts, host isolation and unauthorized requests. No bank confirmation or transfer. |
+| Other checks | 32,421,365-byte H.264 exercise passed 40 ranges and revocation. Tamil voice QA resumed 55 chunks and exported 792.24 seconds. Python compilation, JS and shell syntax, Git whitespace and strict pip-audit passed. No known vulnerabilities were reported for the resolved Python requirements. |
+| Containers | Disposable Compose smoke passed health, guest denial, restart and database seeding with the offline wheel overlay. The ARM64 configuration rendered with synthetic values. Caddy 2 validated the staging configuration offline. Native ARM64 build, live daemon and certificate issuance remain untested. |
+
+The size matrix uses short valid tracks with physically written ISO BMFF free boxes. It exercises real byte counts, FFmpeg validation, file hashing, copying, range reads and cleanup. It cannot establish upload acceptance, sustained long-video decoding performance, network throughput or Oracle capacity. The 2,000 MiB application boundary is distinct from Telegram's documented 2,000 MB upload limit.
+
+Run the full matrix with at least 2,000 MiB each for scratch source and playback, plus overhead. The short mode is included in CI. Run isolated with no actual credentials.
+
+```bash
+python -m unittest -v
+python tests/media_matrix.py --small
+python tests/media_matrix.py
+bash tests/stage_config.sh
+docker run --rm -i --network none caddy:2-alpine caddy validate --config - --adapter caddyfile < Caddyfile.staging
+```
+
+Earlier reports below describe earlier revisions.
+
 # Business upgrade verification • 2026-12-12
 
 Resumed the open PR at `3c0bafd` after checking the working tree, index, stashes and remote ref. The local base had 116 passing tests. Results below use temporary accounts and synthetic data. No merchant, bank, Telegram delivery or production environment was used.

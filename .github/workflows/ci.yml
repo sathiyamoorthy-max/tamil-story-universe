@@ -14,6 +14,8 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m compileall -q .
       - run: python -m unittest -v
+      - run: python tests/media_matrix.py --small
+      - run: bash tests/stage_config.sh
       - run: |
           for script in run_all.sh update_all.sh enable_updates.sh smoke_test.sh diagnose.sh; do
             bash -n "$script"

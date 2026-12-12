@@ -420,7 +420,18 @@ async function businessDashboard(){
       el('p','Signed deliveries · '+Object.entries(r.delivery).map(([k,v])=>k+' '+v).join(' · ')),el('h4','Unique listeners and viewers · 30 days'));
     const checks=el('details','');
     checks.append(el('summary','Storage and operational checks'));
-    for(const [label,value] of Object.entries(r.operations))checks.append(el('p',label.replaceAll('_',' ')+' · '+(value??'No backup found')));
+    const storage=r.operations;
+    if(storage.media_alert && storage.media_alert!=='ok'){
+      const warning=el('p','சேமிப்பு எச்சரிக்கை · Storage alert · '+storage.media_alert.replaceAll('_',' '));
+      warning.setAttribute('role','alert');
+      checks.open=true;
+      extra.append(warning);
+    }
+    if(Number.isFinite(storage.cache_mib)){
+      checks.append(el('p','Playback cache · '+storage.cache_mib+' / '+storage.cache_limit_mib+
+        ' MiB · '+storage.cache_entries+' / '+storage.cache_entry_limit+' files'));
+    }
+    for(const [label,value] of Object.entries(storage))if(!['cache_mib','cache_limit_mib','cache_entry_limit'].includes(label))checks.append(el('p',label.replaceAll('_',' ')+' · '+(value??'No backup found')));
     extra.append(checks);
     for(const p of r.popular)extra.append(el('p',p.title+' · '+p.audience));
     const [storyLabel,story]=labelledField('Story','select'),[platformLabel,platform]=labelledField('Channel','select'),

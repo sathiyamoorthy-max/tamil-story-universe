@@ -23,6 +23,9 @@ def checked_blob(root,sha):
     if p.is_symlink() or not p.is_file() or blob_digest(p)!=sha:raise ValueError("Remote backup blob missing or corrupted")
     return p
 def backup_remote(rows,root,download):
+    from media_cache import telegram_only
+    if telegram_only():
+        raise ValueError("Permanent media copies disabled by Telegram-only storage")
     root=Path(root);root.mkdir(mode=0o700,exist_ok=True)
     if root.is_symlink():raise ValueError("Remote backup directory must not be a symlink")
     for _,_,_,sha,fid in rows:

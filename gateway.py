@@ -56,12 +56,14 @@ def local_file(info):
     if not path.is_absolute() or not path.is_relative_to(directory) or path.resolve(strict=True) != path:
         raise ValueError("Unsafe local media reference")
     rel = path.relative_to(directory)
-    if len(rel.parts)==3 and rel.parts[0]==os.getenv("TELEGRAM_BOT_TOKEN"):
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "")
+    if len(rel.parts)==3 and rel.parts[0] in (token, token.replace(":", "~")):
         rel=Path(*rel.parts[1:])
     if len(rel.parts) != 2 or rel.parts[0] not in ("music", "audio", "videos", "documents", "voice"):
         raise ValueError("Unsupported Telegram media directory")
     meta = path.stat()
     if (not stat.S_ISREG(meta.st_mode) or not 0 < meta.st_size <= limit()
+            or meta.st_nlink != 1 or type(info.get("file_size",meta.st_size)) is not int
             or info.get("file_size",meta.st_size) != meta.st_size):
         raise ValueError("Invalid local file size")
     return path
@@ -94,9 +96,9 @@ def verified(data, expected):
 def response(media, mime, name):
     """Serve ranges without disclosing local paths or token-bearing ETags."""
     from flask import request as incoming, send_file
-    if not isinstance(media,Path):
+    if isinstance(media,io.BytesIO):
         return send_file(media,mimetype=mime,conditional=True,download_name=name)
-    source = media.open("rb")
+    source = media.open("rb") if isinstance(media, Path) else media
     try:
         size = os.fstat(source.fileno()).st_size
         reply = send_file(source, mimetype=mime, download_name=name, conditional=False, etag=False)

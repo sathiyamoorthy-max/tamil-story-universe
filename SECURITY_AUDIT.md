@@ -1,3 +1,12 @@
+# PR #2 media audit • 2026-12-12
+
+**Release held.** [Evidence](TEST_REPORT.md) covers application quotas, concurrent fills and stream leases, authorization rechecks, independent mount boundaries, redacted alerts and reference-only restore. [Staging gates](ORACLE_STAGING.md) cover the outstanding risks.
+
+- The permanent archive is private Telegram. Protect membership, tokens, posting rights and prior channels. A lost channel cannot be rebuilt from SQLite alone. Use only the dedicated staging bot. Keep live sales, refunds, publishing and migration off.
+- The official daemon is a trusted local service with an independent volatile storage cap. Never expose its API or share its writable state. The host administrator and any compromised daemon can access local bytes and credentials. Application cleanup touches a separate private directory only. Current active streams can delay eviction, and the daemon can independently exhaust its own temporary space.
+- Watch memory as well as disk. Verify the cache volumes, alert delivery and recovery on real ARM64 hardware. Monitor the worker externally. A single host or database failure can suppress its own alerts. Reinforce ingress limits and test cold-request concurrency before considering release.
+- No live keys, bank receipt, Telegram transfer, permanent data migration or production host was used. Prior audit notes follow.
+
 ## Website proof handling • 2026-12-12
 
 Manual orders require a website customer session. Staff review requires signed Telegram authentication and live review permission. The buyer cannot review their own order. The server accepts only bounded PNG/JPEG input, re-encodes the image, checks unique receipt digests and 12-digit UTRs, and checks the bank values entered by both reviewers. Confirmation remains a human attestation. A modified screenshot can have a different hash. Staff must independently verify the receiving statement.

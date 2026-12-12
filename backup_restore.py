@@ -19,7 +19,9 @@ def inspect(snapshot):
         if db.execute("PRAGMA foreign_key_check").fetchone():raise ValueError("Broken database relationships")
         has_vault=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='telegram_audio'").fetchone()
         from remote_backup import remote_rows
-        remote_items=remote_rows(db) if m.get("remote_media_complete") is True else []
+        remote_items=remote_rows(db)
+        if "remote_video_references" in m and m["remote_video_references"]!=sum(r[2]=="video" for r in remote_items):
+            raise ValueError("Video reference count mismatch")
         rows=db.execute("SELECT e.path,e.digest,t.file_id FROM episodes e LEFT JOIN telegram_audio t ON t.story_id=e.story_id AND t.number=e.number" if has_vault else "SELECT path,digest,NULL FROM episodes").fetchall()
     if len(rows)!=m["episodes"]: raise ValueError("Episode count mismatch")
     root=(snap.parent/"media").resolve()
@@ -38,6 +40,8 @@ def inspect(snapshot):
     if m.get("remote_media_complete") is True:
         from remote_backup import verify_remote
         verify_remote(remote_items,snap.parent/"remote-media",m)
+    if "remote_video_references" not in m:
+        m["remote_video_references"]=sum(r[2]=="video" for r in remote_items)
     return source,records,m
 
 def restore(snapshot,target):
@@ -68,7 +72,7 @@ def restore(snapshot,target):
         dest.mkdir(mode=0o700,exist_ok=False)
         for child in stage.iterdir(): child.rename(dest/child.name)
         stage.rmdir()
-        return {"episodes":m["episodes"],"local_audio_verified":len(records),"telegram_references_only":0 if m.get("remote_media_complete") is True else m.get("telegram_references",0),"remote_media_verified":m.get("remote_media_count",0),"destination":str(dest)}
+        return {"episodes":m["episodes"],"local_audio_verified":len(records),"video_references":m["remote_video_references"],"telegram_references_only":0 if m.get("remote_media_complete") is True else m.get("telegram_references",0),"remote_media_verified":m.get("remote_media_count",0),"destination":str(dest)}
     finally:
         if stage.exists(): shutil.rmtree(stage)
 
@@ -78,4 +82,4 @@ if __name__=="__main__":
     if a.restore_to: print(json.dumps(restore(a.snapshot,a.restore_to)))
     else:
         _,records,m=inspect(a.snapshot)
-        print(json.dumps({"verified":True,"episodes":m["episodes"],"local_audio_verified":len(records),"telegram_references_only":m.get("telegram_references",0)}))
+        print(json.dumps({"verified":True,"episodes":m["episodes"],"local_audio_verified":len(records),"video_references":m["remote_video_references"],"telegram_references_only":m.get("telegram_references",0)}))

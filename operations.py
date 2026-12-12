@@ -16,7 +16,8 @@ def report(db,root):
     free=shutil.disk_usage(root).free
     now=int(time.time())
     backups=[p.stat().st_mtime for p in (root/"backups").glob("*.db") if p.is_file()]
-    return {"architecture":platform.machine(),"disk_free_mb":free//1048576,
+    import media_monitor
+    return {**media_monitor.report(root),"architecture":platform.machine(),"disk_free_mb":free//1048576,
             "backup_age_hours":int((now-max(backups))/3600) if backups else None,
             "journal":db.execute("PRAGMA journal_mode").fetchone()[0],
             "old_copies":db.execute("SELECT count(*) FROM intake_copy_reservations WHERE started<?",(now-600,)).fetchone()[0],
@@ -50,6 +51,6 @@ if __name__=="__main__":
         result["quick_check"]=db.execute("PRAGMA quick_check").fetchone()[0]=="ok"
         result["foreign_keys"]=db.execute("PRAGMA foreign_key_check").fetchone() is None
         print(json.dumps(result))
-        raise SystemExit(0 if (result["quick_check"] and result["foreign_keys"] and result["disk_free_mb"]>=512
+        raise SystemExit(0 if (result["quick_check"] and result["foreign_keys"] and result["disk_free_mb"]>=512 and result["media_alert"]=="ok"
             and result["backup_age_hours"] is not None and result["backup_age_hours"]<=36
             and not result["old_copies"] and not result["unconfirmed_deliveries"]) else 1)

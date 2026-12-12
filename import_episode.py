@@ -6,6 +6,9 @@ from source_trust import verify_manifest
 from import_qa import verify_transcript
 
 def ingest(db,manifest,audio,root,register_story=None):
+    from media_cache import telegram_only
+    if telegram_only():
+        raise ValueError("Permanent media copies disabled by Telegram-only storage")
     verify_manifest(manifest,os.getenv("SOURCE_MANIFEST_KEY",""),os.getenv("REQUIRE_SIGNED_MANIFESTS","true").lower()=="true")
     if os.getenv("IMPORT_TRANSCRIPT_QA","false")=="true":
         verify_manifest(manifest,os.getenv("SOURCE_MANIFEST_KEY",""),True)

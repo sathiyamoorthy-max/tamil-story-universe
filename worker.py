@@ -1,5 +1,5 @@
 """Trusted local inbox ingestion and daily SQLite backup. Never scrapes third parties."""
-import gateway
+import gateway,media_cache
 import os,time,json,sqlite3,logging,hashlib,urllib.request,tempfile
 from contextlib import closing
 from datetime import datetime
@@ -125,6 +125,7 @@ def tick():
         if os.getenv("TELEGRAM_BOT_TOKEN"):
             revoke_expired(db,telegram_call)
             reminders(db,telegram_call)
+        if media_cache.telegram_only():return
         if os.getenv("AUTHORIZED_SOURCE_ENABLED","false").lower()!="true": return
         try: publisher_tick(db,ROOT)
         except Exception as exc: logging.warning("Publisher sync held: %s",type(exc).__name__)
@@ -148,6 +149,10 @@ def tick():
 if __name__=="__main__":
     import bot_heartbeat
     ROOT.mkdir(parents=True,exist_ok=True)
+    import media_monitor,threading
+    with closing(connect(DB)) as db:
+        init(db)
+    threading.Thread(target=media_monitor.run,args=(DB,),daemon=True).start()
     bot_heartbeat.reset("worker")
     while True:
         try:

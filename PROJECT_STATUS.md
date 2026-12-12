@@ -1,3 +1,9 @@
+# Media storage audit • 2026-12-12
+
+The latest PR #2 increment builds on `7d3b474`. Telegram channels hold the catalogue. The isolated [ARM64 rehearsal](ORACLE_STAGING.md) uses read-only daemon downloads and a separate bounded playback cache. The owner dashboard reports usage and storage alarms. See [verification](TEST_REPORT.md) and [operating limits](TELEGRAM_VAULT.md).
+
+**Hold release.** Real Bot API credentials and channel rights, ARM64 native build, HTTPS, mobile clients, quota recovery under realistic load and bank evidence checks still need the staging operator. No production merge, Oracle deployment or payment activation. Earlier entries below are historical.
+
 # Business and manual UPI review candidate • 2026-12-12
 
 Continued from PR #2 at `3c0bafd`. The independent website has optional [manual QR orders](MANUAL_UPI.md) with a private receipt queue, corrections, two independent receiving-bank checks, grant and refund tracking. Only a human reviewer can confirm the bank entry. The hosted checkout retains provider verification and adds read-only missed-event checks. Telegram customer purchases remain Stars-only.
