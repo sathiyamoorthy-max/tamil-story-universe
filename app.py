@@ -62,10 +62,14 @@ def index():
         return app.view_functions["browse"]()
     response=send_file(MINIAPP)
     response.headers["Content-Security-Policy"]=(
-        "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; "
+        "default-src 'self'; img-src 'self' blob:; base-uri 'none'; object-src 'none'; form-action 'self'; "
         "style-src 'self' 'unsafe-inline'; script-src 'self' https://telegram.org "+INLINE_HASHES
     )
     return response
+@app.get("/assets/commerce.js")
+def commerce_script():
+    return send_file(MINIAPP.with_name("commerce.js"))
+
 @app.get("/health")
 def health():
     try:
@@ -287,6 +291,30 @@ def rewards_redeem():
     try:
         with db() as c: return {"points":redeem(c,uid,v["story_id"])}
     except ValueError as e: return {"error":str(e)},400
+@app.post("/api/trial")
+def start_trial():
+    from rewards import claim_trial
+    uid=user()
+    data=action()
+    with closing(db()) as c:
+        try:return claim_trial(c,uid,data.get("story"))
+        except ValueError as e:return {"error":str(e)},400
+
+@app.route("/api/owner/promotions",methods=["GET","POST"])
+def promotions():
+    from rewards import manage_promotion
+    actor=owner_user()
+    with closing(db()) as c:
+        if request.method=="GET":
+            gifts=c.execute("""SELECT id,story_id,days,expires FROM gift_codes JOIN promo_codes USING(digest)
+                WHERE enabled=1 AND expires>? AND NOT EXISTS(
+                SELECT 1 FROM promo_claims WHERE digest=gift_codes.digest) ORDER BY expires LIMIT 100""",(int(time.time()),))
+            return {"trials":dict(c.execute("SELECT story_id,days FROM trial_offers")),
+                    "gifts":[dict(r) for r in gifts],"trial_enabled":os.getenv("TRIALS_ENABLED")=="true",
+                    "gift_enabled":os.getenv("PROMOS_ENABLED")=="true"}
+        try:return manage_promotion(c,actor,action())
+        except ValueError as e:return {"error":str(e)},400
+
 @app.post("/api/promo")
 def promo_redeem():
     uid=user();v=action()
@@ -508,7 +536,7 @@ def owner_change(sid):
 @app.get("/api/owner/payments")
 def owner_payment_state():
     owner_user()
-    hard=os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true"
+    hard=any(os.getenv(key,"false").lower()=="true" for key in ("LIVE_PAYMENTS_ENABLED","WEB_CHECKOUT_ENABLED","MANUAL_UPI_ENABLED"))
     with closing(db()) as c:return {"enabled":controls.payments_open(c,hard),"server_enabled":hard}
 @app.post("/api/owner/payments/refund")
 def owner_payment_refund():
@@ -541,9 +569,29 @@ def series_packages(sid):
 def set_series_package():
     uid=staff("pricing");v=action()
     try:
-        with db() as c:review.set_package(c,uid,v.get("story_id"),v.get("plan"),v.get("rupees"),v.get("stars"))
+        with db() as c:state=review.set_package(c,uid,v.get("story_id"),v.get("plan"),v.get("rupees"),v.get("stars"))
     except ValueError as e:return {"error":str(e)},400
-    return {"ok":True}
+    return {"ok":True,"state":state}
+
+@app.get("/api/admin/package")
+def pricing_role():
+    uid=staff("pricing")
+    return {"owner":review.role(uid)=="owner"}
+
+@app.route("/api/owner/prices",methods=["GET","POST"])
+def prices():
+    uid=owner_user()
+    with closing(db()) as c:
+        if request.method=="GET":
+            return jsonify([dict(r) for r in c.execute("""SELECT p.*,s.title,a.rupees old_inr,a.stars old_stars
+                FROM price_proposals p JOIN stories s ON s.id=p.story_id
+                LEFT JOIN series_packages a ON a.story_id=p.story_id AND a.plan=p.plan
+                ORDER BY p.created LIMIT 100""")])
+        data=action()
+        try:review.decide_price(c,uid,data.get("id"),data.get("approve"))
+        except ValueError as e:return {"error":str(e)},400
+        return {"ok":True}
+
 @app.get("/api/offers")
 def customer_offers():
     uid=user()

@@ -1,12 +1,28 @@
 """Refund-aware rolling pass ledger. Call within the caller's write transaction."""
-def init_ledger(db):
+def create_tables(db):
     db.execute("""CREATE TABLE IF NOT EXISTS renewal_ledger(
         charge TEXT PRIMARY KEY REFERENCES grants(charge),user_id INTEGER NOT NULL,
-        scope TEXT NOT NULL,approved_at INTEGER NOT NULL,duration_days INTEGER NOT NULL CHECK(duration_days IN (7,30)))""")
+        scope TEXT NOT NULL,approved_at INTEGER NOT NULL,duration_days INTEGER NOT NULL CHECK(duration_days IN (7,30,365)))""")
     db.execute("""CREATE TABLE IF NOT EXISTS renewal_dependencies(
         charge TEXT REFERENCES renewal_ledger(charge),predecessor TEXT REFERENCES grants(charge),
         PRIMARY KEY(charge,predecessor))""")
     db.execute("CREATE INDEX IF NOT EXISTS renewal_scope_idx ON renewal_ledger(user_id,scope)")
+
+def init_ledger(db):
+    # Keep insertion order and the dependency graph intact on existing installations.
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        old=db.execute("SELECT sql FROM sqlite_master WHERE name='renewal_ledger'").fetchone()
+        if old and "365" not in old[0]:
+            create_tables(db)
+            db.execute("ALTER TABLE renewal_dependencies RENAME TO legacy_dependencies")
+            db.execute("ALTER TABLE renewal_ledger RENAME TO legacy_ledger")
+            create_tables(db)
+            db.execute("INSERT INTO renewal_ledger SELECT * FROM legacy_ledger ORDER BY rowid")
+            db.execute("INSERT INTO renewal_dependencies SELECT * FROM legacy_dependencies")
+            db.execute("DROP TABLE legacy_dependencies")
+            db.execute("DROP TABLE legacy_ledger")
+        create_tables(db)
 
 def predecessors(db,uid,scope,now):
     return db.execute("""SELECT charge,expires FROM grants WHERE user_id=? AND story_id=?

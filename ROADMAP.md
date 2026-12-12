@@ -79,7 +79,7 @@ No live commerce is authorized by this checklist. No Pocket FM credential collec
 ## All-in-one media and pricing
 - Code: separate audio/video episodes, MP3/M4A/MP4 vault detection, Mini App video playback and chat video mode; actual Telegram media test pending.
 - Code: series monthly/lifetime packages and genuine Stars receipt queue with two distinct owner/admin approvals; live payment/refund testing pending.
-- Pending: independent website QR checkout with bank reconciliation; no UPI checkout inside Telegram; new recurring plans temporarily disabled under strict verification.
+- Implemented for review. [Independent website QR checkout](MANUAL_UPI.md) uses screenshot and UTR evidence, manual bank matching and dual review. Real bank acceptance remains pending. Telegram checkout uses Stars.
 
 ## Consolidated candidate update — 2026-12-11
 

@@ -2,6 +2,7 @@
 
 Tamil-first Telegram catalogue, subscriptions, authorized private media and original production Studio.
 
+- [Manual UPI setup and bank review](MANUAL_UPI.md) for the separate website. Telegram purchases use Stars. Sales switches default to off.
 - [Current release status](PROJECT_STATUS.md) and [test report](TEST_REPORT.md)
 - [Architecture](ARCHITECTURE.md), [security review](SECURITY_AUDIT.md) and [Oracle runbook](DEPLOYMENT.md)
 - [வாடிக்கையாளர் வழிகாட்டி](USER_GUIDE.md), [உரிமையாளர் வழிகாட்டி](OWNER_GUIDE.md) and [AI Studio guide](AI_STUDIO_GUIDE.md)

@@ -26,9 +26,11 @@ The web dashboard creates an original draft with an immutable episode identifier
 
 ## Independent website design
 
-The existing linked-user email/SMS flows and HTTP catalogue provide a starting point. A future website should use verified first-party accounts that map to a canonical account identity, reuse the shared catalogue and entitlement service, and expose versioned API contracts for web and Android clients. Public SEO pages may show approved metadata and free previews. Protected media stays behind authenticated playback. Do not expose the Telegram init data or storage references to other clients.
+The website accepts first-party accounts and previously linked email or phone identities on a distinct host. Its library uses the same catalogue, visibility and access checks. The website cannot invoke Telegram checkout, staff routes or owner routes. The Mini App does not offer external payment links to buyers.
 
-Outside Telegram, use a merchant UPI/payment gateway with signed webhooks and a provider transaction lookup. Use an idempotent order reference, require the provider-confirmed amount/currency/order and capture status, put exceptions in a staff review queue, then map the accepted event into the same entitlement authority. A screenshot can support a ticket. It grants no access. Treat Telegram and website checkout as independently compliant channels. Merchant onboarding, provider integration and reconciliation tests are pending.
+Both hosted payment links and [manual UPI](MANUAL_UPI.md) reserve a quote in `web_orders`. Hosted orders use provider verification. Manual orders have separate `upi_orders`, `upi_images` and audited `upi_views` records. The owner transaction creates a unique grant and updates the rolling renewal graph. Corrections reset prior verification. Signed provider refunds and owner-recorded completed UPI refunds revoke only the associated grant and recalculate dependent passes.
+
+Price proposals are replaceable drafts with unique IDs. An outdated decision cannot publish a replacement proposal. The existing promo digest and claim tables enforce single-use gift codes. Trial offers and claims are independent from paid orders.
 
 See [deployment](DEPLOYMENT.md), [security review](SECURITY_AUDIT.md) and [remaining work](TODO.md).
 

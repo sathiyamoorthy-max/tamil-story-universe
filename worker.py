@@ -87,6 +87,8 @@ def tick():
     dest=backups/(day+".db")
     with closing(connect(DB)) as db:
         init(db)
+        import manual_upi
+        manual_upi.maintain(db)
         if not dest.exists():
             fd,name=tempfile.mkstemp(prefix=".daily-",suffix=".tmp",dir=backups)
             os.close(fd)
@@ -112,6 +114,10 @@ def tick():
             import campaigns
             campaigns.tick(db)
         except Exception:logging.warning("Campaign held")
+        try:
+            import webshop
+            webshop.tick(db)
+        except Exception:logging.warning("Website provider reconciliation held")
         promotion(db)
         try: meta_tick(db,ROOT)
         except Exception: logging.warning("Meta marketing configuration failed")

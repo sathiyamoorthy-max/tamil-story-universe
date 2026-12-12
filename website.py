@@ -8,7 +8,8 @@ from pathlib import Path
 import time
 import sqlite3
 from urllib.parse import urlsplit
-from flask import abort,request,session,render_template_string
+from flask import abort,request,session,render_template_string,Response
+import manual_upi as upi
 import campaigns
 import webshop
 import owner_controls
@@ -26,10 +27,20 @@ def metrics(db):
     active,expired=db.execute("""SELECT COALESCE(SUM(live),0),COUNT(*)-COALESCE(SUM(live),0)
         FROM (SELECT user_id,MAX(expires IS NULL OR expires>?) live FROM grants WHERE revoked=0 GROUP BY user_id)""",(now,)).fetchone()
     sales=db.execute("SELECT COALESCE(SUM(amount),0) FROM web_orders WHERE state='active' AND activated>=?",(start,)).fetchone()[0]
+    manual=upi.summary(db,now,start)
+    today=int(datetime.now(ZoneInfo("Asia/Kolkata")).replace(hour=0,minute=0,second=0,microsecond=0).timestamp())
+    periods=[]
+    for label,since in [("Today",today),("7 days",today-6*86400),("30 days",today-29*86400)]:
+        orders,paise,customers=db.execute("""SELECT COUNT(*),COALESCE(SUM(amount),0),COUNT(DISTINCT user_id)
+            FROM web_orders WHERE state='active' AND activated>=?""",(since,)).fetchone()
+        periods.append(dict(period=label,orders=orders,inr=paise/100,customers=customers))
+    top_sales=db.execute("""SELECT s.title,COUNT(*) orders,SUM(w.amount)/100.0 inr
+        FROM web_orders w JOIN stories s ON w.story=s.id WHERE state='active' AND activated>=?
+        GROUP BY w.story ORDER BY inr DESC,s.title LIMIT 10""",(start,))
     goal=db.execute("SELECT value FROM owner_settings WHERE key='goal_inr'").fetchone()
     popular=db.execute("""SELECT s.title,COUNT(DISTINCT p.user_id) audience FROM playback_history p
          JOIN stories s ON p.story_id=s.id WHERE p.updated>=? GROUP BY s.id ORDER BY audience DESC LIMIT 10""",(now-30*86400,))
-    return dict(active=active,expired=expired,approved_inr=sales/100,goal=int(goal[0]) if goal else 100000,
+    return dict(upi=manual,periods=periods,top_sales=[dict(r) for r in top_sales],active=active,expired=expired,approved_inr=sales/100,goal=int(goal[0]) if goal else 100000,
                 popular=[dict(r) for r in popular],delivery=dict(db.execute("SELECT state,count(*) FROM deliveries GROUP BY state")),
                 campaigns=[dict(r) for r in db.execute("""SELECT id,story,platform,due,state,views,clicks,measured
                      FROM campaigns ORDER BY due DESC LIMIT 100""")])
@@ -78,9 +89,63 @@ def install(app,db,user,action,owner_user,staff):
         uid=user()
         with closing(db()) as c:
             grants,_,_=payment_review.my_plan(c,uid)
-            orders=c.execute("SELECT id,story,state,amount,days FROM web_orders WHERE user_id=? ORDER BY created DESC LIMIT 50",(uid,))
-            return {"plans":[dict(r) for r in grants],"orders":[dict(r) for r in orders],
-                    "checkout":webshop.enabled(c)}
+            return {"plans":[dict(r) for r in grants],"orders":list(upi.customer_orders(c,uid)),
+                    "checkout":webshop.enabled(c),"manual_upi":upi.enabled(c) and not payment_review.role(uid,c)}
+
+    def web_customer():
+        uid=user()
+        if session.get("method") not in ("email","sms"):abort(403)
+        return uid
+
+    @app.post("/web/upi")
+    def begin_upi():
+        uid=web_customer()
+        data=action()
+        with closing(db()) as c:
+            try:return upi.create(c,uid,data.get("story"),data.get("plan"),data.get("rupees"))
+            except ValueError:return {"error":"Check your order history and current offer."},400
+
+    @app.get("/web/upi/<key>/qr")
+    def payment_qr(key):
+        uid=web_customer()
+        with closing(db()) as c:
+            try:return Response(upi.qr(c,uid,key),mimetype="image/png")
+            except ValueError:abort(404)
+
+    @app.post("/web/upi/<key>/proof")
+    def payment_proof(key):
+        uid=web_customer()
+        if request.headers.get("X-Story-Action")!="library":abort(403)
+        if request.mimetype not in ("image/jpeg","image/png"):abort(415)
+        # This route alone accepts a larger, raw binary body. No original filename is stored.
+        request.max_content_length=upi.MAX_BYTES
+        with closing(db()) as c:
+            try:return upi.submit(c,uid,key,request.headers.get("X-Order-UTR"),request.get_data())
+            except ValueError:return {"error":"Check order, image and UTR. Do not pay again."},400
+
+    @app.get("/api/admin/upi")
+    def upi_queue():
+        actor=staff()
+        with closing(db()) as c:
+            try:return upi.queue(c,actor,request.args.get("page",0,type=int),request.args.get("group","review"))
+            except ValueError:abort(400)
+
+    @app.post("/api/admin/upi/<key>/proof")
+    def review_proof(key):
+        actor=staff()
+        action()
+        with closing(db()) as c:
+            try:return Response(upi.view(c,actor,key),mimetype="image/jpeg")
+            except ValueError:abort(404)
+
+    @app.post("/api/admin/upi/<key>")
+    def review_upi(key):
+        actor=staff()
+        data=action()
+        with closing(db()) as c:
+            try:return upi.decide(c,actor,key,data)
+            except (ValueError,sqlite3.IntegrityError):
+                return {"error":"Check the bank credit, reference, amount and review sequence."},400
 
     @app.post("/web/logout")
     def logout():
@@ -92,8 +157,7 @@ def install(app,db,user,action,owner_user,staff):
 
     @app.post("/web/orders")
     def place_order():
-        uid=user()
-        if session.get("method") not in ("email","sms"):abort(403)
+        uid=web_customer()
         data=action()
         with closing(db()) as c:
             try:return webshop.create(c,uid,data["story"],data["plan"],data["rupees"])
@@ -115,8 +179,17 @@ def install(app,db,user,action,owner_user,staff):
             if request.method=="GET":
                 return {"orders":[dict(r) for r in c.execute("""SELECT id,story,user_id,days,amount,state FROM web_orders
                     WHERE state IN ('pending','verified','refund_review','creating','open') ORDER BY created DESC LIMIT 100""")]}
-            key=action().get("id")
-            try:return {"state":webshop.approve(c,actor,key)}
+            data=action()
+            key=data.get("id")
+            if not isinstance(key,str):abort(400)
+            try:
+                if data.get("operation")=="reconcile":
+                    if not webshop.enabled(c):raise ValueError("Disabled")
+                    state=webshop.reconcile(c,key)
+                    with c:owner_controls.audit(c,actor,"web_recheck",key,{"state":state})
+                    return {"state":state}
+                if "operation" in data:raise ValueError("Unknown operation")
+                return {"state":webshop.approve(c,actor,key)}
             except (ValueError,KeyError,sqlite3.IntegrityError):return {"error":"Verify provider receipt and review sequence."},400
             except Exception:abort(503)
 

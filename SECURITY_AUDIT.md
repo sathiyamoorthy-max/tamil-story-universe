@@ -1,3 +1,9 @@
+## Website proof handling • 2026-12-12
+
+Manual orders require a website customer session. Staff review requires signed Telegram authentication and live review permission. The buyer cannot review their own order. The server accepts only bounded PNG/JPEG input, re-encodes the image, checks unique receipt digests and 12-digit UTRs, and checks the bank values entered by both reviewers. Confirmation remains a human attestation. A modified screenshot can have a different hash. Staff must independently verify the receiving statement.
+
+Keep proof data, bank references, WAL and backup copies private. Purge completed image rows after 30 days using the worker. Enforce encrypted volumes, restricted backup retention, proxy upload limits and suppression of request bodies and UTR headers. See the [operator procedure](MANUAL_UPI.md) before any production use.
+
 ## 2026-12-12 targeted review
 
 The original Bot-copy- bot.py was inspected read-only for media sharing, source synchronization and menu boundaries. The main service accepts authorized channel delivery or owner intake. No user session, upstream code or secret was transferred.

@@ -12,7 +12,7 @@ def init_release(db):
 def invoice(db,uid,sid,plan,stars,call,now=None):
     now=int(time.time()) if now is None else now
     if not payments_open(db,os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true"):raise ValueError("New payments are disabled")
-    if type(stars)!=int or stars<1 or not isinstance(sid,str) or plan not in ("weekly","monthly","lifetime"):raise ValueError("Invalid package")
+    if type(stars)!=int or stars<1 or not isinstance(sid,str) or plan not in ("weekly","monthly","yearly","lifetime"):raise ValueError("Invalid package")
     if db.execute("""SELECT 1 FROM orders o JOIN miniapp_invoices i ON i.order_id=o.id LEFT JOIN payment_review p ON p.order_id=o.id WHERE o.user_id=? AND o.story_id=? AND o.paid=0 AND p.order_id IS NULL AND i.created>?""",(uid,sid,now-900)).fetchone():raise ValueError("An invoice was recently opened. Wait or check My payments before paying again.")
     order,amount,days=review.create(db,uid,sid,plan,expected_stars=stars)
     title=db.execute("SELECT title FROM stories WHERE id=?",(sid,)).fetchone()[0]
@@ -81,7 +81,19 @@ def inbox(db,actor):
         GROUP BY user_id,story_id HAVING COUNT(*)=COUNT(expires)
         AND MAX(expires)>? AND MAX(expires)<=?)""",(now,now+7*86400)).fetchone()[0]
     overdue=db.execute("SELECT COUNT(*) FROM payment_review WHERE state='pending' AND received<=?",(now-86400,)).fetchone()[0]
-    return {"sales":reviewed_sales(db,now),"expiring_scopes":expiring,"overdue":overdue,
+    missing=db.execute("""SELECT s.id,s.title,COUNT(*) missing,MIN(e.number) first
+        FROM expected_episodes e JOIN stories s ON s.id=e.story_id
+        LEFT JOIN episodes a ON a.story_id=e.story_id AND a.number=e.number
+        WHERE a.number IS NULL GROUP BY s.id ORDER BY missing DESC,s.title LIMIT 50""")
+    uncertain=db.execute("""SELECT d.sid,s.title,d.kind,d.episode,d.started,d.state
+        FROM deliveries d JOIN stories s ON s.id=d.sid
+        WHERE d.state='uncertain' OR (d.state='sent' AND d.started<=?)
+        ORDER BY d.started LIMIT 50""",(now-1800,))
+    return {"missing":[dict(r) for r in missing],"deliveries":[dict(r) for r in uncertain],
+            "upi":db.execute("SELECT COUNT(*) FROM web_orders WHERE state IN ('submitted','bank_checked','held','needs_proof')").fetchone()[0],
+            "web":db.execute("SELECT COUNT(*) FROM web_orders WHERE state IN ('pending','verified','refund_review','creating','open')").fetchone()[0],
+            "prices":db.execute("SELECT COUNT(*) FROM price_proposals").fetchone()[0],
+            "sales":reviewed_sales(db,now),"expiring_scopes":expiring,"overdue":overdue,
             "payments":db.execute("SELECT COUNT(*) FROM payment_review WHERE state='pending'").fetchone()[0],"held_payments":db.execute("SELECT COUNT(*) FROM payment_review WHERE state='held'").fetchone()[0],"imports":db.execute("SELECT COUNT(*) FROM telegram_inbox WHERE state IN ('review','copying')").fetchone()[0],"tickets":[dict(r) for r in db.execute("SELECT id,user_id,topic,message,created FROM support_tickets WHERE state='open' ORDER BY created LIMIT 100")]}
 def answer(db,actor,ident,reply):
     from owner_controls import owner,audit

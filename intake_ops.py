@@ -232,5 +232,9 @@ def digest(db,call,now=None):
     with db:
         if not db.execute("INSERT OR IGNORE INTO intake_digest VALUES(?)",(day,)).rowcount:return False
     # At-most-once delivery attempts. Never send to customer chats.
-    call("sendMessage",chat_id=owner,text=report(db))
+    from release_services import inbox
+    todo=inbox(db,owner)
+    summary=(f"\nPending Stars: {todo['payments']} · Web: {todo['web']+todo['upi']}"
+             f"\nPrice proposals: {todo['prices']} · Plans ending in 7 days: {todo['expiring_scopes']}")
+    call("sendMessage",chat_id=owner,text=report(db)+summary)
     return True

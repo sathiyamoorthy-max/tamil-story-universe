@@ -2,21 +2,26 @@
 User-provided screenshots and transaction numbers cannot grant access.
 """
 import os,time,uuid
+from business_controls import PLANS
 def init_review(db):
-    # Migrate the old two-plan CHECK constraint without losing configured prices.
+    # Migrate the legacy CHECK constraint without losing configured prices.
     old=db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='series_packages'").fetchone()
-    if old and "'weekly'" not in old[0]:
+    if old and "'yearly'" not in old[0]:
         with db:
             db.execute("BEGIN IMMEDIATE")
             # Another service may have migrated while this connection waited for the lock.
             current=db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='series_packages'").fetchone()
-            if current and "'weekly'" not in current[0]:
+            if current and "'yearly'" not in current[0]:
                 db.execute("ALTER TABLE series_packages RENAME TO series_packages_legacy")
-                db.execute("CREATE TABLE series_packages(story_id TEXT REFERENCES stories(id),plan TEXT CHECK(plan IN ('weekly','monthly','lifetime')),rupees INTEGER NOT NULL CHECK(rupees>0),stars INTEGER NOT NULL CHECK(stars>0),enabled INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(story_id,plan))")
+                db.execute("CREATE TABLE series_packages(story_id TEXT REFERENCES stories(id),plan TEXT CHECK(plan IN ('weekly','monthly','yearly','lifetime')),rupees INTEGER NOT NULL CHECK(rupees>0),stars INTEGER NOT NULL CHECK(stars>0),enabled INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(story_id,plan))")
                 db.execute("INSERT INTO series_packages SELECT * FROM series_packages_legacy")
                 db.execute("DROP TABLE series_packages_legacy")
     db.executescript("""
-    CREATE TABLE IF NOT EXISTS series_packages(story_id TEXT REFERENCES stories(id),plan TEXT CHECK(plan IN ('weekly','monthly','lifetime')),rupees INTEGER NOT NULL CHECK(rupees>0),stars INTEGER NOT NULL CHECK(stars>0),enabled INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(story_id,plan));
+    CREATE TABLE IF NOT EXISTS series_packages(story_id TEXT REFERENCES stories(id),plan TEXT CHECK(plan IN ('weekly','monthly','yearly','lifetime')),rupees INTEGER NOT NULL CHECK(rupees>0),stars INTEGER NOT NULL CHECK(stars>0),enabled INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(story_id,plan));
+    CREATE TABLE IF NOT EXISTS price_proposals(
+        id TEXT PRIMARY KEY, story_id TEXT REFERENCES stories(id), plan TEXT NOT NULL,
+        rupees INTEGER NOT NULL, stars INTEGER NOT NULL, proposer INTEGER NOT NULL,
+        created INTEGER NOT NULL, UNIQUE(story_id,plan));
     CREATE TABLE IF NOT EXISTS payment_review(order_id TEXT PRIMARY KEY REFERENCES orders(id),user_id INTEGER NOT NULL,stars INTEGER NOT NULL,charge TEXT UNIQUE NOT NULL,received INTEGER NOT NULL,state TEXT NOT NULL DEFAULT 'pending',admin_by INTEGER,owner_by INTEGER,activated INTEGER);
     CREATE TABLE IF NOT EXISTS checkout_claims(order_id TEXT PRIMARY KEY REFERENCES orders(id),query_id TEXT UNIQUE NOT NULL);
     CREATE INDEX IF NOT EXISTS payment_review_activated ON payment_review(activated);
@@ -36,17 +41,55 @@ def role(uid,db=None):
 def configured(db=None):
     owner,admins=identities(db)
     return owner is not None and bool(admins)
+def publish_price(db,actor,sid,plan,rupees,stars):
+    from owner_controls import ensure,audit
+    ensure(db,sid)
+    db.execute("""INSERT INTO series_packages VALUES(?,?,?,?,1)
+        ON CONFLICT(story_id,plan) DO UPDATE SET rupees=excluded.rupees,stars=excluded.stars""",
+        (sid,plan,rupees,stars))
+    db.execute("UPDATE story_controls SET managed_packages=1 WHERE story_id=?",(sid,))
+    db.execute("DELETE FROM price_proposals WHERE story_id=? AND plan=?",(sid,plan))
+    audit(db,actor,"package_price",sid,{"plan":plan,"rupees":rupees,"stars":stars})
+
+
 def set_package(db,actor,sid,plan,rupees,stars):
     from business_controls import can
-    if not can(db,actor,"pricing"):raise ValueError("Pricing permission required")
-    if plan not in ("weekly","monthly","lifetime") or type(rupees)!=int or type(stars)!=int or not 1<=rupees<=1000000 or not 1<=stars<=100000:raise ValueError("Invalid price or plan")
-    if not db.execute("SELECT 1 FROM stories WHERE id=?",(sid,)).fetchone():raise ValueError("Unknown story")
-    from owner_controls import ensure,audit
+    from owner_controls import audit
+    if (not isinstance(sid,str) or not isinstance(plan,str) or plan not in PLANS
+            or type(rupees)!=int or type(stars)!=int or not 1<=rupees<=1000000 or not 1<=stars<=100000):
+        raise ValueError("Invalid price or plan")
     with db:
-        db.execute("BEGIN IMMEDIATE");ensure(db,sid)
-        db.execute("INSERT INTO series_packages VALUES(?,?,?,?,1) ON CONFLICT(story_id,plan) DO UPDATE SET rupees=excluded.rupees,stars=excluded.stars",(sid,plan,rupees,stars))
-        db.execute("UPDATE story_controls SET managed_packages=1 WHERE story_id=?",(sid,))
-        audit(db,actor,"package_price",sid,{"plan":plan,"rupees":rupees,"stars":stars})
+        db.execute("BEGIN IMMEDIATE")
+        if not can(db,actor,"pricing"):raise ValueError("Pricing permission required")
+        if not db.execute("SELECT 1 FROM stories WHERE id=?",(sid,)).fetchone():raise ValueError("Unknown story")
+        if role(actor,db)=="owner":
+            publish_price(db,actor,sid,plan,rupees,stars)
+            return "published"
+        key=uuid.uuid4().hex
+        db.execute("INSERT OR REPLACE INTO price_proposals VALUES(?,?,?,?,?,?,?)",
+                   (key,sid,plan,rupees,stars,actor,int(time.time())))
+        audit(db,actor,"price_proposed",sid,{"id":key,"plan":plan,"rupees":rupees,"stars":stars})
+        return "proposed"
+
+
+def decide_price(db,actor,key,approve):
+    from owner_controls import audit,owner
+    from business_controls import can
+    owner(actor)
+    if not isinstance(key,str) or type(approve)!=bool:raise ValueError("Invalid decision")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        row=db.execute("SELECT * FROM price_proposals WHERE id=?",(key,)).fetchone()
+        if not row:raise ValueError("Proposal changed")
+        if approve:
+            if row["proposer"]==actor or not can(db,row["proposer"],"pricing"):
+                raise ValueError("Pricing permission revoked")
+            publish_price(db,actor,row["story_id"],row["plan"],row["rupees"],row["stars"])
+        else:
+            db.execute("DELETE FROM price_proposals WHERE id=?",(key,))
+        audit(db,actor,"price_approved" if approve else "price_rejected",key,{"proposer":row["proposer"]})
+
+
 def packages(db,sid):
     from owner_controls import sale_open
     if not sale_open(db,sid):return []
@@ -64,7 +107,7 @@ def create(db,uid,sid,plan,calendar=False,expected_stars=None):
         if db.execute("SELECT 1 FROM grants g WHERE g.user_id=? AND g.revoked=0 AND g.expires IS NULL AND (g.story_id=? OR g.story_id='*' OR EXISTS(SELECT 1 FROM combo_grant_items i WHERE i.charge=g.charge AND i.story_id=?))",(uid,sid,sid)).fetchone():raise ValueError("You already own lifetime access.")
         if db.execute("SELECT 1 FROM payment_review WHERE user_id=? AND state='pending' AND order_id IN (SELECT id FROM orders WHERE story_id=?)",(uid,sid)).fetchone():raise ValueError("Payment already under review")
         order=uuid.uuid4().hex
-        days={"weekly":7,"monthly":30,"lifetime":0}[plan]
+        days=PLANS[plan]
         db.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,sid,row[0],days))
         return order,row[0],days
 def claim_checkout(db,order,query):
@@ -87,7 +130,7 @@ def claim_checkout(db,order,query):
         else:
             if not sale_open(db,scope) or not playback_open(db,target["user_id"],scope):return False
             if row(db,scope)["managed_packages"]:
-                offer=db.execute("SELECT 1 FROM series_packages s JOIN orders o ON o.story_id=s.story_id WHERE o.id=? AND s.enabled=1 AND s.stars=o.stars AND s.plan=CASE o.days WHEN 7 THEN 'weekly' WHEN 30 THEN 'monthly' WHEN -1 THEN 'monthly' ELSE 'lifetime' END",(order,)).fetchone()
+                offer=db.execute("SELECT 1 FROM series_packages s JOIN orders o ON o.story_id=s.story_id WHERE o.id=? AND s.enabled=1 AND s.stars=o.stars AND s.plan=CASE o.days WHEN 7 THEN 'weekly' WHEN 30 THEN 'monthly' WHEN -1 THEN 'monthly' WHEN 365 THEN 'yearly' WHEN 0 THEN 'lifetime' END",(order,)).fetchone()
                 if not offer:return False
         if db.execute("SELECT 1 FROM orders o JOIN checkout_claims c ON c.order_id=o.id LEFT JOIN payment_review p ON p.order_id=o.id WHERE o.user_id=? AND o.story_id=? AND o.id<>? AND o.paid=0 AND (p.state IS NULL OR p.state IN ('pending','held'))",(target["user_id"],target["story_id"],order)).fetchone():return False
         db.execute("INSERT INTO checkout_claims VALUES(?,?)",(order,query))
@@ -137,7 +180,7 @@ def approve(db,actor,order,now=None):
             if not db.execute("SELECT 1 FROM stories WHERE licensed=1 AND (EXISTS(SELECT 1 FROM episodes e WHERE e.story_id=stories.id) OR EXISTS(SELECT 1 FROM video_assets v WHERE v.story_id=stories.id))").fetchone():raise ValueError("No eligible stories")
         elif not ready(db,sid):raise ValueError("Story unavailable")
         duration=30 if row["days"]==-1 else row["days"]
-        if duration not in (0,7,30):raise ValueError("Unsupported purchase duration")
+        if duration not in PLANS.values():raise ValueError("Unsupported purchase duration")
         # Each purchase gets its full duration. An existing same-scope pass extends from its current expiry.
         previous=predecessors(db,row["user_id"],sid,now) if duration else []
         expiry=None if duration==0 else max([now]+[r[1] for r in previous])+duration*86400

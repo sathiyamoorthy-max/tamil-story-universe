@@ -103,3 +103,34 @@ class Channels(TestCase):
         self.assertIsNone(email_auth.finish(self.db,ident,code,"register",key))
         self.assertEqual(email_auth.start(self.db,"test@example.com","register",key),(None,None))
         self.assertFalse(allowed(self.db,uid,self.sid))
+
+    def test_reconcile_lost_create_and_missing_refund_without_auto_unlock(self):
+        def lost(path,data):
+            self.order=data["reference_id"]
+            raise TimeoutError()
+        db=self.db
+        with self.assertRaises(TimeoutError):webshop.create(db,2,self.sid,"monthly",100,lost)
+        def lookup(path):
+            if path=="payment_links?reference_id="+self.order:return {"payment_links":[{"id":"plink_1"}]}
+            return self.provider(path)
+        with self.assertRaises(ValueError):
+            webshop.reconcile(db,self.order,lambda path:{"payment_links":[]})
+        self.assertEqual(webshop.reconcile(db,self.order,lookup),"pending")
+        self.assertFalse(allowed(db,2,self.sid))
+        webshop.approve(db,11,self.order,self.provider)
+        webshop.approve(db,10,self.order,self.provider)
+        self.assertTrue(allowed(db,2,self.sid))
+        with db:db.execute("UPDATE web_orders SET created=1")
+        with patch.dict(os.environ,WEB_RECONCILE_ENABLED="true"):
+            self.assertEqual(webshop.tick(db,lambda path:dict(self.provider(path),amount_refunded=500)),"refund_review")
+            self.assertIsNone(webshop.tick(db,lambda path:self.fail("already reconciled")))
+        self.assertFalse(allowed(db,2,self.sid))
+
+    def test_close_only_confirmed_empty_link(self):
+        db=self.db
+        key=webshop.create(db,2,self.sid,"monthly",100,self.provider)["id"]
+        with self.assertRaises(ValueError):
+            webshop.reconcile(db,key,lambda path:dict(self.provider(path),reference_id="wrong"))
+        self.assertEqual(webshop.reconcile(db,key,lambda path:dict(self.provider(path),
+            status="expired",amount_paid=0,payments=[])),"closed")
+        self.assertFalse(allowed(db,2,self.sid))

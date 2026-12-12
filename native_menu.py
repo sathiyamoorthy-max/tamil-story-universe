@@ -47,7 +47,7 @@ def dashboard(db,uid,call):
     count=db.execute("SELECT COUNT(*),COALESCE(SUM(licensed),0) FROM stories").fetchone()
     audio=db.execute("SELECT COUNT(*) FROM visible_audio").fetchone()[0]
     video=db.execute("SELECT COUNT(*) FROM visible_video").fetchone()[0]
-    send(call,uid,f"👑 OWNER CONTROL CENTRE\n━━━━━━━━━━━━━━━━\n📚 Catalogue records: {count[0]}\n✅ Rights enabled: {count[1]}\n🎧 Audio: {audio} | 🎬 Video: {video}\n💰 Pending payments: {d['payments']}\n⚠️ Held imports: {d['imports']}\n💬 Open tickets (first 100): {len(d['tickets'])}\n\nSelect an action:",[[btn("➕ New series","new"),btn("📂 Manage series","series:0")],[btn("📦 Storage","storage"),btn("💰 Payment reviews","payments")],[btn("👥 Staff","staff"),btn("📊 Reports","reports")],[btn("🎁 Global packages","global"),btn("💬 Support inbox","inbox")],[btn("⚙️ Sales settings","sales"),btn("🏠 Home","home")]])
+    send(call,uid,f"👑 OWNER CONTROL CENTRE\n━━━━━━━━━━━━━━━━\n📚 Catalogue records: {count[0]}\n✅ Rights enabled: {count[1]}\n🎧 Audio: {audio} | 🎬 Video: {video}\n💰 Pending Stars reviews: {d['payments']}\n🌐 Website reviews: {d['web']+d['upi']} | Price proposals: {d['prices']}\n⚠️ Held imports: {d['imports']}\n💬 Open tickets (first 100): {len(d['tickets'])}\n\nSelect an action:",[[btn("➕ New series","new"),btn("📂 Manage series","series:0")],[btn("📦 Storage","storage"),btn("💰 Payment reviews","payments")],[btn("👥 Staff","staff"),btn("📊 Reports","reports")],[btn("🎁 Global packages","global"),btn("💬 Support inbox","inbox")],[btn("⚙️ Sales settings","sales"),btn("🏠 Home","home")]])
 def series(db,uid,call,page=0,filtered=False):
     query=""
     if filtered:
@@ -80,7 +80,7 @@ PROMPTS={
 "new":"Enter series details in ONE message:\nTitle | original / human / ai | ownership or distribution rights reference\nExample: சிவரூபம் | original | Own original script\nCreates an unlicensed draft. /cancel to exit.",
 "rename":"Enter new series title.",
 "link":"Enter public https://t.me/username link, or clear.",
-"price":"Enter plan | reference INR | Stars\nExample: monthly | 30 | 50\nAllowed: weekly, monthly, lifetime.",
+"price":"Enter plan | reference INR | Stars\nExample: monthly | 30 | 50\nAllowed: weekly, monthly, yearly, lifetime.",
 "plan":"Enter plan | on/off\nExample: weekly | off",
 "route":"Enter private channel ID | rights reference\nExample: -1001234567890 | Own archive\nBot must already be channel admin. Use common | reference for common vault.",
 "intake":"Type on to resume Telegram intake or off to pause (queued media is retained).",
@@ -103,7 +103,7 @@ PROMPTS={
 "reply":"Enter ticket ID | reply.",
 "salesglobal":"Type on or off. Server safety and HTTPS gates still apply.",
 "staffedit":"Enter numeric user ID | review on/off | pricing on/off | reports on/off",
-"globaledit":"Enter all/combo | key | weekly/monthly/lifetime | Stars | comma-separated series IDs (blank for all) | on/off"
+"globaledit":"Enter all/combo | key | weekly/monthly/yearly/lifetime | Stars | comma-separated series IDs (blank for all) | on/off"
 }
 def prompt(db,uid,call,action,sid=""):
     remember(db,uid,action,sid)

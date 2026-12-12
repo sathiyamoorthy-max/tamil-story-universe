@@ -1,3 +1,9 @@
+## 2026-12-12 • website payment and owner controls
+
+- Added opt-in manual UPI with order-specific QR, proof validation, separate bank reviews, correction and refund recording.
+- Added hosted link recovery, bounded reconciliation, audited price proposals, yearly passes, optional trials and gift codes.
+- Added access expiry, website revenue breakdown, expanded action inbox and synthetic browser coverage.
+
 ## 2026-12-12 • second increment
 
 - 41c4604 adds gateway.py, delivery.py, compose.local.yaml, authenticated intake, playback, backup and test changes.

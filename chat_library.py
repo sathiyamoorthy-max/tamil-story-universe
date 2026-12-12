@@ -70,8 +70,8 @@ def card(db,uid,chat,sid,call):
         if not unlocked and miniapp_url():text+="\nஉங்களுக்கு ஏற்ற package-ஐ தேர்வு செய்யுங்கள்."
     if not unlocked or not db.execute("SELECT 1 FROM grants WHERE user_id=? AND story_id=? AND revoked=0 AND expires IS NULL",(uid,sid)).fetchone():
         from payment_review import packages
-        labels={"weekly":"7 நாட்கள்","monthly":"30 நாட்கள்","lifetime":"Lifetime"}
-        for offer in sorted(packages(db,sid),key=lambda x:("weekly","monthly","lifetime").index(x["plan"])):
+        labels={"weekly":"7 நாட்கள்","monthly":"30 நாட்கள்","yearly":"365 நாட்கள்","lifetime":"Lifetime"}
+        for offer in sorted(packages(db,sid),key=lambda x:("weekly","monthly","yearly","lifetime").index(x["plan"])):
             payload="offer:"+sid+":"+offer["plan"]+":"+str(offer["stars"])
             if len(payload.encode())<=64:buttons.append([{"text":labels[offer["plan"]]+" — "+str(offer["stars"])+" ⭐","callback_data":payload}])
         if not unlocked and not buttons and sale_open(db,sid) and not control_row(db,sid)["managed_packages"]:text+="\nவாங்குவதற்கு /buy "+sid

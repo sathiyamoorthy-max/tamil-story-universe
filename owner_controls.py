@@ -86,7 +86,7 @@ def update(db,uid,sid,field,value):
         audit(db,uid,field,sid,value)
 def set_plan(db,uid,sid,plan,enabled):
     owner(uid)
-    if plan not in ("weekly","monthly","lifetime") or type(enabled)!=bool:raise ValueError("Invalid plan control")
+    if plan not in ("weekly","monthly","yearly","lifetime") or type(enabled)!=bool:raise ValueError("Invalid plan control")
     with db:
         db.execute("BEGIN IMMEDIATE");ensure(db,sid)
         if not db.execute("SELECT 1 FROM series_packages WHERE story_id=? AND plan=?",(sid,plan)).fetchone():raise ValueError("Set plan price first")
@@ -106,7 +106,12 @@ def list_series(db,uid,search="",page=0,page_size=20):
     if not isinstance(search,str) or len(search)>120 or type(page)!=int or not 0<=page<=100000:raise ValueError("Invalid search")
     if type(page_size)!=int or not 1<=page_size<=20:raise ValueError("Invalid page size")
     from customer_experience import matches
-    rows=[dict(r) for r in db.execute("SELECT id,title,licensed FROM stories ORDER BY title,id") if matches(search,r["title"],*[a[0] for a in db.execute("SELECT alias FROM story_title_aliases WHERE story_id=?",(r["id"],))])]
+    aliases={}
+    if search:
+        for sid,alias in db.execute("SELECT story_id,alias FROM story_title_aliases"):
+            aliases.setdefault(sid,[]).append(alias)
+    rows=[dict(r) for r in db.execute("SELECT id,title,licensed FROM stories ORDER BY title,id")
+          if not search or matches(search,r["title"],*aliases.get(r["id"],[]))]
     return {"total":len(rows),"items":[dict(r,**row(db,r["id"])) for r in rows[page*page_size:(page+1)*page_size]]}
 def detail(db,uid,sid):
     owner(uid)

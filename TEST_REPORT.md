@@ -1,3 +1,25 @@
+# Business upgrade verification • 2026-12-12
+
+Resumed the open PR at `3c0bafd` after checking the working tree, index, stashes and remote ref. The local base had 116 passing tests. Results below use temporary accounts and synthetic data. No merchant, bank, Telegram delivery or production environment was used.
+
+| Check | Observed result |
+|---|---|
+| Python 3.12 | 129 unit and integration tests passed. New cases cover locked quotes, host and account isolation, image and UTR replay, malformed uploads, evidence correction, late or held payments, staff revocation, concurrent approval, refund recalculation, schema migration, price proposals, trials, gifts and mocked provider recovery. |
+| Chromium | All three browser scripts passed. Mobile at 390×844 and desktop at 1280×900. Read the QR back with an independent decoder, verified each URI field, uploaded a generated PNG, confirmed playback returned 403 before final approval and 200 afterwards, and checked the INR dashboard, price approval, trial configuration and gift cancellation. Local email sink and synthetic Telegram SDK identities only. |
+| Syntax and dependencies | Python compile, both standalone JS files, inline JS, all five shell scripts and Git whitespace checks passed. Strict pip-audit reported no known vulnerabilities in requirements.txt. |
+| Media | 32,421,365-byte generated H.264 file. All 40 ranges across four clients matched. Median and p95 were 20.24 and 38.09 ms on an isolated repeat, with revocation returning 403. A concurrent-suite run reached 255.68 ms p95. CPU Tamil speech preview resumed 55 chunks and exported 792.24 seconds of synthetic QA input to audio. |
+| Catalogue | With 1,200 added licensed stories, 12,000 episodes and wildcard access, one blocked story was excluded from 1,199 unlocked entries. Twenty warmed in-memory catalogue calls had a 15.86 ms median and 23.85 ms p95, excluding HTTP. |
+| Local Docker | The inner PyPI client rejected the managed certificate chain. An isolated run with TLS-downloaded wheels and compose.offline.yaml passed catalogue and worker health, unauthenticated denial, seeded database and restart. This smoke run preceded the last promotion and reconciliation changes. Check GitHub Actions for the online build at the final revision. |
+
+Install requirements.txt and optional test tools Playwright, zxing-cpp (tested with 3.2.2), pip-audit, espeakng-loader 0.2.4, Chromium, Node and FFmpeg. Use an isolated checkout without credentials. The earlier reproduction instructions below apply with these additional checks.
+
+```sh
+node --check commerce.js
+python tests/upi_smoke.py
+```
+
+A genuine end-to-end settlement, dispute, refund, mobile WebView, SMTP, bank reference preservation and the target Oracle ARM64 runtime remain unverified. Earlier reports follow.
+
 # Verification • 2026-12-12 • integrated candidate e33e6ec
 
 Earlier reports below are historical. At the start, verified GitHub PR #2 and fetched development head both resolved to 9bdc5c1. All 102 baseline tests passed. No production data, live provider accounts, model billing or customer publication were used.

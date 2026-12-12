@@ -1,10 +1,17 @@
-# Open work after e33e6ec
+# Remaining acceptance after the business upgrade
+
+- Exercise a permitted merchant UPI account, exact transaction reference preservation, statement matching, bank exceptions, refund evidence, production HTTPS isolation, screenshot retention and encrypted restore. No live payment was performed.
+- Test Razorpay link recovery and missing webhook reconciliation with a merchant test account. Validate provider responses, disputes and rate limits. Confirm Telegram WebView and Stars purchase and refund behavior independently.
+- Check the owner queue, yearly migration, gift codes and trial eligibility on scrubbed staging data. Add cross-account abuse monitoring before broad trial availability. Keep deployment on hold.
+- The operator inbox now lists delayed or uncertain signed deliveries and expected audio gaps. Missing archive evidence and provider access still require operator resolution. Never resend an uncertain delivery automatically.
+
+## Earlier backlog after e33e6ec
 
 Use this list before the historical backlog below. Retain the existing implementations and verify their boundaries.
 
 - P0. Verify target ARM64 runner, HTTPS, credentials, secrets access, restore from a real separate volume, reboot, disk alerts and service incident response. Verify sessions, intake and ledger continuity on a scrubbed staging copy. Never send customer data into test fixtures.
 - P1. Provision authorized producer export, private daemon and read-only media mounts. Prove getFile and file URI handoff, rate limits, protected delivery, seek under concurrent load, 512 MiB or larger staging, monitoring and failure reconciliation. Add bridge exception UI, automatic approved-source discovery and fuzzy audio similarity. Confirm per-source fairness on large drops.
-- P2. Exercise genuine Stars and Razorpay sandbox accounts including duplicate, hold, refund, dispute, expired link and missed webhook recovery. Build automated provider reconciliation, optional trials, gifts, advance-episode and yearly plans. Do not combine Stars with INR.
+- P2. Exercise genuine Stars and Razorpay sandbox accounts including duplicate, hold, refund, dispute, expired link and missed webhook recovery. Validate the new bounded provider checks, trials, promotional gifts and yearly plans. Paid gifting and advance-episode plans remain open. Do not combine Stars with INR.
 - P3. Load verified Tamil model weights. Review natural voices, narrator names, pronunciation of mixed-language numbers, quality and cost. Verify custom-provider consent withdrawal, provider revisions and historical takedown handling. Stress-test 1,000 chapters, retrospective canon changes and full book approvals. Cartoontamilan requires documented access or owned exports.
 - P4. Validate real images, reference-guided consistency, shot motion, ASR timing, full-length video and reviewed automated video delivery. Test each platform in isolation. Add performance retrieval, refresh tokens, calendar automation from episode events and robust upload-session resumption.
 - P5. Deploy a staging domain only after authorization. Test real SMTP, SMS, cross-device identity linking and accessibility. Add conversion and cohort reporting with explicit consent, versioned client API, Android client and optional partner integrations. No official partner credentials supplied.

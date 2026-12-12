@@ -1,6 +1,6 @@
 """Owner-controlled staff permissions and global offers, persisted in SQLite."""
 import os,json,re,hashlib
-PLANS={"weekly":7,"monthly":30,"lifetime":0}
+PLANS={"weekly":7,"monthly":30,"yearly":365,"lifetime":0}
 PERMISSIONS=("review","pricing","reports")
 def init_business(db):
     db.executescript("""
@@ -31,8 +31,13 @@ def set_staff(db,actor,uid,permissions):
     with db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("INSERT INTO staff_permissions VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET review=excluded.review,pricing=excluded.pricing,reports=excluded.reports",(uid,*(int(permissions[p]) for p in PERMISSIONS)))
+        if not permissions["pricing"]:
+            db.execute("DELETE FROM price_proposals WHERE proposer=?",(uid,))
         if not permissions["review"]:
             db.execute("UPDATE payment_review SET admin_by=NULL,owner_by=NULL WHERE state='pending' AND admin_by=?",(uid,))
+            db.execute("UPDATE web_orders SET admin=NULL,state='pending' WHERE state='verified' AND admin=?",(uid,))
+            db.execute("UPDATE web_orders SET admin=NULL,state='submitted' WHERE state='bank_checked' AND admin=?",(uid,))
+            db.execute("DELETE FROM upi_views WHERE actor=?",(uid,))
         audit(db,actor,"staff_permissions",str(uid),permissions)
 def staff_list(db,actor):
     if actor!=bootstrap()[0] or actor is None:raise ValueError("Owner only")

@@ -1,3 +1,11 @@
+# Business and manual UPI review candidate • 2026-12-12
+
+Continued from PR #2 at `3c0bafd`. The independent website has optional [manual QR orders](MANUAL_UPI.md) with a private receipt queue, corrections, two independent receiving-bank checks, grant and refund tracking. Only a human reviewer can confirm the bank entry. The hosted checkout retains provider verification and adds read-only missed-event checks. Telegram customer purchases remain Stars-only.
+
+The Mini App includes expiry, 365-day packages, staff price proposals, owner approval, opt-in trials and one-use gifts. The dashboard shows INR totals by method and period, top paid stories, review counts, missing expected episodes and delayed deliveries. The earlier sections below describe past revisions.
+
+**Release held.** Sample switches remain off. No main merge, Oracle rollout, live bank transfer, merchant test, real Telegram delivery or model deployment. See [tests](TEST_REPORT.md) and [acceptance work](TODO.md).
+
 # Integrated review candidate • 2026-12-12 • second increment
 
 **Code review ready. Production on hold.** Work continued from verified PR #2 and owner-auto-route-intake at 9bdc5c1. The previous status sections below are historical. No changes to Bot-copy-, main, actual customer databases or external accounts.

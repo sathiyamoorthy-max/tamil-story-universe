@@ -43,6 +43,8 @@ def init(db):
     for s in json.loads(Path(__file__).with_name("catalogue.json").read_text())["stories"]:
         sid=hashlib.sha256(s["title"].casefold().encode()).hexdigest()[:20]
         db.execute("INSERT OR IGNORE INTO stories(id,title,kind,plan,price) VALUES(?,?,?,?,?)",(sid,s["title"],s["type"],s["plan"],s["price"]))
+    from rewards import init_promotions
+    init_promotions(db)
     from email_auth import init_email
     init_email(db)
     from sms_auth import init_sms
@@ -57,6 +59,8 @@ def init(db):
     campaigns.init(db)
     import webshop
     webshop.init(db)
+    import manual_upi
+    manual_upi.init(db)
     from chat_library import init_chat
     init_chat(db)
     from renewal_ledger import init_ledger
@@ -89,6 +93,12 @@ ENTITLED_STORIES = """
 def allowed(db,user,story,now=None):
     now=int(time.time()) if now is None else now
     return bool(db.execute("SELECT 1 "+ENTITLED_STORIES+" AND s.id=? LIMIT 1",(user,now,story)).fetchone())
+
+def access_expiries(db,user,now=None):
+    now=int(time.time()) if now is None else now
+    return dict(db.execute("""
+        SELECT s.id,CASE WHEN COUNT(*)=COUNT(g.expires) THEN MAX(g.expires) END
+        """+ENTITLED_STORIES+" GROUP BY s.id",(user,now)))
 
 def entitled_story_ids(db,user,now=None):
     now=int(time.time()) if now is None else now

@@ -23,7 +23,7 @@ RECURRING=False # New automatic renewals disabled while two-person review is req
 CALENDAR=False # Rolling passes, never calendar-month cutoff.
 MONTH_DAYS=30
 MONTH_LABEL="30 days"
-PLAN_DAYS={"weekly":7,"monthly":30,"lifetime":0}
+PLAN_DAYS=business.PLANS
 def plan_label(days):return "Lifetime" if days==0 else str(days)+" days"
 PRICES=json.loads(os.getenv("STAR_PRICES_JSON","{}"))
 ALL_PRICES=json.loads(os.getenv("ALL_PLAN_STARS_JSON","{}"))
@@ -41,7 +41,7 @@ def offer_callback(c,q):
     data=q.get("data","")
     if not isinstance(data,str) or not data.startswith("offer:"):return False
     uid=q.get("from",{}).get("id");chat=q.get("message",{}).get("chat",{})
-    m=re.fullmatch(r"offer:([A-Za-z0-9_-]{1,40}):(weekly|monthly|lifetime):([0-9]{1,6})",data)
+    m=re.fullmatch(r"offer:([A-Za-z0-9_-]{1,40}):(weekly|monthly|yearly|lifetime):([0-9]{1,6})",data)
     if not m or chat.get("type")!="private" or chat.get("id")!=uid or not controls.payments_open(c,LIVE and bool(miniapp_url())):
         call("answerCallbackQuery",callback_query_id=q["id"],text="Offer unavailable");return True
     try:order,stars,days=review.create(c,uid,m[1],m[2],expected_stars=int(m[3]))
@@ -108,7 +108,9 @@ def handle(u,c):
     if text and text[0]=="/myplan":
         payment_cards.plan(c,uid,call);return
     if text and text[0]=="/setpackage" and len(text)==5:
-        try:review.set_package(c,uid,text[1],text[2],int(text[3]),int(text[4]));answer="Package saved."
+        try:
+            result=review.set_package(c,uid,text[1],text[2],int(text[3]),int(text[4]))
+            answer="Package saved." if result=="published" else "Price proposed for owner review."
         except ValueError as e:answer=str(e)
         call("sendMessage",chat_id=chat,text=answer);return
     if text and text[0]=="/payments":

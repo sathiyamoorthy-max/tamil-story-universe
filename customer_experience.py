@@ -1,7 +1,8 @@
 """Customer catalogue metadata and format-aware resume state."""
 import time,unicodedata
 from collections import defaultdict
-from store import allowed,entitled_story_ids
+from store import allowed,access_expiries
+from rewards import eligible_trials
 def init_customer(db):
     db.execute("""CREATE TABLE IF NOT EXISTS playback_history(user_id INTEGER NOT NULL,story_id TEXT REFERENCES stories(id),kind TEXT CHECK(kind IN ('audio','video')),episode INTEGER NOT NULL,seconds INTEGER NOT NULL,completed INTEGER NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(user_id,story_id,kind,episode))""")
     db.execute("""CREATE TABLE IF NOT EXISTS story_profiles(
@@ -14,7 +15,9 @@ def fold(s):
 def matches(query,*fields):
     return all(any(token in fold(field) for field in fields) for token in fold(query).split())
 def catalogue(db,uid,checkout):
-    unlocked=entitled_story_ids(db,uid)
+    unlocked=access_expiries(db,uid)
+    trials=eligible_trials(db,uid)
+    blocked={r[0] for r in db.execute("SELECT story_id FROM story_user_blocks WHERE user_id=?",(uid,))}
     aliases=defaultdict(list)
     for sid,alias in db.execute("SELECT story_id,alias FROM story_title_aliases"):
         aliases[sid].append(alias)
@@ -55,7 +58,9 @@ def catalogue(db,uid,checkout):
         has_access=sid in unlocked
         if not row["archived"] or has_access:
             result.append(dict(row,unlocked=has_access,checkout_enabled=checkout,
-                               aliases=aliases[sid],packages=packages[sid],previews=previews[sid]))
+                               expires_at=unlocked.get(sid),trial_days=trials.get(sid) if not has_access else None,
+                               aliases=aliases[sid],previews=previews[sid],
+                               packages=[] if sid in blocked or (has_access and unlocked[sid] is None) else packages[sid]))
     return result
 
 def profile(db,sid):
