@@ -5,6 +5,16 @@ from zoneinfo import ZoneInfo
 
 def init_ops(db):
     db.executescript("""
+    CREATE TABLE IF NOT EXISTS intake_backoff(
+        chat TEXT,message INTEGER,attempt INTEGER NOT NULL,due INTEGER NOT NULL,
+        PRIMARY KEY(chat,message),
+        FOREIGN KEY(chat,message) REFERENCES telegram_inbox(chat,message) ON DELETE CASCADE
+    );
+    CREATE TRIGGER IF NOT EXISTS clear_intake_backoff AFTER UPDATE OF state ON telegram_inbox
+    WHEN NEW.state NOT IN ('queued','paused')
+    BEGIN
+        DELETE FROM intake_backoff WHERE chat=NEW.chat AND message=NEW.message;
+    END;
     CREATE TABLE IF NOT EXISTS intake_pauses(story_id TEXT PRIMARY KEY REFERENCES stories(id));
     CREATE TABLE IF NOT EXISTS intake_deferred(chat TEXT,message INTEGER,story_id TEXT NOT NULL,PRIMARY KEY(chat,message));
     CREATE TABLE IF NOT EXISTS intake_retryable(chat TEXT,message INTEGER,PRIMARY KEY(chat,message));
@@ -64,6 +74,8 @@ def can_process(db,row,sid):
     key=(row["chat"],row["message"])
     current=db.execute("SELECT state FROM telegram_inbox WHERE chat=? AND message=?",key).fetchone()
     if not current or current[0]!="queued" or not globally_enabled(db):
+        return False
+    if db.execute("SELECT 1 FROM intake_backoff WHERE chat=? AND message=? AND due>?",(*key,int(time.time()))).fetchone():
         return False
     if enabled(db,sid):
         return True
@@ -126,7 +138,13 @@ def cancel(db,actor,chat,message):
         db.execute("DELETE FROM intake_retryable WHERE chat=? AND message=?",(chat,message))
         audit(db,actor,"cancel_intake",chat,{"message":message})
 
-def failure(db,row,exc):
+def due_imports(db):
+    return db.execute("""SELECT i.* FROM telegram_inbox i
+        LEFT JOIN intake_backoff b USING(chat,message)
+        WHERE i.state='queued' AND (b.due IS NULL OR b.due<=?)
+        ORDER BY i.rowid LIMIT 5""",(int(time.time()),)).fetchall()
+
+def failure(db,row,exc,*,automatic=False):
     """Unknown copy outcomes stay quarantined; only confirmed pre-copy network or mapping failures retry."""
     import urllib.error
     key=(row["chat"],row["message"])
@@ -135,12 +153,32 @@ def failure(db,row,exc):
         cur=db.execute("SELECT state FROM telegram_inbox WHERE chat=? AND message=?",key).fetchone()
         if not cur or cur[0]!="queued":return
         db.execute("DELETE FROM intake_retryable WHERE chat=? AND message=?",key)
+        transient=isinstance(exc,(urllib.error.URLError,TimeoutError))
+        if isinstance(exc,urllib.error.HTTPError):
+            transient=exc.code in (408,429,500,502,503,504)
+        if automatic and transient:
+            now=int(time.time())
+            previous=db.execute("SELECT attempt,due FROM intake_backoff WHERE chat=? AND message=?",key).fetchone()
+            if previous and previous[1]>now:
+                return
+            attempt=previous[0] if previous else 0
+            delays=(60,300,1800)
+            if attempt<len(delays):
+                delay=delays[attempt]
+                if isinstance(exc,urllib.error.HTTPError) and exc.headers:
+                    hint=exc.headers.get("Retry-After","")
+                    if hint.isascii() and hint.isdigit() and len(hint)<=9:
+                        delay=max(delay,int(hint))
+                db.execute("INSERT OR REPLACE INTO intake_backoff VALUES(?,?,?,?)",(*key,attempt+1,now+delay))
+                db.execute("UPDATE telegram_inbox SET reason=? WHERE chat=? AND message=?",
+                           (f"Download retry {attempt+1}/{len(delays)}",*key))
+                return
         reason=str(exc)[:160] if isinstance(exc,ValueError) else type(exc).__name__
         db.execute("UPDATE telegram_inbox SET state='review',reason=? WHERE chat=? AND message=?",(reason,*key))
         # Only known pre-copy failures, revalidated on every attempt.
         mapping_error=isinstance(exc,ValueError) and str(exc) in (
             "Source not approved","Unrecognized episode label","Ambiguous story or episode","Story not licensed")
-        if isinstance(exc,(urllib.error.URLError,TimeoutError)) or mapping_error:
+        if transient or mapping_error:
             db.execute("INSERT OR IGNORE INTO intake_retryable VALUES(?,?)",key)
 
 def retry(db,actor,chat,message):

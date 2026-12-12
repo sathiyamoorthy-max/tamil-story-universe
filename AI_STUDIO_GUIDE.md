@@ -63,3 +63,17 @@ python studio_video.py own-EXAMPLE 1 /data/studio/scenes.json --aspect 9:16
 ```
 
 Use the exact series ID from Studio in place of `own-EXAMPLE`. The final scene defaults to the full MP3 duration. The renderer produces H.264/AAC MP4, verifies stream properties and duration, and records file and source hashes. The renderer runs on CPU and uses a bounded scene manifest. It assembles stills with hard scene changes. Caption timings come from the supplied SRT and need human review. Video motion effects, queue-based rendering, timed script-to-caption generation and automatic publishing remain in the backlog. Use explicit authorized vault intake for distribute-ready exports within Telegram size limits.
+
+## Tamil pronunciation and caption drafts
+
+Before starting a fresh render, place optional UTF-8 `pronunciation.json` in the private series directory `STUDIO_ROOT/own-<id>/`. Example:
+
+```json
+{"TSU":"டி எஸ் யூ","AI":"ஏ ஐ"}
+```
+
+Use exact, case-sensitive words, up to 250 entries and 32 KiB. Each source word has at most 48 characters and each spoken spelling at most 80. No punctuation in rules. A spoken chunk over 300 characters stops rendering. Changes invalidate partial renders. Preserve the old revision and start a fresh render. The script, sound cues, transcript comparison and captions retain the original spelling. Listen for unexpected differences before approval.
+
+New narration writes `draft.srt` beside the MP3. WAV frame counts distribute the final duration across speech chunks. This is approximate timing. Split long cues, verify line breaks and sync by ear, then copy the reviewed SRT into the approved scene assets and reference its basename in the video manifest's `subtitles` field. No automatic distribution occurs.
+
+All publishing paths, including CLI, require `STUDIO_PUBLISH_ENABLED=true`. Configured ASR and enabled continuity checks must pass. Automatic publication also needs its separate flag and series approvals. Keep both publication flags off during evaluation.

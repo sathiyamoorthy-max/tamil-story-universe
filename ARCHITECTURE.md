@@ -31,3 +31,9 @@ The existing linked-user email/SMS flows and HTTP catalogue provide a starting p
 Outside Telegram, use a merchant UPI/payment gateway with signed webhooks and a provider transaction lookup. Use an idempotent order reference, require the provider-confirmed amount/currency/order and capture status, put exceptions in a staff review queue, then map the accepted event into the same entitlement authority. A screenshot can support a ticket. It grants no access. Treat Telegram and website checkout as independently compliant channels. Merchant onboarding, provider integration and reconciliation tests are pending.
 
 See [deployment](DEPLOYMENT.md), [security review](SECURITY_AUDIT.md) and [remaining work](TODO.md).
+
+## Recovery and reporting changes, 2026-12-12
+
+SQLite remains the authority. Each worker reads up to five due rows using the existing state index. The additive `intake_backoff` table uses the inbox composite key. A short immediate transaction checks queue state and due time. The reservation transaction repeats this check before external copying. Multiple workers can still download the same file, but only a reserved worker may issue the copy. Changing state away from queued or paused clears the timer via a trigger. No payment data is migrated.
+
+The owner queue uses descending rowid keyset pagination for live browsing. Restart from newest after database maintenance. Sales are computed from reviewed activation cohorts joined to refunds. The inbox groups unrevoked grants by customer and exact scope for expiry planning. A combo and an individual pass are different scopes. This count does not predict unique churn.

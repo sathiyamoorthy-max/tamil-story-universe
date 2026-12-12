@@ -108,10 +108,11 @@ def record(db,uid,p,now=None):
 def approve(db,actor,order,now=None):
     from renewal_ledger import predecessors,add
     now=int(time.time()) if now is None else now
-    r=role(actor,db)
-    if not configured(db) or not r:raise ValueError("Independent reviewers required")
+    from owner_controls import audit
     with db:
         db.execute("BEGIN IMMEDIATE")
+        r=role(actor,db)
+        if not configured(db) or not r:raise ValueError("Independent reviewers required")
         row=db.execute("SELECT p.*,o.story_id,o.days,o.paid FROM payment_review p JOIN orders o ON o.id=p.order_id WHERE p.order_id=?",(order,)).fetchone()
         if not row:raise ValueError("Payment not found")
         if row["state"]=="active":return "active",row["user_id"]
@@ -120,6 +121,8 @@ def approve(db,actor,order,now=None):
         if db.execute("SELECT 1 FROM payment_refund_requests WHERE order_id=?",(order,)).fetchone():raise ValueError("Refund awaiting provider")
         if r=="owner" and role(row["admin_by"],db)!="admin":raise ValueError("Step 1: admin verification required first")
         if r=="admin":
+            if row["admin_by"]==actor:return "pending",row["user_id"]
+            audit(db,actor,"payment_verified",order,{"stars":row["stars"]})
             db.execute("UPDATE payment_review SET admin_by=?,owner_by=NULL WHERE order_id=?",(actor,order))
             return "pending",row["user_id"]
         db.execute("UPDATE payment_review SET owner_by=? WHERE order_id=?",(actor,order))
@@ -143,6 +146,7 @@ def approve(db,actor,order,now=None):
         db.executemany("INSERT INTO combo_grant_items VALUES(?,?)",((row["charge"],x[0]) for x in items))
         db.execute("UPDATE orders SET paid=1 WHERE id=?",(order,))
         db.execute("UPDATE payment_review SET state='active',activated=? WHERE order_id=?",(now,order))
+        audit(db,actor,"payment_activated",order,{"stars":row["stars"],"admin":row["admin_by"]})
         return "active",row["user_id"]
 def refunded(db,charge,uid):
     with db:db.execute("UPDATE payment_review SET state='refunded' WHERE charge=? AND user_id=?",(charge,uid))
@@ -195,12 +199,14 @@ def pending(db,actor):
 
 def hold(db,actor,order):
     """Reject activation, not the actual receipt. Refund reconciliation is still required."""
-    if not role(actor,db):raise ValueError("Staff only")
+    from owner_controls import audit
     with db:
         db.execute("BEGIN IMMEDIATE")
+        if not role(actor,db):raise ValueError("Staff only")
         row=db.execute("SELECT user_id,state FROM payment_review WHERE order_id=?",(order,)).fetchone()
         if not row or row["state"]!="pending" or row["user_id"]==actor:raise ValueError("Order cannot be held")
         db.execute("UPDATE payment_review SET state='held' WHERE order_id=?",(order,))
+        audit(db,actor,"payment_held",order,{})
         return row["user_id"]
 def my_plan(db,uid,now=None):
     now=int(time.time()) if now is None else now

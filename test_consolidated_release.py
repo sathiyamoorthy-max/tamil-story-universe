@@ -171,6 +171,13 @@ class StudioWorkflow(unittest.TestCase):
                 self.assertEqual(client.get("/api/owner/intake").status_code, 403)
             with client.session_transaction() as session:
                 session.update(uid=10, method="telegram", until=4102444800)
+            with closing(connect(self.db)) as db, db:
+                db.executemany("INSERT INTO telegram_inbox(chat,message) VALUES('10',?)", [(i,) for i in range(105)])
+            first = client.get("/api/owner/intake").json
+            second = client.get("/api/owner/intake?before=" + str(first["before"])).json
+            self.assertEqual([r["message"] for r in first["items"]+second["items"]], list(reversed(range(105))))
+            self.assertIsNone(second["before"])
+            self.assertEqual(client.get("/api/owner/intake?before=-1").status_code, 400)
             self.assertEqual(client.post("/api/owner/studio", json=payload).status_code, 403)
             created = client.post("/api/owner/studio", json=payload, headers=headers)
             self.assertEqual(created.status_code, 201)
@@ -209,6 +216,7 @@ class StudioWorkflow(unittest.TestCase):
                                     "STUDIO_VOICE_SPEED":"1", "STUDIO_TTS_URL":"http://fixture.local/tts",
                                     "STUDIO_TTS_TOKEN":"fixture"}), patch.object(studio, "post", return_value=wav.getvalue()) as tts:
             self.assertGreater(studio.synthesize(SCRIPT, job), 1)
+        self.assertIn(" --> ", (job / "draft.srt").read_text())
         self.assertEqual(tts.call_count, len(studio.voice_plan(SCRIPT))-1)
         self.assertEqual(media_probe((job / "audio.mp3").read_bytes(), "audio")[1], "audio/mpeg")
         with self.assertRaises(ValueError):

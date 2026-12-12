@@ -9,7 +9,7 @@ from studio_mix import mix_music
 from studio_guard import render_identity,check_render_identity
 from studio_release import eligible
 from studio_jobs import lock,reserve,artifact_hashes,matches
-from studio_cast import plan as voice_plan
+from studio_cast import plan as voice_plan, pronunciation, pronounce, draft_captions
 import studio_sfx
 from datetime import datetime
 from contextlib import closing
@@ -86,7 +86,8 @@ def wav_format(data):
     except (wave.Error,EOFError):
         raise ValueError("Expected a complete PCM16 WAV chunk") from None
 
-def synthesize(script,job):
+def synthesize(script,job,rules=None):
+    lengths=[]
     pieces=voice_plan(script,os.getenv("STUDIO_DIALOGUE_VOICES","false")=="true")
     if not pieces or len(pieces)>250: raise ValueError("Invalid chunk count")
     expected_format=None
@@ -96,13 +97,15 @@ def synthesize(script,job):
         existing=path.is_file()
         if existing and path.stat().st_size>32*1024*1024:
             raise ValueError("Cached TTS chunk exceeds byte limit")
-        data=path.read_bytes() if existing else post(os.environ["STUDIO_TTS_URL"],{"text":part,"profile":profile},os.environ["STUDIO_TTS_TOKEN"],timeout=600,cap=32*1024*1024)
+        data=path.read_bytes() if existing else post(os.environ["STUDIO_TTS_URL"],{"text":pronounce(part,rules or {}),"profile":profile},os.environ["STUDIO_TTS_TOKEN"],timeout=600,cap=32*1024*1024)
         total_bytes+=len(data)
         if total_bytes>256*1024*1024:
             raise ValueError("Combined TTS chunks exceed the 256 MiB job limit")
         signature=wav_format(data)
         if expected_format is not None and signature!=expected_format:
             raise ValueError("TTS format changed between chunks")
+        with wave.open(io.BytesIO(data)) as audio:
+            lengths.append(audio.getnframes()/audio.getframerate())
         expected_format=signature
         if not existing:
             atomic(path,data)
@@ -131,6 +134,7 @@ def synthesize(script,job):
             out=job/"sfx.tmp.mp3"
             studio_sfx.mix(ready,out,cue_list)
             ready=out
+    atomic(job/"draft.srt",draft_captions(pieces,lengths,duration).encode())
     os.replace(ready,job/"audio.mp3")
     for intermediate in (tmp,job/"mixed.tmp.mp3",job/"sfx.tmp.mp3"):
         intermediate.unlink(missing_ok=True)
@@ -331,16 +335,24 @@ def process(job):
         if not music.is_relative_to(music_root) or not music.is_file(): raise ValueError("Invalid track")
         with music.open("rb") as f: settings["music_digest"]=hashlib.file_digest(f,"sha256").hexdigest()
     if settings["STUDIO_SFX_ENABLED"]=="true": settings["sfx_rules"]=studio_sfx.load_rules(ROOT/"licensed_sfx")
+    rules=pronunciation(job)
+    if rules: settings['pronunciation']=rules
     check_render_identity(job,render_identity(text,settings))
-    duration=synthesize(text,job) if not (job/"audio.mp3").exists() else None
+    duration=synthesize(text,job,rules) if not (job/"audio.mp3").exists() else None
     report=audio_qa(text,job)
     atomic(job/"qa.json",json.dumps(report,indent=2).encode())
     state(job,status="review",duration_seconds=duration,qa=report,continuity=continuity,originality=originality,artifacts=artifact_hashes(job))
 def publish(job):
     """Operator must explicitly approve listening/continuity QA before release."""
+    if os.getenv("STUDIO_PUBLISH_ENABLED")!="true":
+        raise ValueError("Studio publishing disabled")
     meta=json.loads((job/"job.json").read_text())
     review=json.loads((job/"state.json").read_text())
     if review["status"]!="review": raise ValueError("Job not ready")
+    if os.getenv("STUDIO_ASR_URL") and review.get("qa",{}).get("passed") is not True:
+        raise ValueError("Narration needs passing speech QA")
+    if os.getenv("STUDIO_CONTINUITY_QA")=="true" and review.get("continuity",{}).get("passed") is not True:
+        raise ValueError("Narration needs passing continuity QA")
     if not matches(job,review): raise ValueError("Reviewed artifacts changed or need fresh QA")
     if meta.get("original") is not True or not meta["story_id"].startswith("own-"): raise ValueError("Not original")
     key=os.environ["SOURCE_MANIFEST_KEY"]
@@ -386,7 +398,7 @@ def loop():
                     if status in ("queued","working"):
                         state(job,status="working")
                         process(job)
-                    if os.getenv("STUDIO_AUTO_PUBLISH","false")=="true":
+                    if os.getenv("STUDIO_PUBLISH_ENABLED")=="true" and os.getenv("STUDIO_AUTO_PUBLISH")=="true":
                         cfg=ROOT/"series.json"
                         review=json.loads((job/"state.json").read_text())
                         if cfg.is_file() and review.get("originality",{}).get("passed") is True and matches(job,review) and eligible(json.loads((job/"job.json").read_text()),review,json.loads(cfg.read_text()),True):

@@ -229,10 +229,10 @@ def reconcile_copy(db,actor,chat,message,archive_message,download=None,probe=Non
         db.execute("DELETE FROM intake_retryable WHERE chat=? AND message=?",(vault,archive_message))
         audit(db,actor,"reconcile_vault_copy",sid,{"episode":n,"source_message":message,"archive_message":archive_message})
 def tick(db):
-    from intake_ops import globally_enabled
+    from intake_ops import globally_enabled,due_imports
     vault,_=config()
     if not vault or not globally_enabled(db):return
-    for row in db.execute("SELECT * FROM telegram_inbox WHERE state='queued' ORDER BY rowid LIMIT 5").fetchall():
+    for row in due_imports(db):
         try:
             kind=db.execute("SELECT kind FROM vault_media_kind WHERE chat=? AND message=?",(row["chat"],row["message"])).fetchone()
             if kind and kind[0]=="video":
@@ -242,7 +242,7 @@ def tick(db):
         except Exception as exc:
             # No exception text from network calls (may contain bot token).
             from intake_ops import failure
-            failure(db,row,exc)
+            failure(db,row,exc,automatic=True)
 def playback(db,sid,n,sha):
     vault,_=config()
     if not vault: raise ValueError("Vault disabled")

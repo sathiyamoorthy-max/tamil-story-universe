@@ -60,3 +60,7 @@ Added HTTP preview isolation tests and optional Node syntax test for inline Mini
 ## Current consolidated candidate — 2026-12-11
 
 Original Story Studio is a first-class product line alongside authorized distribution. This revision addresses queue idempotency, owner controls, provider-confirmed refunds, catalogue metadata, Mini App navigation and original media production foundations. Earlier verification statements above refer to earlier revisions. Use [project status](PROJECT_STATUS.md), [current verification](TEST_REPORT.md) and [P0–P5 remaining work](TODO.md) for the review decision.
+
+## 2026-12-12 checkpoint
+
+See [candidate status](PROJECT_STATUS.md), [remaining P0–P5 work](TODO.md) and [verification](TEST_REPORT.md). Keep customer deployment on hold pending the recorded external checks.

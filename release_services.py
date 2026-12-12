@@ -73,7 +73,16 @@ def my_tickets(db,uid):
 def inbox(db,actor):
     from owner_controls import owner
     owner(actor)
-    return {"payments":db.execute("SELECT COUNT(*) FROM payment_review WHERE state='pending'").fetchone()[0],"held_payments":db.execute("SELECT COUNT(*) FROM payment_review WHERE state='held'").fetchone()[0],"imports":db.execute("SELECT COUNT(*) FROM telegram_inbox WHERE state IN ('review','copying')").fetchone()[0],"tickets":[dict(r) for r in db.execute("SELECT id,user_id,topic,message,created FROM support_tickets WHERE state='open' ORDER BY created LIMIT 100")]}
+    from payment_review import reviewed_sales
+    import time
+    now=int(time.time())
+    expiring=db.execute("""SELECT COUNT(*) FROM (
+        SELECT user_id,story_id FROM grants WHERE revoked=0
+        GROUP BY user_id,story_id HAVING COUNT(*)=COUNT(expires)
+        AND MAX(expires)>? AND MAX(expires)<=?)""",(now,now+7*86400)).fetchone()[0]
+    overdue=db.execute("SELECT COUNT(*) FROM payment_review WHERE state='pending' AND received<=?",(now-86400,)).fetchone()[0]
+    return {"sales":reviewed_sales(db,now),"expiring_scopes":expiring,"overdue":overdue,
+            "payments":db.execute("SELECT COUNT(*) FROM payment_review WHERE state='pending'").fetchone()[0],"held_payments":db.execute("SELECT COUNT(*) FROM payment_review WHERE state='held'").fetchone()[0],"imports":db.execute("SELECT COUNT(*) FROM telegram_inbox WHERE state IN ('review','copying')").fetchone()[0],"tickets":[dict(r) for r in db.execute("SELECT id,user_id,topic,message,created FROM support_tickets WHERE state='open' ORDER BY created LIMIT 100")]}
 def answer(db,actor,ident,reply):
     from owner_controls import owner,audit
     owner(actor)

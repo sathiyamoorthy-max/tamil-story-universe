@@ -80,3 +80,7 @@ No live commerce is authorized by this checklist. No Pocket FM credential collec
 ## Consolidated candidate update — 2026-12-11
 
 The master brief and source review have been reconciled into [project status](PROJECT_STATUS.md) and [remaining work](TODO.md). The candidate includes the durable Telegram copy boundary and owner pause/cancel controls, provider-gated Stars refunds, responsive Tamil-first Mini App, manual original drafts, MP3/M4A and private FFmpeg video production. Keep real provider and Oracle validation separate from mocked and synthetic results. Earlier queue, browser and Studio notes above reflect earlier revisions.
+
+## 2026-12-12 checkpoint
+
+See [candidate status](PROJECT_STATUS.md), [remaining P0–P5 work](TODO.md) and [verification](TEST_REPORT.md). Keep customer deployment on hold pending the recorded external checks.

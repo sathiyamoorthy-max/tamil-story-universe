@@ -1,3 +1,19 @@
+# Verification — 2026-12-12
+
+The following observations supersede the older local baseline below.
+
+| Check | Evidence |
+|---|---|
+| Source | Fetched the development branch, verified SHA against open PR #2, then ran 96 passing baseline tests at 7b9d45c. |
+| Candidate | Python 3.12, `python -m unittest -v` passed 102 tests in 6.432 seconds. Includes concurrent copy reservations, staged backup restore, migrations, signed login, amount and grant isolation, synthetic refund, retry restart and blocked publishing. Python compile, Node inline script checks, individual bash syntax checks and git diff whitespace checks passed. |
+| Browser | `TSU_TEST_CHROMIUM=/usr/bin/chromium python tests/miniapp_smoke.py` passed with local HTTP, synthetic signed identities and mock Telegram SDK. Owner 390×844, guest 1280×900. Covered Tamil search, playback and speed, 101-row queue pagination, pause, action-inbox sales, Studio draft and denial of guest access. |
+| Media | Local FFmpeg ran on generated PCM tones, image and Tamil subtitle fixtures. MP3, M4A, both MP4 orientations and draft SRT generation passed. No speech model or live customer media was used. |
+| Local performance | In-process Flask test clients, 1,200 added stories, 12,000 added episodes, one warm-up, 20 authenticated GET /api/stories requests per run. Median / nearest-rank p95 was 16.7 / 22.7 ms serial and 166.0 / 242.2 ms with four clients. Excludes network, Telegram and media delivery. |
+| Packages | pip-audit -r requirements.txt reported no known vulnerabilities for the resolved Python dependencies. Container OS, optional model runtimes and weights require separate review. |
+| Docker | Local Docker smoke passed with scratch-only offline wheels downloaded over TLS and the apt install layer moved last for VFS disk capacity. Both catalogue and worker became healthy. Guest catalogue access returned 401. Preflight, seeded catalogue and health after restart passed. The original online path hit the managed PyPI CA trust error. CI must verify the checked-in recipe. |
+
+Real Telegram, merchant settlement and refunds, provider accounts, original Tamil voice quality, external GPU workloads, ARM64 execution, Oracle runner access and production restore were not exercised. No publishing, customer announcements or deployment.
+
 # Verification — 2026-12-11
 
 | Check | Observed result |

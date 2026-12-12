@@ -7,3 +7,9 @@
 - உரிமை, விலை, playback, sale மற்றும் archive அமைப்புகள் தனித்தனியாகக் கிடைக்கும். தவறான episode-ஐ hide செய்யலாம். ஏற்கெனவே archive-இல் இருக்கும் சரியான replacement-ஐப் பதிவு செய்யலாம். பழைய பதிப்பை checksum மூலம் மீட்டமைக்கலாம்.
 - **Payment reviews** பகுதியில் reviewer முதலில் உண்மையான Stars receipt-ஐச் சரிபார்க்க வேண்டும். உரிமையாளர் அடுத்த கட்டத்தில் அதனை approve செய்கிறார். **Stars refunds** தனி server flag செயல்பட்டால் மட்டுமே genuine receipt-க்கு refund கோரிக்கையை அனுப்பும். `Awaiting provider confirmation` தோன்றினால் provider ஆதாரத்தைப் பெறவும். **Reports**-இல் 1/7/30 நாள் reviewed Stars எண்ணிக்கைகள் கிடைக்கும்.
 - Original episodes-க்கான கைமுறை உரை, script approval மற்றும் narration preview ஆகியவற்றுக்கு [Studio வழிகாட்டியை](AI_STUDIO_GUIDE.md) பார்க்கவும். சர்வர் மற்றும் backup செயலாக்கத்துக்கு [Oracle runbook](DEPLOYMENT.md) உள்ளது.
+
+## Import recovery and action inbox
+
+Open **Owner Control Centre → Import queue**. Use **Older imports** for the next 100 records and **Newest imports** to restart. The displayed time is the earliest download attempt in your device timezone. Temporary network failures get three further attempts after 1, 5 and 30 minutes, subject to pauses, worker polling and longer numeric HTTP Retry-After headers. An exhausted attempt goes to review. Correct the underlying source or network problem before using the manual retry. Never resubmit a copying item on a timeout. Verify independent archive evidence first.
+
+**Action inbox** lists pending receipts at least 24 hours old, plans ending within seven days and rolling 1/7/30-day Stars totals. A plan means one customer and one exact grant scope. Refunds reduce the original activation period. These figures cannot establish INR settlement. In **Activity history**, check payment_verified, payment_activated and payment_held by order ID. A hold requires separate reconciliation.

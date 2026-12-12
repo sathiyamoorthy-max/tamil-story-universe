@@ -348,13 +348,18 @@ def owner_intake():
     import intake_ops
     owner_user()
     with closing(db()) as c:
-        rows=c.execute("""SELECT i.chat,i.message,i.caption,i.state,i.reason,
+        cursor=request.args.get("before")
+        if cursor is not None and not re.fullmatch(r"[1-9][0-9]{0,17}",cursor):abort(400)
+        rows=c.execute("""SELECT i.rowid AS position,b.due AS retry_at,i.chat,i.message,i.caption,i.state,i.reason,
                           k.kind, r.message IS NOT NULL AS retryable, p.vault AS reserved_archive
                           FROM telegram_inbox i LEFT JOIN vault_media_kind k USING(chat,message)
                           LEFT JOIN intake_retryable r USING(chat,message)
                           LEFT JOIN intake_copy_reservations p USING(chat,message)
-                          ORDER BY i.rowid DESC LIMIT 100""")
-        return {"enabled":intake_ops.globally_enabled(c),"items":[dict(r) for r in rows],
+                          LEFT JOIN intake_backoff b USING(chat,message)
+                          WHERE i.rowid < ? ORDER BY i.rowid DESC LIMIT 101""",
+                       (int(cursor) if cursor else 2**63-1,)).fetchall()
+        return {"enabled":intake_ops.globally_enabled(c),"items":[dict(r) for r in rows[:100]],
+                "before":rows[99]["position"] if len(rows)>100 else None,
                 "counts":dict(c.execute("SELECT state,COUNT(*) FROM telegram_inbox GROUP BY state").fetchall())}
 @app.post("/api/owner/intake")
 def owner_intake_change():

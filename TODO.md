@@ -1,3 +1,7 @@
+## 2026-12-12 handoff
+
+Covered here: bounded transient download retry, historical queue pages, payment decision logs, expiry indicators, initial pronunciation dictionary and chunk-timed draft SRT. Remove the basic dictionary from prior pending scope. Remaining work includes editing rules in the owner UI, regenerating unchanged scripts with fresh voices, word-level subtitle alignment, long-form listening tests, rights-approved publishing adapters, staging operations and the P0–P5 items below. No upstream private histories or account automation are required.
+
 # Remaining work by release priority
 
 - **P0 — Release gate.** Verify the repository-specific Oracle ARM64 runner, staging domain/HTTPS/WebView, read/write credentials, health alerts, disk limits, offsite volume permissions and rollback from a reviewed pre-release snapshot. Run dependency, OS/FFmpeg and model audits on the deployment image. Exercise restore and reboot against staging data. Implement operational monitoring/rotation and incident procedures per environment.

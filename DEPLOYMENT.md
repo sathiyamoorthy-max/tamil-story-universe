@@ -115,3 +115,9 @@ Full variable names and safe defaults are in [.env.example](.env.example). Exist
 2. If the previous release accepts the current schema, redeploy the previously retained images with the previous Compose configuration in the same production project, reusing the data volume. If compatibility is uncertain, start the previous release first against a copy of the current snapshot and test it. Never remove named volumes or run `down -v` on production.
 3. If data restoration is required, recover the verified snapshot to a **new** private volume and reconcile payments and episode writes that occurred after the snapshot before redirecting traffic. Preserve both volumes while matching provider records. Perform the switch and restart only after review of any transactions that would otherwise be lost.
 4. Verify the health endpoint, worker and bot pulse, an authorized paid-entitlement and a guest replay after switching. Record the rollback revision and follow-up. The current updater selects a CI-tested main SHA and does not automatically roll back database or media state.
+
+## 2026-12-12 migration notes
+
+No new secret is required. Review .env.example and keep sales, refunds and both publishing switches disabled. Verify the ARM64 runner and test image on an isolated host. Before upgrading, quiesce bot and worker, verify a consistent database and media snapshot, then initialize one service against a staging copy. Confirm intake_backoff and clear_intake_backoff exist, verify historical grant and order counts and run PRAGMA foreign_key_check. Test a delayed download across restart. Check the non-root service can read /app/app.py and write /data.
+
+For rollback follow the procedure above. Pause intake before returning to older code, which ignores retry deadlines. Preserve the additive table and trigger. Review queued and copying rows and reconcile provider activity before resuming. Never replace newer purchases with an old snapshot without reconciliation.

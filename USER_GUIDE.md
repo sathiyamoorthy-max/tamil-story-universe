@@ -6,3 +6,7 @@
 4. பிடித்த கதைகளைச் சேமிக்கவும். **என் நூலகம்** வாங்கிய கதைகள் மற்றும் அணுகல் உள்ள அண்மைய playback-ஐக் காட்டும். உரிமையாளர் குறிப்பிட்ட இலவச முன்னோட்டம் இருந்தால் சந்தாவுக்கு முன்பே அதைத் திறக்கலாம்.
 5. விற்பனை கிடைக்கும்போது Stars தொகுப்பின் காலத்தைச் சரிபார்க்கவும். கட்டணத்துக்குப் பிறகு **My payments** பகுதியில் நிலையைப் பார்க்கவும். Inventory அல்லது client invoice status மட்டும் அணுகலைத் திறக்காது. தனி reviewer மற்றும் owner உறுதிப்படுத்திய பிறகு புதிய 7/30 நாள் காலம் தொடங்கும். காலம் முடிவதற்கு முன் வாங்கும் அதே தொகுப்பு மீதமுள்ள செல்லுபடியான நாட்களிலிருந்து தொடரும்.
 6. உதவிக்கு **Support tickets** அல்லது `/support` பயன்படுத்தவும். கட்டண reference அல்லது கதை/எபிசோட் எண்ணைச் சேர்க்கவும். OTP, password மற்றும் வங்கி விவரங்களை அனுப்ப வேண்டாம்.
+
+## Delayed episodes and payment reviews
+
+If a release is missing, reopen the story and check available episode numbers. Report the story, format and episode to Support. For a pending order, check Account before buying again. Give Support the order reference only. Never share a Telegram login code, session or card details. A screenshot cannot activate access.

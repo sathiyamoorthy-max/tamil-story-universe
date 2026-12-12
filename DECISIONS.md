@@ -7,3 +7,7 @@
 - Aggregate reviewed Stars sales by rolling approval-window cohort and subtract confirmed refunds from that cohort. Keep currency, settlements and historical orders without timestamps separate.
 - Treat `STUDIO_ROOT` as a private, shared filesystem for local workers and catalogue. Keep AI model execution out of the ordinary web/bot runtime. Derive audio artifacts from the unchanged script and configured provider revision.
 - Use operator-cleared references for covers, images, music and scenes. Require human listening, originality and licensing review before publishing. Existing Telegram channel setup remains explicit.
+
+## 2026-12-12
+
+Keep SQLite for one host. Persist retry deadlines in a side table to preserve existing inbox column order. Limit automatic retry to transient errors while the row remains queued. Keep uncertain external outcomes reserved. Display Stars directly until verified merchant settlement data exists. Use whole-word pronunciation rules without rewriting the source manuscript. Preserve manual subtitle review.

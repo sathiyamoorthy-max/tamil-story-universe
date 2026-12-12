@@ -1,3 +1,11 @@
+## 2026-12-12 — PR 2 follow-up
+
+- `telegram_auth.py`, `Dockerfile`, `import_qa.py` harden input handling, non-root file access and ASR transport.
+- `intake_ops.py`, `telegram_vault.py`, `app.py`, `miniapp.html` add persistent download retries and owner paging.
+- `payment_review.py`, `release_services.py` record decisions and report expiring scopes, late reviews and Stars.
+- `studio.py`, `studio_cast.py` add speech spelling, timed text drafts and publication checks.
+- Regression coverage in `test_release_followup.py`, `test_consolidated_release.py` and `test_payment_review.py`.
+
 # Changelog
 
 ## 2026-12-11 — Consolidated review candidate

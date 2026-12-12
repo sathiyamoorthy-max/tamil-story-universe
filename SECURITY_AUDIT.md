@@ -1,3 +1,15 @@
+## 2026-12-12 targeted review
+
+The original Bot-copy- bot.py was inspected read-only for media sharing, source synchronization and menu boundaries. The main service accepts authorized channel delivery or owner intake. No user session, upstream code or secret was transferred.
+
+- Reject non-ASCII authentication hashes, ambiguous decoded field boundaries and out-of-range IDs. Existing signature, age and session checks still apply. Replay inside the login freshness window remains a risk if signed data leaks.
+- Recheck payment roles under the same write lock as decisions. Log the actor, action and order without provider charges or credentials. Repeated identical admin confirmation creates no additional event. SQL audit history remains mutable to a database administrator.
+- Reject HTTP redirects for signed-import transcription. Operators still need trusted private provider URLs and network isolation.
+- Enforce the master Studio publishing switch in all release paths. Manual release still requires human listening when optional ASR is absent.
+- Explicit container source permissions prevent a non-root startup failure from restrictive host modes. Keep credentials out of source and build context.
+
+This targeted review does not certify the running host, third-party services, media codecs, model files, all historical commits or every code path.
+
 # Security review — 2026-12-11
 
 This is a source review and synthetic verification of PR #2. External security testing and account configuration are production gates.
@@ -14,3 +26,7 @@ This is a source review and synthetic verification of PR #2. External security t
 The original Bot-copy- code includes user-session, clone, external interaction and download paths. The Main Bot integration uses newly isolated Bot API channel/owner intake and does not depend on those paths. No original repository files, credentials or sessions were propagated. If maintaining that original deployment separately, audit its access and secrets there.
 
 `pip-audit --strict -r requirements.txt` reported zero known findings for the resolved Flask/Gunicorn dependency set. This did not cover FFmpeg, Linux packages, Telegram, model dependencies, checkpoints or hosted merchant systems. A scan of tracked candidate source for common Telegram token and private-key patterns found no matches. Maintain environment-only credentials and restrict the self-hosted runner to trusted maintainers.
+
+### Local static checks
+
+Parsed 122 Python files with the standard AST parser. No direct eval/exec calls or literal shell=True calls matched the check. Scanned tracked files plus the new test for Telegram bot-token structure, PEM private-key headers and classic GitHub personal-token patterns. No matches. This narrow check does not cover arbitrary secrets, dynamic calls or repository history.

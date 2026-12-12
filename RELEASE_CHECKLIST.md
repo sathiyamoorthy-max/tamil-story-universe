@@ -39,3 +39,11 @@ Owner can replace an existing Telegram audio/video episode using a matching held
 - [ ] Receive explicit production approval before merge/deploy, public posting, live sales or agent-driven publishing.
 
 See [project status](PROJECT_STATUS.md), [remaining work](TODO.md) and [test report](TEST_REPORT.md) for release evidence and known limits.
+
+## Follow-up gates, 2026-12-12
+
+- [x] Compare the PR head to the local checkout and other branch tips.
+- [x] Test delayed retry after reopening SQLite, owner paging, payment audit, grant isolation and synthetic audiovisual output.
+- [ ] Verify unchanged build recipe in CI, ARM64 staging runner and restoration on a private volume.
+- [ ] Verify authorized Telegram delivery and revocation, Stars reconciliation and original Tamil model quality before enabling each service.
+- [ ] Review unresolved scope in TODO.md before approving any deployment.

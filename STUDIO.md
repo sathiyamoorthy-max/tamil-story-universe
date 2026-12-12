@@ -33,3 +33,7 @@ STUDIO_WORKERS=1–4 permits same-host Linux workers sharing a local Docker volu
 ## Current Studio operator workflow — 2026-12-11
 
 See [AI_STUDIO_GUIDE.md](AI_STUDIO_GUIDE.md) for the supported owner Mini App draft/edit/narrate/review UI, supported document extraction, TTS format and chunk bounds, optional M4A and image/video export. State and cache verification now separate script revisions and rendered artifacts. Legacy review jobs require current hashes before publication. Existing official model and provider setup sections remain inputs for staging verification.
+
+## Release gate update
+
+The CLI and scheduled publisher now also require STUDIO_PUBLISH_ENABLED=true. Leave this off during evaluation. See [the Studio guide](AI_STUDIO_GUIDE.md) for pronunciation files, caption review and the additional QA checks.

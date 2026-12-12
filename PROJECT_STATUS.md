@@ -1,3 +1,9 @@
+# 2026-12-12 review candidate
+
+**Hold production.** Based on the verified open PR #2 head `7b9d45cb1a4542143aa35614c5da57e6fcb13793`. The fetched main and the two all-in-one branches were ancestors, respectively 8, 23 (media-payment-v2) and 42 (review-video) commits behind. No parallel entitlement store or original-bot code was introduced. Earlier status entries describe previous builds.
+
+This revision delivers bounded intake recovery, queue navigation, stronger login handling, commerce audit entries, renewal and sales indicators, Tamil pronunciation overrides, draft subtitles and a shared Studio publishing gate. See [tests](TEST_REPORT.md), [security](SECURITY_AUDIT.md), [owner steps](OWNER_GUIDE.md), [Studio](AI_STUDIO_GUIDE.md), [deployment](DEPLOYMENT.md) and [open scope](TODO.md). Production credentials, publishing and deployment remain outside this review.
+
 # Project status — 2026-12-11
 
 **Code review candidate. Production release on hold.** The starting revision was `624b8f35da9cc469d2677121e354fa9ab7efa2cb` on `owner-auto-route-intake`, the open PR #2 head and five commits ahead of the then-current `main` (`a661418`). The checkout was moved from `main` to that exact PR head before development. Bot-copy- was read at `1f2feee` and left untouched. All feature flags for live sales, Stars refund requests, optional providers and auto-publishing remain disabled in the sample configuration.

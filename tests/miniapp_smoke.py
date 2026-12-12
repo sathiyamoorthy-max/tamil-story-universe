@@ -20,6 +20,8 @@ with tempfile.TemporaryDirectory() as folder:
         db.execute("INSERT INTO stories(id,title,kind,plan,price,licensed,author,genre) VALUES (?,?,'ai','lifetime',40,1,'மீரா','Fantasy')",(sid,'கடலின் கதவு'))
         db.executemany('INSERT INTO episodes VALUES(?,?,?,?)',[(sid,1,'a','voice.mp3'),(sid,2,'b','voice.mp3')])
         db.execute("INSERT INTO grants(user_id,story_id,charge) VALUES(10,?,'fixture')",(sid,))
+        db.executemany("INSERT INTO telegram_inbox(chat,message,caption) VALUES('10',?,?)",
+                       [(n, f'Fixture import {n}') for n in range(1,102)])
     server=make_server('127.0.0.1',0,app.app,threaded=True)
     threading.Thread(target=server.serve_forever,daemon=True).start()
     token=os.environ['TELEGRAM_BOT_TOKEN'].encode()
@@ -59,7 +61,14 @@ with tempfile.TemporaryDirectory() as folder:
         assert owner.evaluate('document.documentElement.scrollWidth <= innerWidth')
         owner.get_by_role('button',name='Account',exact=True).click()
         owner.get_by_role('button',name='Owner Control Centre').click()
+        owner.get_by_role('button',name='Action inbox').click()
+        expect(owner.get_by_text('30d · 0 orders · 0 Stars')).to_be_visible()
+        owner.get_by_role('button',name='Back',exact=True).click()
         owner.get_by_role('button',name='Import queue').click()
+        owner.get_by_role('button',name='Older imports').click()
+        expect(owner.get_by_text('Fixture import 1',exact=True)).to_be_visible()
+        owner.get_by_role('button',name='Newest imports').click()
+        expect(owner.get_by_text('Fixture import 101',exact=True)).to_be_visible()
         owner.get_by_role('button',name='Pause all Telegram intake').click()
         expect(owner.get_by_role('button',name='Resume all Telegram intake')).to_be_visible()
         owner.get_by_role('button',name='Back',exact=True).click()
@@ -78,6 +87,6 @@ with tempfile.TemporaryDirectory() as folder:
         assert guest.request.get(url+'listen/'+sid+'/1').status==403
         assert guest.request.get(url+'api/owner/studio').status==403
         assert not errors,errors
-        print('PASS Chromium 390x844 and 1280x900. Signed fixture sessions, Tamil alias/author search, language/theme, playback and previous, speed, native range prompt, owner intake, Studio manual draft, guest media and owner denial.')
+        print('PASS Chromium 390x844 and 1280x900. Signed fixture sessions, Tamil alias/author search, language/theme, playback and previous, speed, native range prompt, sales, intake pagination and pause, Studio manual draft, guest media and owner denial.')
         browser.close()
     server.shutdown()

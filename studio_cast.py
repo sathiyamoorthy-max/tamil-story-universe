@@ -33,3 +33,67 @@ def plan(text,enabled=False):
     if re.sub(r"\s+","","".join(x[1] for x in output))!=re.sub(r"\s+","",text):
         raise ValueError("Voice plan changed script")
     return output
+
+def pronunciation(job):
+    """Optional series-local dictionary. Changes invalidate cached speech."""
+    import json
+    path = job.parent / "pronunciation.json"
+    if not path.exists():
+        return {}
+    if path.is_symlink() or path.stat().st_size > 32768:
+        raise ValueError("Invalid pronunciation file")
+    rules = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(rules, dict) or len(rules) > 250:
+        raise ValueError("Expected up to 250 pronunciations")
+    for word, spoken in rules.items():
+        if not isinstance(spoken, str) or not 1 <= len(spoken) <= 80 or not 1 <= len(word) <= 48:
+            raise ValueError("Invalid pronunciation length")
+        if not all(valid_word(part) for part in [word, *spoken.split(" ")]):
+            raise ValueError("Use a single word and its spoken spelling")
+    return rules
+
+
+def valid_word(word):
+    import unicodedata
+    return bool(word) and word[0].isalnum() and all(
+        c.isalnum() or unicodedata.category(c).startswith("M") for c in word)
+
+
+def pronounce(text, rules):
+    # Python's regex word boundary splits Tamil combining marks.
+    import unicodedata
+    output = []
+    start = 0
+    for index, char in enumerate(text):
+        if char.isalnum() or unicodedata.category(char).startswith("M"):
+            continue
+        word = text[start:index]
+        output.extend((rules.get(word, word), char))
+        start = index + 1
+    word = text[start:]
+    output.append(rules.get(word, word))
+    result = "".join(output)
+    if len(result) > 300:
+        raise ValueError("Pronunciation exceeds the speech service limit")
+    return result
+
+
+def draft_captions(pieces, lengths, seconds):
+    """Fit original script chunks to measured audio. Timing is approximate."""
+    def stamp(ms):
+        total, millis = divmod(ms, 1000)
+        minutes, sec = divmod(total, 60)
+        hours, minute = divmod(minutes, 60)
+        return f"{hours:02}:{minute:02}:{sec:02},{millis:03}"
+
+    total = sum(lengths)
+    elapsed = start = 0
+    blocks = []
+    for i, ((_, text), length) in enumerate(zip(pieces, lengths, strict=True), 1):
+        elapsed += length
+        end = round(seconds * 1000 * elapsed / total)
+        if end <= start:
+            raise ValueError("Invalid subtitle timing")
+        blocks.append(f"{i}\n{stamp(start)} --> {stamp(end)}\n{text}\n")
+        start = end
+    return "\n".join(blocks)
