@@ -61,6 +61,9 @@ with tempfile.TemporaryDirectory() as folder:
         assert owner.evaluate('document.documentElement.scrollWidth <= innerWidth')
         owner.get_by_role('button',name='Account',exact=True).click()
         owner.get_by_role('button',name='Owner Control Centre').click()
+        owner.get_by_role('button',name='Audience and campaigns').click()
+        expect(owner.get_by_text('1 active customers · 0 expired')).to_be_visible()
+        owner.get_by_role('button',name='Back',exact=True).click()
         owner.get_by_role('button',name='Action inbox').click()
         expect(owner.get_by_text('30d · 0 orders · 0 Stars')).to_be_visible()
         owner.get_by_role('button',name='Back',exact=True).click()
@@ -79,6 +82,12 @@ with tempfile.TemporaryDirectory() as folder:
         owner.get_by_label('Original script',exact=False).first.fill('This fixture text is written for the browser test and does not represent any published material or a real customer episode.')
         owner.get_by_role('button',name='Create episode').click()
         expect(owner.get_by_role('button',name='Queue narration')).to_be_visible()
+        owner.get_by_text('Story continuity, voices and pronunciation').click()
+        owner.get_by_label('Chapter plan (JSON)').fill('{"day":7,"narrator":"female","speed":1.3}')
+        with owner.expect_response(lambda r:r.request.method=="POST" and "/api/owner/studio/" in r.url) as saved:
+            owner.get_by_role('button',name='Save chapter plan').click()
+        assert saved.value.status==200 and owner.request.get(saved.value.url).json()["plan"]["day"]==7
+        expect(owner.locator('details[open]')).to_have_count(0)
         owner.get_by_role('button',name='Queue narration').click()
         expect(owner.get_by_text('queued',exact=True)).to_be_visible()
         guest=browser.new_page(viewport={'width':1280,'height':900})

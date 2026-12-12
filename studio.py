@@ -212,7 +212,9 @@ def schedule():
         latest=numbers[-1] if numbers else 0
         if latest and not (folder/str(latest)/"approved").is_file(): continue
         if latest>=int(e["max_episodes"]): continue
-        queue(title,e["bible"],latest+1)
+        plans=e.get("plans",{})
+        if not isinstance(plans,dict):raise ValueError("Scheduled plans must be keyed by episode")
+        queue(title,e["bible"],latest+1,chapter_plan=plans.get(str(latest+1)))
         atomic(marker,today.encode())
 
 def state(job,**data):
@@ -222,7 +224,7 @@ def validate_script(script):
         raise ValueError("Script requires at least 20 words and at most 40,000 characters")
     return script
 
-def queue(title,bible,number,script=None,rights_reference=None):
+def queue(title,bible,number,script=None,rights_reference=None,chapter_plan=None):
     if not isinstance(title,str) or not isinstance(bible,str) or type(number)!=int:
         raise ValueError("Invalid original series")
     title=title.strip()
@@ -233,12 +235,14 @@ def queue(title,bible,number,script=None,rights_reference=None):
     sid="own-"+hashlib.sha256(title.casefold().encode()).hexdigest()[:20]
     job=ROOT/sid/str(number)
     job.parent.mkdir(parents=True,exist_ok=True)
+    if chapter_plan is not None:universe.context(job,universe.validate(chapter_plan))
     meta={"story_id":sid,"title":title,"episode":number,"bible":bible,"original":True,"rights_reference":rights_reference}
     # Publish a complete directory, so workers cannot see a partially written job.
     with tempfile.TemporaryDirectory(dir=job.parent,prefix=".new-") as folder:
         staging=Path(folder)/"job"
         staging.mkdir()
         atomic(staging/"job.json",json.dumps(meta,ensure_ascii=False).encode())
+        if chapter_plan is not None:atomic(staging/"plan.json",json.dumps(chapter_plan,ensure_ascii=False).encode())
         if script is not None:atomic(staging/"script.txt",script.encode())
         state(staging,status="draft" if script is not None else "queued")
         if job.exists():
@@ -339,6 +343,8 @@ def process(job):
             raise ValueError("Previously approved chapter changed")
         prior=previous_script.read_text()[-16000:]
     plan=universe.read_plan(job)
+    from operations import reserve_work
+    reserve_work(ROOT,"chapter",meta["story_id"]+"/"+str(number))
     ctx=universe.context(job,plan)
     voice_checks=universe.voices(plan,ctx)
     story_context=meta["bible"]+"\nApproved facts, timeline and chapter plan:\n"+json.dumps(ctx,ensure_ascii=False)

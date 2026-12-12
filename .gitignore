@@ -10,3 +10,4 @@ media/
 .last-deployed
 
 .last-deployed.tmp
+wheelhouse/

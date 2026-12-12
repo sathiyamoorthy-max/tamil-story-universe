@@ -20,3 +20,4 @@ systemctl is-enabled tsu-oracle-update.timer 2>/dev/null || true
 echo "=== Storage ==="
 df -h .
 echo "=== No credentials printed ==="
+docker compose exec -T worker python operations.py || echo "Check disk, backups, queue and database health"

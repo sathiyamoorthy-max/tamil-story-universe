@@ -2,6 +2,11 @@ x-common: &common
   build: .
   env_file: .env
   restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
   volumes:
     - story-data:/data
   extra_hosts:
@@ -47,6 +52,8 @@ services:
   studio:
     <<: *common
     profiles: ["studio"]
+    cpus: "${STUDIO_CPU_LIMIT:-1.5}"
+    mem_limit: "${STUDIO_MEMORY_LIMIT:-2g}"
     command: ["python","studio.py","run"]
     extra_hosts:
       - "host.docker.internal:host-gateway"

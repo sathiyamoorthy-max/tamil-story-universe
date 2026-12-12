@@ -76,6 +76,8 @@ def render(job, manifest, assets, aspect):
     seconds = duration(source)
     if not math.isfinite(seconds) or not 0.5 <= seconds <= 7200:
         raise ValueError("Unsupported narration duration")
+    from operations import reserve_work
+    reserve_work(job.parent.parent,"video",str(job)+json.dumps(manifest,sort_keys=True)+aspect)
     scenes = manifest.get("scenes")
     if not isinstance(scenes, list) or not 1 <= len(scenes) <= 60:
         raise ValueError("Provide 1–60 scenes")

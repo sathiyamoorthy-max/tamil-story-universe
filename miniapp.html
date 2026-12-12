@@ -304,9 +304,12 @@ async function ownerStudio() {
       catch { status.textContent='Choose a valid UTF-8 text file.'; }
     }};
     const submit=el('button','Create episode'); submit.type='submit';
-    form.append(titleLabel,episodeLabel,rightsLabel,bibleLabel,scriptLabel,fileLabel,submit);
+    const [planLabel,initialPlan]=labelledField('Optional outline and cast (JSON)','textarea');
+    const planOptions=el('details','');
+    planOptions.append(el('summary','Add a reviewed chapter plan before drafting'),planLabel);
+    form.append(titleLabel,episodeLabel,rightsLabel,bibleLabel,scriptLabel,fileLabel,planOptions,submit);
     form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;
-      try { const job=await post('/api/owner/studio',{title:title.value,bible:bible.value,episode:Number(episode.value),script:script.value,rights_reference:rights.value}); await showStudioJob(job,data.publish_enabled); }
+      try { const job=await post('/api/owner/studio',{title:title.value,bible:bible.value,episode:Number(episode.value),script:script.value,rights_reference:rights.value,plan:initialPlan.value.trim()?JSON.parse(initialPlan.value):null}); await showStudioJob(job,data.publish_enabled); }
       catch (error) { status.textContent=error.message; submit.disabled=false; }
     };
     extra.append(form,el('h4','Recent episodes'));
@@ -403,6 +406,10 @@ async function businessDashboard(){
       el('p','Approved web orders this month · ₹'+r.approved_inr+' / ₹'+r.goal),
       button('Change goal',()=>{const amount=Number(prompt('Monthly goal in rupees',r.goal));if(amount)update({operation:'goal',amount})}),
       el('p','Signed deliveries · '+Object.entries(r.delivery).map(([k,v])=>k+' '+v).join(' · ')),el('h4','Unique listeners and viewers · 30 days'));
+    const checks=el('details','');
+    checks.append(el('summary','Storage and operational checks'));
+    for(const [label,value] of Object.entries(r.operations))checks.append(el('p',label.replaceAll('_',' ')+' · '+(value??'No backup found')));
+    extra.append(checks);
     for(const p of r.popular)extra.append(el('p',p.title+' · '+p.audience));
     const [storyLabel,story]=labelledField('Story','select'),[platformLabel,platform]=labelledField('Channel','select'),
           [timeLabel,when]=labelledField('Local publication time'),[rightsLabel,rights]=labelledField('Public promotion rights reference'),

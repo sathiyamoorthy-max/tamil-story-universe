@@ -124,7 +124,10 @@ def install(app,db,user,action,owner_user,staff):
     def business():
         actor=owner_user()
         with closing(db()) as c:
-            if request.method=="GET":return metrics(c)
+            if request.method=="GET":
+                import operations
+                root=Path(c.execute("PRAGMA database_list").fetchone()[2]).parent
+                return {**metrics(c),"operations":operations.report(c,root)}
             item=action()
             op=item.get("operation")
             try:

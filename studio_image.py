@@ -34,6 +34,8 @@ def generate(name, prompt, aspect, reference, seed=-1):
     width, height = SIZES[aspect]
     root = ROOT / "licensed_images"
     root.mkdir(parents=True, exist_ok=True)
+    from operations import reserve_work
+    reserve_work(ROOT,"image",name)
     artwork = root / (name + ".png")
     receipt = root / (name + ".json")
     with lock(root / ("." + name + ".lock")) as acquired:

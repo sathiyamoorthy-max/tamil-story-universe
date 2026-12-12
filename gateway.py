@@ -56,6 +56,8 @@ def local_file(info):
     if not path.is_absolute() or not path.is_relative_to(directory) or path.resolve(strict=True) != path:
         raise ValueError("Unsafe local media reference")
     rel = path.relative_to(directory)
+    if len(rel.parts)==3 and rel.parts[0]==os.getenv("TELEGRAM_BOT_TOKEN"):
+        rel=Path(*rel.parts[1:])
     if len(rel.parts) != 2 or rel.parts[0] not in ("music", "audio", "videos", "documents", "voice"):
         raise ValueError("Unsupported Telegram media directory")
     meta = path.stat()

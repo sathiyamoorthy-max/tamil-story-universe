@@ -402,7 +402,7 @@ def owner_studio_create():
     rights=v.get("rights_reference")
     try:
         if not rights:raise ValueError("Record an original rights reference")
-        job=studio.queue(v.get("title"),v.get("bible"),v.get("episode"),v.get("script") or None,rights)
+        job=studio.queue(v.get("title"),v.get("bible"),v.get("episode"),v.get("script") or None,rights,v.get("plan"))
     except FileExistsError:return {"error":"Episode already exists in Studio"},409
     except ValueError as e:return {"error":str(e)},400
     return studio.job_details(job),201

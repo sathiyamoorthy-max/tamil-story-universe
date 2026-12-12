@@ -56,3 +56,20 @@ class Universe(TestCase):
         studio.transition(self.job,"rerender")
         self.assertEqual((self.job/"script.txt").read_text(),self.script)
         self.assertFalse((self.job/"part-0000.wav").exists())
+
+    @patch.dict(os.environ,OLLAMA_URL="http://localhost:11434",STUDIO_LLM_MODEL="fixture")
+    def test_private_outline(self):
+        from story_planner import suggest
+        data={"title":"அலை","bible":self.script,"characters":{"அ":"பெண்","ஆ":"மீனவர்"},
+              "rules":{"மழை":"இரவில்"},"locations":{"கடல்":"தெற்கு"},
+              "episodes":[{"day":3,"plan":"படகைக் கண்டாள்"},{"day":4,"plan":"புயல் வந்தது"}]}
+        def answer(url,payload,timeout):
+            self.assertEqual(payload["format"],"json")
+            return json.dumps({"response":json.dumps(data)})
+        result=suggest("கடலில் எழுந்த வழி","மர்மம்",2,answer)
+        self.assertFalse(result["reviewed"])
+        self.assertIn("characters",result["plans"][0])
+        planned=studio.queue(result["title"],result["bible"],1,chapter_plan=result["plans"][0])
+        self.assertEqual(universe.read_plan(planned)["day"],3)
+        data["episodes"][1]["day"]=1
+        with self.assertRaises(ValueError):suggest("கடலில் எழுந்த வழி","மர்மம்",2,answer)
