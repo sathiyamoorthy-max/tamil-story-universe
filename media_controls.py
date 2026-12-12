@@ -77,6 +77,8 @@ def set_route(db,actor,sid,chat,reference,call=None):
         routes=story_routes(common,db)
         old=routes.get(sid)
         if chat:
+            if db.execute("SELECT 1 FROM dealer_sources WHERE chat=?",(chat,)).fetchone():
+                raise ValueError("Dealer sources cannot become private vaults")
             if any(s!=sid and c==chat for s,c in routes.items()):raise ValueError("Channel already assigned")
             if db.execute("SELECT 1 FROM retired_vault_routes WHERE chat=? AND story_id<>?",(chat,sid)).fetchone():raise ValueError("Channel belongs to another historical series")
             if any(db.execute("SELECT 1 FROM "+table+" WHERE vault_chat=? AND story_id<>?",(chat,sid)).fetchone() for table in ("telegram_audio","video_assets")):raise ValueError("Channel contains another series")

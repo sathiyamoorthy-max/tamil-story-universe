@@ -26,8 +26,8 @@ REPO = "git@github.com:sathiyamoorthy-max/tamil-story-universe.git"
 BRANCH = "owner-auto-route-intake"
 MIB = 1024**2
 # file limit -> (daemon media tmpfs, playback tmpfs, playback payload), all in MiB
-TIERS = {200: (768, 320, 256), 500: (1152, 640, 576), 2000: (2816, 2176, 2112)}
-PROOFS = {200: set(), 500: {100, 200}, 2000: {100, 200, 500}}
+TIERS = {200: (768, 320, 256), 500: (1152, 640, 576), 1000: (1664, 1152, 1088), 2000: (2816, 2176, 2112)}
+PROOFS = {200: set(), 500: {100, 200}, 1000: {100, 200, 500}, 2000: {100, 200, 500, 1000}}
 DOCKER = ["docker", "--host=unix:///var/run/docker.sock"]
 HOST = {k: v for k, v in os.environ.items() if k in ("HOME", "USER", "PATH", "LANG", "SSH_AUTH_SOCK", "TERM")}
 SHA = r"[0-9a-f]{40}"
@@ -230,6 +230,25 @@ def backup(state, release):
     return dest
 
 
+def encrypt_snapshot(path, recipient):
+    """Export a verified snapshot to a locally pinned public key. Never export credentials."""
+    require(re.fullmatch("[0-9A-Fa-f]{40}",recipient),"Full trusted recipient fingerprint required")
+    verify_db(path)
+    dest=path.with_suffix(".db.gpg")
+    with path.open("rb") as src, tempfile.NamedTemporaryFile(dir=path.parent) as tmp:
+        require(hashlib.file_digest(src,"sha256").hexdigest()==path.with_suffix(".sha256").read_text().split()[0],
+                "Snapshot checksum mismatch")
+        src.seek(0)
+        subprocess.run(["gpg","--no-options","--batch","--no-auto-key-locate","--no-auto-key-retrieve",
+                        "--no-encrypt-to","--trust-model","always","--recipient",recipient,
+                        "--output","-","--encrypt"],stdin=src,stdout=tmp,check=True)
+        os.fsync(tmp.fileno())
+        require(os.fstat(tmp.fileno()).st_size>0,"Empty encrypted snapshot")
+        os.link(tmp.name,dest)
+    print("Encrypted off-host export prepared",dest)
+    return dest
+
+
 def restore(state, release, path):
     verify_db(path)
     with path.open("rb") as source:
@@ -270,7 +289,7 @@ def health(state, release):
            *[r["ID"] for r in items])
 
 
-def start(state, release):
+def start(state, release, *, before_poll=None):
     host_check(release["tier"], state["settings"]["STAGE_PORT"])
     require(image_id(state["api"]) == state["api_id"] and image_id(release["app"]) == release["image_id"],
             "Previously verified local image changed")
@@ -280,6 +299,8 @@ def start(state, release):
     try:
         compose(state, release, *up, "telegram-bot-api", "catalogue")
         compose(state, release, "exec", "-T", "catalogue", "python", "stage_runtime.py", "check")
+        if before_poll:
+            before_poll()
         compose(state, release, *up, "worker", "bot")
         health(state, release)
     except BaseException:
@@ -343,12 +364,27 @@ def switch(state, command, value):
             host_check(tier)
         candidate = dict(old, tier=tier)
     stop(state, old)
-    snapshot = backup(state, old)
-    if command == "update":
-        restore(state, candidate, snapshot)
-    # The previous state stays authoritative until all new health gates pass.
-    # A failure leaves only the staging project stopped for explicit recovery.
-    start(state, candidate)
+    # No automatic replay once candidate jobs might have external side effects.
+    poll_possible = False
+    def mark_poll():
+        nonlocal poll_possible
+        poll_possible = True
+
+    try:
+        snapshot = backup(state, old)
+        if command == "update":
+            restore(state, candidate, snapshot)
+            start(state, candidate, before_poll=mark_poll)
+        else:
+            start(state, candidate)
+    except Exception:
+        if command == "update" and not poll_possible:
+            stop(state, candidate)
+            start(state, old)
+            print("Staging update failed before polling. Restored healthy revision", old["sha"])
+        elif poll_possible:
+            print("Staging halted. Reconcile external actions before explicit recovery.")
+        raise
     if command != "resize":
         state["previous"] = old
         state["proofs"] = []
@@ -361,7 +397,7 @@ def probe(state, story, kind, episode, size):
     require(0 < size <= rel["tier"]*MIB and episode > 0, "Invalid test size or episode")
     compose(state, rel, "exec", "-T", "catalogue", "python", "stage_probe.py",
             story, kind, str(episode), str(size))
-    for mb in (100, 200, 500):
+    for mb in (100, 200, 500, 1000):
         if size in (mb*1000000, mb*MIB) and mb not in state["proofs"]:
             state["proofs"].append(mb)
             save(state)
@@ -373,6 +409,7 @@ def main():
     actions = parser.add_subparsers(dest="cmd", required=True)
     for cmd in ("start", "health", "backup", "nginx"):
         actions.add_parser(cmd)
+    actions.add_parser("encrypted-backup").add_argument("recipient")
     actions.add_parser("install").add_argument("sha")
     for cmd in ("update", "rollback", "resize", "stop"):
         action = actions.add_parser(cmd)
@@ -400,6 +437,10 @@ def main():
                 "Missing or nonprivate staging configuration")
         state = json.loads(CONFIG.read_text())
         rel = state["active"]
+        if args.cmd == "encrypted-backup":
+            require(shutil.which("gpg") and re.fullmatch("[0-9A-Fa-f]{40}",args.recipient),
+                    "Install GnuPG and supply a trusted public-key fingerprint")
+            return encrypt_snapshot(backup(state,rel),args.recipient)
         if args.cmd == "probe":
             return probe(state, args.story, args.kind, args.episode, args.size)
         if args.cmd == "nginx":

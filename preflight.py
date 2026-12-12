@@ -12,6 +12,12 @@ def checks(env):
         keys=json.loads(env.get("BRIDGE_KEYS_JSON","{}"))
         signed=isinstance(keys,dict) and bool(keys) and all(isinstance(k,str) and len(k)>=32 for k in keys.values())
     except (ValueError,TypeError):signed=False
+    try:
+        dealer_keys=json.loads(env.get("DEALER_KEYS_JSON","{}"))
+        source_ready=bool(isinstance(dealer_keys,dict) and dealer_keys and
+            all(isinstance(k,str) and len(k)>=32 for k in dealer_keys.values()) and
+            len(set(dealer_keys.values()))==len(dealer_keys) and os.path.isabs(env.get("DEALER_ROOT","")))
+    except (ValueError,TypeError):source_ready=False
     import media_cache
     try:
         cache=media_cache.configured(env)
@@ -21,6 +27,10 @@ def checks(env):
     except (ValueError,OSError):
         cache_ready=False
     return {
+        "dealer_keys_configured":source_ready,
+        "dealer_sync_enabled":yes("DEALER_SYNC_ENABLED"),
+        "reference_monitor_enabled":yes("UPSTREAM_WATCH_ENABLED"),
+        "private_reference_credential_present":bool(env.get("UPSTREAM_PRIVATE_READ_TOKEN")),
         "media_cache_ready":cache_ready,
         "telegram_only_storage":yes("TELEGRAM_ONLY_STORAGE"),
         "storage_policy_consistent":not yes("TELEGRAM_ONLY_STORAGE") or (

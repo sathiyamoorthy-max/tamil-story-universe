@@ -12,10 +12,11 @@ def init_release(db):
 def invoice(db,uid,sid,plan,stars,call,now=None):
     now=int(time.time()) if now is None else now
     if not payments_open(db,os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true"):raise ValueError("New payments are disabled")
-    if type(stars)!=int or stars<1 or not isinstance(sid,str) or plan not in ("weekly","monthly","yearly","lifetime"):raise ValueError("Invalid package")
+    if type(stars)!=int or stars<1 or not isinstance(sid,str) or not isinstance(plan,str):raise ValueError("Invalid package")
     if db.execute("""SELECT 1 FROM orders o JOIN miniapp_invoices i ON i.order_id=o.id LEFT JOIN payment_review p ON p.order_id=o.id WHERE o.user_id=? AND o.story_id=? AND o.paid=0 AND p.order_id IS NULL AND i.created>?""",(uid,sid,now-900)).fetchone():raise ValueError("An invoice was recently opened. Wait or check My payments before paying again.")
     order,amount,days=review.create(db,uid,sid,plan,expected_stars=stars)
     title=db.execute("SELECT title FROM stories WHERE id=?",(sid,)).fetchone()[0]
+    if "-" in plan:title=plan.split("-")[0]+" · "+title
     return issue_invoice(db,order,amount,days,title,call,now)
 def issue_invoice(db,order,amount,days,title,call,now):
     with db:db.execute("INSERT INTO miniapp_invoices VALUES(?,?)",(order,now))
@@ -117,6 +118,8 @@ def set_preview(db,actor,sid,kind,number,enabled):
         else:db.execute("DELETE FROM free_previews WHERE story_id=? AND kind=? AND number=?",(sid,kind,number))
         audit(db,actor,"free_preview",sid,{"kind":kind,"episode":number,"enabled":enabled})
 def preview_allowed(db,uid,sid,kind,number):
+    from media_passes import early
+    if early(db,sid,kind,number):return False
     from owner_controls import row,playback_open
     if kind not in ("audio","video") or type(number)!=int:return False
     if row(db,sid)["archived"] or not playback_open(db,uid,sid):return False

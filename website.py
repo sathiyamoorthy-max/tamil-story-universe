@@ -40,7 +40,14 @@ def metrics(db):
     goal=db.execute("SELECT value FROM owner_settings WHERE key='goal_inr'").fetchone()
     popular=db.execute("""SELECT s.title,COUNT(DISTINCT p.user_id) audience FROM playback_history p
          JOIN stories s ON p.story_id=s.id WHERE p.updated>=? GROUP BY s.id ORDER BY audience DESC LIMIT 10""",(now-30*86400,))
-    return dict(upi=manual,periods=periods,top_sales=[dict(r) for r in top_sales],active=active,expired=expired,approved_inr=sales/100,goal=int(goal[0]) if goal else 100000,
+    expenses=db.execute("SELECT COALESCE(SUM(paise),0) FROM expenses WHERE created>=?",(start,)).fetchone()[0]
+    methods=dict(db.execute("""SELECT CASE WHEN u.id IS NULL THEN 'Razorpay' ELSE 'UPI' END method,
+            SUM(w.amount)/100.0 FROM web_orders w LEFT JOIN upi_orders u USING(id)
+            WHERE state='active' AND activated>=? GROUP BY method""",(start,)))
+    episodes=[dict(r) for r in db.execute("""SELECT s.title,p.kind,p.episode,COUNT(DISTINCT p.user_id) audience
+        FROM playback_history p JOIN stories s ON s.id=p.story_id WHERE p.updated>=?
+        GROUP BY p.story_id,p.kind,p.episode ORDER BY audience DESC,s.title LIMIT 10""",(now-30*86400,))]
+    return dict(expenses_inr=expenses/100,methods=methods,episodes=episodes,upi=manual,periods=periods,top_sales=[dict(r) for r in top_sales],active=active,expired=expired,approved_inr=sales/100,goal=int(goal[0]) if goal else 100000,
                 popular=[dict(r) for r in popular],delivery=dict(db.execute("SELECT state,count(*) FROM deliveries GROUP BY state")),
                 campaigns=[dict(r) for r in db.execute("""SELECT id,story,platform,due,state,views,clicks,measured
                      FROM campaigns ORDER BY due DESC LIMIT 100""")])
@@ -72,7 +79,7 @@ def install(app,db,user,action,owner_user,staff):
         page=1 if sid else min(10000,max(1,request.args.get("page",1,type=int)))
         search=request.args.get("q","").strip()[:100]
         with closing(db()) as c:
-            rows=c.execute("""SELECT s.id,s.title,s.genre,s.author,p.description,
+            rows=c.execute("""SELECT s.id,s.title,EXISTS(SELECT 1 FROM covers cv WHERE cv.sid=s.id) AS cover,s.genre,s.author,p.description,
               (SELECT COUNT(*) FROM visible_audio a WHERE a.story_id=s.id) aud,
               (SELECT COUNT(*) FROM visible_video v WHERE v.story_id=s.id) vid
               FROM stories s LEFT JOIN story_profiles p ON s.id=p.story_id

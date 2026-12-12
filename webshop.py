@@ -51,15 +51,12 @@ def active(db,uid,sid):
 
 def reserve(db,uid,sid,plan,rupees,now,state):
     """Lock one quote across web methods inside the caller's write transaction."""
-    if not isinstance(sid,str) or not isinstance(plan,str) or plan not in PLANS or type(rupees)!=int:
+    import media_passes
+    if not isinstance(sid,str) or type(rupees)!=int:
         raise ValueError("Invalid offer")
-    price=db.execute("SELECT rupees FROM series_packages WHERE story_id=? AND plan=? AND enabled=1",(sid,plan)).fetchone()
-    if not price or price[0]!=rupees or not active(db,uid,sid):
+    scope,period,price,_=media_passes.quote(db,uid,sid,plan)
+    if price!=rupees or not active(db,uid,sid):
         raise ValueError("Checkout unavailable or price changed")
-    if db.execute("""SELECT 1 FROM grants g WHERE g.user_id=? AND revoked=0 AND expires IS NULL AND
-           (story_id IN (?, '*') OR EXISTS (SELECT 1 FROM combo_grant_items i WHERE i.charge=g.charge AND i.story_id=?))""",
-           (uid,sid,sid)).fetchone():
-        raise ValueError("Lifetime access already active")
     if db.execute("SELECT COUNT(*) FROM web_orders WHERE user_id=? AND created>?",(uid,now-3600)).fetchone()[0]>=5:
         raise ValueError("Checkout rate limit")
     if db.execute("""SELECT 1 FROM web_orders WHERE user_id=? AND story=? AND
@@ -67,7 +64,8 @@ def reserve(db,uid,sid,plan,rupees,now,state):
         raise ValueError("Check your existing order first")
     key=secrets.token_hex(16)
     db.execute("INSERT INTO web_orders(id,user_id,story,days,amount,created,state) VALUES(?,?,?,?,?,?,?)",
-               (key,uid,sid,PLANS[plan],rupees*100,now,state))
+               (key,uid,sid,PLANS[period],rupees*100,now,state))
+    media_passes.remember(db,key,"web",sid,scope,period)
     return key
 
 
@@ -138,6 +136,8 @@ def activate(db,row,charge,now):
     if (not db.in_transaction or row["state"] not in ("verified","bank_checked")
             or days not in PLANS.values() or not active(db,uid,sid)):
         raise ValueError("Unavailable scope")
+    from media_passes import purchased
+    sid=purchased(db,row["id"],"web",sid)
     prior=renewal_ledger.predecessors(db,uid,sid,now) if days else []
     expires=max([now]+[r[1] for r in prior])+days*86400 if days else None
     db.execute("INSERT INTO grants(user_id,story_id,expires,charge) VALUES(?,?,?,?)",(uid,sid,expires,charge))
@@ -166,7 +166,7 @@ def record_refund(db,pid):
     with db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("INSERT OR IGNORE INTO web_refunds VALUES(?)",(pid,))
-        row=db.execute("SELECT user_id,story FROM web_orders WHERE payment=?",(pid,)).fetchone()
+        row=db.execute("SELECT w.user_id,COALESCE(g.story_id,w.story) FROM web_orders w LEFT JOIN grants g ON g.charge='web:'||w.payment WHERE w.payment=?",(pid,)).fetchone()
         if row:
             db.execute("UPDATE web_orders SET state='refund_review' WHERE payment=?",(pid,))
             db.execute("UPDATE grants SET revoked=1 WHERE charge=?",("web:"+pid,))

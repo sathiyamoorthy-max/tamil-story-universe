@@ -90,6 +90,10 @@ def deliver(db, manifest, key, call, now):
             return None
         if db.execute("SELECT 1 FROM deliveries WHERE digest=? OR (sid=? AND kind=? AND episode=?)",(sha,sid,kind,n)).fetchone():
             return None
+        from dealers import check
+        check(db,source,sid,kind,n,sha)
+        if db.execute("SELECT 1 FROM intake_copy_reservations WHERE (story_id=? AND kind=? AND number=?) OR digest=?",(sid,kind,n,sha)).fetchone():
+            return None
         return sid,target
 
     selected=route()

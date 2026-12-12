@@ -153,9 +153,17 @@ def failure(db,row,exc,*,automatic=False):
         cur=db.execute("SELECT state FROM telegram_inbox WHERE chat=? AND message=?",key).fetchone()
         if not cur or cur[0]!="queued":return
         db.execute("DELETE FROM intake_retryable WHERE chat=? AND message=?",key)
+        from dealers import Waiting
+        if isinstance(exc,Waiting) and db.execute("SELECT 1 FROM dealer_sources WHERE chat=?",(row["chat"],)).fetchone():
+            db.execute("INSERT OR IGNORE INTO dealer_waiting VALUES(?,?,?,?,?,?)",(*key,*exc.slot,int(time.time())+3600))
+            db.execute("UPDATE telegram_inbox SET state='paused',reason=? WHERE chat=? AND message=?",(str(exc),*key))
+            return
         transient=isinstance(exc,(urllib.error.URLError,TimeoutError))
         if isinstance(exc,urllib.error.HTTPError):
             transient=exc.code in (408,429,500,502,503,504)
+        if isinstance(exc,urllib.error.HTTPError) and exc.code in (401,403):
+            from dealers import problem
+            problem(db,row["chat"],"Provider access denied",auth=True)
         if automatic and transient:
             now=int(time.time())
             previous=db.execute("SELECT attempt,due FROM intake_backoff WHERE chat=? AND message=?",key).fetchone()

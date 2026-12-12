@@ -260,7 +260,8 @@ def decide(db, actor, key, data):
                 raise ValueError("Confirm the full bank refund")
             db.execute("UPDATE upi_orders SET refund_reference=? WHERE id=?", (reference, key))
             db.execute("UPDATE grants SET revoked=1 WHERE charge=?", ("upi:" + key,))
-            renewal_ledger.reconcile(db, row["user_id"], row["story"])
+            scope=db.execute("SELECT story_id FROM grants WHERE charge=?",("upi:"+key,)).fetchone()[0]
+            renewal_ledger.reconcile(db, row["user_id"], scope)
             state = "refunded"
         else:
             raise ValueError("Review sequence invalid")

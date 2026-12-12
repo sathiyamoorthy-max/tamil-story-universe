@@ -100,16 +100,17 @@ def create(db,uid,sid,plan,calendar=False,expected_stars=None):
     if not configured(db):raise ValueError("Two distinct reviewers must be configured")
     with db:
         db.execute("BEGIN IMMEDIATE")
-        row=db.execute("SELECT stars FROM series_packages WHERE story_id=? AND plan=? AND enabled=1",(sid,plan)).fetchone()
+        import media_passes
+        scope,period,_,amount=media_passes.quote(db,uid,sid,plan)
         from owner_controls import sale_open,playback_open
-        if not row or not ready(db,sid) or not sale_open(db,sid) or not playback_open(db,uid,sid):raise ValueError("Package unavailable")
-        if expected_stars is not None and row[0]!=expected_stars:raise ValueError("Price changed. Reopen the story to review the current price.")
-        if db.execute("SELECT 1 FROM grants g WHERE g.user_id=? AND g.revoked=0 AND g.expires IS NULL AND (g.story_id=? OR g.story_id='*' OR EXISTS(SELECT 1 FROM combo_grant_items i WHERE i.charge=g.charge AND i.story_id=?))",(uid,sid,sid)).fetchone():raise ValueError("You already own lifetime access.")
+        if not ready(db,sid) or not sale_open(db,sid) or not playback_open(db,uid,sid):raise ValueError("Package unavailable")
+        if expected_stars is not None and amount!=expected_stars:raise ValueError("Price changed. Reopen the story to review the current price.")
         if db.execute("SELECT 1 FROM payment_review WHERE user_id=? AND state='pending' AND order_id IN (SELECT id FROM orders WHERE story_id=?)",(uid,sid)).fetchone():raise ValueError("Payment already under review")
         order=uuid.uuid4().hex
-        days=PLANS[plan]
-        db.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,sid,row[0],days))
-        return order,row[0],days
+        days=PLANS[period]
+        db.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,sid,amount,days))
+        media_passes.remember(db,order,"stars",sid,scope,period)
+        return order,amount,days
 def claim_checkout(db,order,query):
     with db:
         db.execute("BEGIN IMMEDIATE")
@@ -129,7 +130,10 @@ def claim_checkout(db,order,query):
             if not all(sale_open(db,x[0]) and playback_open(db,target["user_id"],x[0]) for x in db.execute("SELECT story_id FROM combo_order_items WHERE order_id=?",(order,))):return False
         else:
             if not sale_open(db,scope) or not playback_open(db,target["user_id"],scope):return False
-            if row(db,scope)["managed_packages"]:
+            from media_passes import valid_checkout
+            current=valid_checkout(db,order)
+            if current is False:return False
+            if current is None and row(db,scope)["managed_packages"]:
                 offer=db.execute("SELECT 1 FROM series_packages s JOIN orders o ON o.story_id=s.story_id WHERE o.id=? AND s.enabled=1 AND s.stars=o.stars AND s.plan=CASE o.days WHEN 7 THEN 'weekly' WHEN 30 THEN 'monthly' WHEN -1 THEN 'monthly' WHEN 365 THEN 'yearly' WHEN 0 THEN 'lifetime' END",(order,)).fetchone()
                 if not offer:return False
         if db.execute("SELECT 1 FROM orders o JOIN checkout_claims c ON c.order_id=o.id LEFT JOIN payment_review p ON p.order_id=o.id WHERE o.user_id=? AND o.story_id=? AND o.id<>? AND o.paid=0 AND (p.state IS NULL OR p.state IN ('pending','held'))",(target["user_id"],target["story_id"],order)).fetchone():return False
@@ -179,6 +183,8 @@ def approve(db,actor,order,now=None):
         elif sid=="*":
             if not db.execute("SELECT 1 FROM stories WHERE licensed=1 AND (EXISTS(SELECT 1 FROM episodes e WHERE e.story_id=stories.id) OR EXISTS(SELECT 1 FROM video_assets v WHERE v.story_id=stories.id))").fetchone():raise ValueError("No eligible stories")
         elif not ready(db,sid):raise ValueError("Story unavailable")
+        from media_passes import purchased
+        sid=purchased(db,order,"stars",sid)
         duration=30 if row["days"]==-1 else row["days"]
         if duration not in PLANS.values():raise ValueError("Unsupported purchase duration")
         # Each purchase gets its full duration. An existing same-scope pass extends from its current expiry.
@@ -253,8 +259,10 @@ def hold(db,actor,order):
         return row["user_id"]
 def my_plan(db,uid,now=None):
     now=int(time.time()) if now is None else now
-    rows=db.execute("""SELECT g.story_id,COALESCE(s.title,g.story_id) title,g.expires
-        FROM grants g LEFT JOIN stories s ON s.id=g.story_id
+    rows=db.execute("""SELECT COALESCE(m.sid,g.story_id) story_id,
+        COALESCE(s.title,g.story_id)||COALESCE(' · '||m.kind,'') title,g.expires
+        FROM grants g LEFT JOIN media_scopes m ON m.scope=g.story_id
+        LEFT JOIN stories s ON s.id=COALESCE(m.sid,g.story_id)
         WHERE g.user_id=? AND g.revoked=0 AND (g.expires IS NULL OR g.expires>?)
         ORDER BY title LIMIT 50""",(uid,now)).fetchall()
     pending=db.execute("SELECT COUNT(*) FROM payment_review WHERE user_id=? AND state='pending'",(uid,)).fetchone()[0]

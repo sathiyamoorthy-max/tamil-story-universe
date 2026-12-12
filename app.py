@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from telegram_auth import authenticate
 from features import recommendations, support_answer
 from rewards import balance,redeem,claim_promo
-import gateway, website
+import gateway, website, media_passes
 import email_auth
 import sms_auth
 import local_assistant
@@ -202,7 +202,7 @@ def episode_progress(sid,kind,number):
     uid=user()
     if kind not in ("audio","video"):abort(400)
     with closing(db()) as c:
-        if not allowed(c,uid,sid):abort(403)
+        if not media_allowed(c,uid,sid,kind,number,False):abort(403)
         table="visible_audio" if kind=="audio" else "visible_video"
         if not c.execute("SELECT 1 FROM "+table+" WHERE story_id=? AND number=?",(sid,number)).fetchone():abort(404)
         row=c.execute("SELECT seconds,completed FROM playback_history WHERE user_id=? AND story_id=? AND kind=? AND episode=?",(uid,sid,kind,number)).fetchone()
@@ -332,6 +332,30 @@ def owner_user():
     uid=staff()
     if review.role(uid)!="owner":abort(403)
     return uid
+@app.get("/covers/<sid>.jpg")
+def cover_thumbnail(sid):
+    import cover_art
+    with closing(db()) as c:
+        row=cover_art.public(c,sid)
+    if not row:abort(404)
+    return app.response_class(row[0],mimetype="image/jpeg")
+
+@app.post("/api/owner/covers/<sid>")
+def publish_cover(sid):
+    import cover_art
+    uid=owner_user()
+    if request.headers.get("X-Story-Action")!="library":abort(403)
+    request.max_content_length=2*1024**2+16384
+    image=request.files.get("cover")
+    if not image:abort(400)
+    try:
+        with closing(db()) as c:cover_art.save(c,uid,sid,request.form.get("rights"),image.read(2*1024**2+1))
+    except ValueError as exc:return {"error":str(exc)},400
+    return {"ok":True}
+
+import integration_panel
+integration_panel.install(app,db,owner_user,action)
+
 @app.get("/api/owner/staff")
 def owner_staff_list():
     uid=owner_user()
@@ -668,13 +692,14 @@ def playback_status(sid):
     kind=request.args.get("kind");number=request.args.get("number",type=int)
     if kind in ("audio","video") and number is not None:
         with closing(db()) as c:
+            result=media_passes.state(c,uid,sid,kind,number)
             if not media_control.visible(c,sid,kind,number):result["allowed"]=False
     if request.args.get("preview")=="1":
         with closing(db()) as c:result.update(allowed=release.preview_allowed(c,uid,sid,kind,number),expires_at=None)
     result["session_until"]=session["until"]
     return result
 def media_allowed(c,uid,sid,kind,number,preview):
-    return release.preview_allowed(c,uid,sid,kind,number) if preview else allowed(c,uid,sid)
+    return release.preview_allowed(c,uid,sid,kind,number) if preview else media_passes.state(c,uid,sid,kind,number)["allowed"]
 def protected_media(response,uid,sid,kind,number,preview=False,expected=None):
     try:
         return authorize_stream(response,uid,sid,kind,number,preview,expected)
@@ -683,7 +708,7 @@ def protected_media(response,uid,sid,kind,number,preview=False,expected=None):
         raise
 def authorize_stream(response,uid,sid,kind,number,preview,expected):
     with closing(db()) as c:
-        grant=access_state(c,uid,sid)
+        grant=media_passes.state(c,uid,sid,kind,number)
         if preview:grant.update(allowed=release.preview_allowed(c,uid,sid,kind,number),expires_at=None)
     if not grant["allowed"]:
         abort(403)
@@ -719,7 +744,7 @@ def videos(sid):
         if not allowed(c,uid,sid):abort(403)
         a=request.args.get("start",1,type=int);b=request.args.get("end",a+9,type=int)
         if not 1<=a<=b<=1000000 or b-a>99:abort(400)
-        return jsonify([dict(r) for r in c.execute("SELECT number FROM visible_video WHERE story_id=? AND number BETWEEN ? AND ? ORDER BY number",(sid,a,b))])
+        return jsonify([dict(r) for r in c.execute("SELECT number FROM visible_video WHERE story_id=? AND number BETWEEN ? AND ? ORDER BY number",(sid,a,b)) if media_allowed(c,uid,sid,"video",r["number"],False)])
 @app.get("/watch/<sid>/<int:number>")
 def watch(sid,number):
     uid=user();preview=request.args.get('preview')=='1'
@@ -732,7 +757,7 @@ def watch(sid,number):
     return protected_media(gateway.response(media,"video/mp4","episode.mp4"),uid,sid,"video",number,preview,item[0])
 @app.get("/api/admin/vault")
 def vault_report():
-    staff("reports")
+    owner_user()
     with db() as c:
         return {"stored":c.execute("SELECT COUNT(*) FROM telegram_audio").fetchone()[0],"queue":[dict(r) for r in c.execute("SELECT state,COUNT(*) count FROM telegram_inbox GROUP BY state")],"held":[dict(r) for r in c.execute("SELECT caption,state,reason FROM telegram_inbox WHERE state IN ('review','copying') ORDER BY rowid DESC LIMIT 100")]}
 @app.get("/api/episodes/<sid>")
@@ -742,7 +767,7 @@ def episodes(sid):
         if not allowed(c,uid,sid): abort(403)
         start=request.args.get("start",1,type=int);end=request.args.get("end",start+9,type=int)
         if not 1<=start<=end<=1000000 or end-start>99: abort(400)
-        return jsonify([dict(r) for r in c.execute("SELECT number FROM visible_audio WHERE story_id=? AND number BETWEEN ? AND ? ORDER BY number",(sid,start,end))])
+        return jsonify([dict(r) for r in c.execute("SELECT number FROM visible_audio WHERE story_id=? AND number BETWEEN ? AND ? ORDER BY number",(sid,start,end)) if media_allowed(c,uid,sid,"audio",r["number"],False)])
 @app.get("/listen/<sid>/<int:number>")
 def listen(sid,number):
     uid=user();preview=request.args.get('preview')=='1'

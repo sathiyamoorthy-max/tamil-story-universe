@@ -1,7 +1,8 @@
 """Customer catalogue metadata and format-aware resume state."""
 import time,unicodedata
 from collections import defaultdict
-from store import allowed,access_expiries
+from store import access_expiries
+import media_passes
 from rewards import eligible_trials
 def init_customer(db):
     db.execute("""CREATE TABLE IF NOT EXISTS playback_history(user_id INTEGER NOT NULL,story_id TEXT REFERENCES stories(id),kind TEXT CHECK(kind IN ('audio','video')),episode INTEGER NOT NULL,seconds INTEGER NOT NULL,completed INTEGER NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(user_id,story_id,kind,episode))""")
@@ -29,6 +30,15 @@ def catalogue(db,uid,checkout):
           AND COALESCE(c.playback,1)=1 ORDER BY p.plan
     """):
         packages[sid].append({"plan":plan,"rupees":rupees,"stars":stars})
+    for r in db.execute("""SELECT m.sid,m.kind,p.plan,p.rupees,p.stars FROM media_prices p
+            JOIN media_scopes m USING(scope) LEFT JOIN story_controls c ON c.story_id=m.sid
+            WHERE p.enabled=1 AND COALESCE(c.archived,0)=0 AND COALESCE(c.sales,1)=1
+            AND COALESCE(c.playback,1)=1"""):
+        if media_passes.ready(db,r["sid"],r["kind"]):
+            plan=r["kind"]+"-"+r["plan"]
+            try:media_passes.quote(db,uid,r["sid"],plan)
+            except ValueError:continue
+            packages[r["sid"]].append(dict(plan=plan,rupees=r["rupees"],stars=r["stars"]))
     previews=defaultdict(list)
     for sid,kind,number in db.execute("""
         SELECT p.story_id,p.kind,p.number FROM free_previews p
@@ -40,9 +50,10 @@ def catalogue(db,uid,checkout):
             OR (p.kind='video' AND EXISTS(
                SELECT 1 FROM visible_video v WHERE v.story_id=s.id AND v.number=p.number)))
     """,(uid,)):
+        if media_passes.early(db,sid,kind,number):continue
         previews[sid].append({"kind":kind,"number":number})
     rows=db.execute("""
-        SELECT s.id,s.title,s.kind,s.plan,s.price,s.licensed,s.author,s.studio,s.genre,
+        SELECT s.id,s.title,EXISTS(SELECT 1 FROM covers cv WHERE cv.sid=s.id) AS cover,s.kind,s.plan,s.price,s.licensed,s.author,s.studio,s.genre,
             COALESCE((SELECT MAX(e.created) FROM episode_events e WHERE e.story_id=s.id),0) AS latest,
             COALESCE(c.archived,0) AS archived, COALESCE(p.status,'unknown') AS status,
             COALESCE(p.description,d.description,'') AS description,
@@ -60,7 +71,16 @@ def catalogue(db,uid,checkout):
             result.append(dict(row,unlocked=has_access,checkout_enabled=checkout,
                                expires_at=unlocked.get(sid),trial_days=trials.get(sid) if not has_access else None,
                                aliases=aliases[sid],previews=previews[sid],
-                               packages=[] if sid in blocked or (has_access and unlocked[sid] is None) else packages[sid]))
+                               packages=[] if sid in blocked else eligible_packages(db,uid,sid,packages[sid],has_access and unlocked[sid] is None)))
+    return result
+
+def eligible_packages(db,uid,sid,offers,lifetime):
+    if not lifetime:return offers
+    result=[]
+    for offer in offers:
+        try:media_passes.quote(db,uid,sid,offer["plan"])
+        except ValueError:continue
+        result.append(offer)
     return result
 
 def profile(db,sid):
@@ -74,7 +94,7 @@ def save(db,uid,sid,kind,episode,seconds,completed=False,now=None):
     table="visible_audio" if kind=="audio" else "visible_video"
     with db:
         db.execute("BEGIN IMMEDIATE")
-        if not allowed(db,uid,sid,now):raise PermissionError("Access unavailable")
+        if not media_passes.state(db,uid,sid,kind,episode,now)["allowed"]:raise PermissionError("Access unavailable")
         if not db.execute("SELECT 1 FROM "+table+" WHERE story_id=? AND number=?",(sid,episode)).fetchone():raise LookupError("Episode unavailable")
         db.execute("INSERT INTO playback_history VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,story_id,kind,episode) DO UPDATE SET seconds=excluded.seconds,completed=excluded.completed,updated=excluded.updated",(uid,sid,kind,episode,seconds,int(completed),now))
         if kind=="audio":db.execute("INSERT INTO progress VALUES(?,?,?,?,?) ON CONFLICT(user_id,story_id,episode) DO UPDATE SET seconds=excluded.seconds,updated=excluded.updated",(uid,sid,episode,seconds,now))
@@ -85,20 +105,20 @@ def recent(db,uid,now=None):
     out=[];seen=set()
     for r in rows:
         sid,kind,ep=r[0:3];key=(sid,kind)
-        if key in seen or not allowed(db,uid,sid,now):continue
+        if key in seen or not media_passes.state(db,uid,sid,kind,ep,now)["allowed"]:continue
         table="visible_audio" if kind=="audio" else "visible_video"
         if not db.execute("SELECT 1 FROM "+table+" WHERE story_id=? AND number=?",(sid,ep)).fetchone():continue
         seen.add(key);item=dict(r)
-        if item["completed"] and db.execute("SELECT 1 FROM "+table+" WHERE story_id=? AND number=?",(sid,ep+1)).fetchone():
+        if item["completed"] and media_passes.state(db,uid,sid,kind,ep+1,now)["allowed"] and db.execute("SELECT 1 FROM "+table+" WHERE story_id=? AND number=?",(sid,ep+1)).fetchone():
             item.update(episode=ep+1,seconds=0,completed=0)
         out.append(item)
         if len(out)>=20:break
     return out
 def next_episode(db,uid,sid,kind,number,now=None,direction=1):
     if kind not in ("audio","video") or type(number)!=int or not 1<=number<=1000000 or direction not in (-1,1):raise ValueError("Invalid episode")
-    if not allowed(db,uid,sid,now):raise PermissionError("Access unavailable")
+    if not media_passes.state(db,uid,sid,kind,number,now)["allowed"]:raise PermissionError("Access unavailable")
     table="visible_audio" if kind=="audio" else "visible_video"
     if not db.execute("SELECT 1 FROM "+table+" WHERE story_id=? AND number=?",(sid,number)).fetchone():raise LookupError("Episode unavailable")
     adjacent=number+direction
     found=db.execute("SELECT 1 FROM "+table+" WHERE story_id=? AND number=?",(sid,adjacent)).fetchone()
-    return adjacent if found else None
+    return adjacent if found and media_passes.state(db,uid,sid,kind,adjacent,now)["allowed"] else None

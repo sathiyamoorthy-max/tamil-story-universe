@@ -2,6 +2,12 @@
 function planDuration(days) {
   return days ? days+(language==='ta'?' நாட்கள்':' days') : (language==='ta'?'ஆயுள் முழுவதும்':'Lifetime');
 }
+function packageName(plan) {
+  const [kind,period]=plan.split('-');
+  if(!period)return planDuration(lengthByPlan[plan]);
+  const titles={audio:localText('ஒலி மட்டும்','Audio only'),video:localText('காணொளி மட்டும்','Video only'),advance:localText('முன்கூட்டிய அணுகல்','Early access')};
+  return titles[kind]+' · '+planDuration(lengthByPlan[period]);
+}
 const lengthByPlan={weekly:7,monthly:30,yearly:365,lifetime:0};
 const orderStates={
   needs_proof:['திருத்திய சான்றை அனுப்பவும்','Please submit corrected proof'],
@@ -39,7 +45,7 @@ function webOffers(card,story) {
     return;
   }
   for(const offer of story.packages||[]) {
-    const label=planDuration(lengthByPlan[offer.plan])+' · ₹'+offer.rupees;
+    const label=packageName(offer.plan)+' · ₹'+offer.rupees;
     if(accountData.checkout)card.append(button('Razorpay · '+label,()=>webCheckout(story,offer)));
     if(accountData.manual_upi)card.append(button('UPI QR · '+label,async event=>{
       if(!confirm(story.title+' · '+label+'\n'+localText('வங்கி வரவை இருவர் உறுதிசெய்ததும் கதை திறக்கும். தொடரவா?',
@@ -308,4 +314,114 @@ async function ownerPromotions(){
       el('p',title(gift.story_id)+' · '+gift.id+' · '+gift.days+' days · use by '+new Date(gift.expires*1000).toLocaleString()),
       button('Cancel gift',()=>{if(confirm('Cancel this unclaimed gift?'))change({operation:'cancel_gift',id:gift.id})}));
   }catch(e){announce(e.message)}
+}
+
+
+async function integrationCentre(before='') {
+  const url='/api/owner/integrations';
+  const ta=localText;
+  try {
+    const data=await api(url+(before?'?before='+encodeURIComponent(before):''));
+    openPane(el('h3',ta('தரகர் மற்றும் இறக்குமதி','Dealer and integration centre')),
+      button(ta('திரும்ப','Back'),()=>openOwner()),button(ta('இறக்குமதி வரிசை','Import queue'),()=>ownerImportQueue()));
+    const notice=el('p','');notice.setAttribute('role','status');extra.append(notice);
+    const section=title=>{
+      const d=el('details','');d.append(el('summary',title));extra.append(d);return d;
+    };
+    async function change(payload) {
+      try {
+        if(!confirm(ta('மாற்றத்தை உறுதிசெய்யவா?','Confirm change?')+' · '+payload.operation))return;
+        await post(url,payload);await integrationCentre();
+      } catch(e){notice.textContent=e.message;notice.scrollIntoView()}
+    }
+    function form(title,operation,fields) {
+      const box=section(title),inputs={},out=el('p','');
+      for(const [key,label,type] of fields){
+        const input=document.createElement(Array.isArray(type)?'select':type==='json'?'textarea':'input');
+        if(Array.isArray(type))for(const key of type)input.add(new Option(key,key));
+        else if(type==='json')input.rows=7;
+        else input.type=type||'text';
+        input.style.cssText='display:block;width:100%;max-width:100%;box-sizing:border-box';
+        input.setAttribute('aria-label',label);
+        inputs[key]=input;box.append(el('small',label),input);
+      }
+      const submit=button(operation==='compare'?ta('ஒப்பிடு','Compare'):ta('சேமி','Save'),async()=>{
+        submit.disabled=true;
+        try {
+          const v={operation};
+          for(const [key,,type] of fields){
+            const value=inputs[key].value.trim();
+            if(!value)throw Error(ta('எல்லா விவரங்களும் தேவை','Fill all fields'));
+            v[key]=type==='json'?JSON.parse(value):type==='number'?Number(value):
+              type==='datetime-local'?Math.floor(new Date(value).getTime()/1000):key==='enabled'?value==='on':value;
+          }
+          if(operation!=='compare')return await change(v);
+          const result=await post(url,v);
+          out.replaceChildren();
+          for(const [key,values] of Object.entries(result)){
+            const display=Array.isArray(values)?values.join(', '):Object.entries(values).map(([n,chat])=>n+' → '+chat).join(', ');
+            out.append(el('p',key+' · '+(display||'—')));
+          }
+        } catch(e){out.textContent=e.message}
+        finally{submit.disabled=false}
+      });
+      out.style.overflowWrap='anywhere';box.append(submit,out);
+    }
+    const src=section(ta('மாதச் சேனல்கள் மற்றும் பணிகள்','Monthly sources and jobs'));
+    src.open=true;
+    src.append(el('p',data.imports.map(x=>x.state+' '+x.total).join(' · ')||ta('பணிகள் இல்லை','No jobs')),
+      el('p',ta('கதையில் முதலில் அனுமதித்த சேனலை மட்டும் இணைக்கவும்.','Approve a source under the story before registration. Use device-local dates.')));
+    for(const r of data.alerts)src.append(el('p',r.chat+' · '+r.event));
+    for(const r of data.sources) {
+      const card=el('article','');
+      card.append(el('strong',r.name+' · '+r.interface),el('p',r.chat+' · '+r.state+' · #'+r.checkpoint),
+        el('p',new Date(r.expires*1000).toLocaleString()+' · '+(r.reason||'')));
+      if(r.state!=='revoked')for(const state of ['active','paused','archived','revoked'].filter(s=>s!==r.state))
+        card.append(button(state,()=>change({operation:'state',state,chat:r.chat})));
+      src.append(card);
+    }
+    const chat=['chat','Approved source ID'],sid=['sid','Story ID'],kind=['kind','Format',['audio','video']],
+      pass=['kind','Access',['audio','video','advance']],ref=['reference','Unique reference'];
+    form(ta('புதிய மாதச் சேனல்','Register monthly source'),'register',[chat,['dealer','Dealer ID'],['name','Dealer name'],
+      ['interface','Interface',['channel','file-copy','save-pro','export']],['valid_from','Start','datetime-local'],
+      ['expires','End','datetime-local'],['priority','Priority 0–100','number'],['reliability','Reliability 0–100','number'],
+      ['interval','Check interval in seconds (300–604800)','number']]);
+    form(ta('கதை இணைப்பு','Confirm story mapping'),'map',[chat,sid,['provider_id','Provider story ID'],['language','Language code'],['edition','Edition']]);
+    form(ta('அனுமதித்த பட்டியல்','Authorized full snapshot'),'snapshot',[chat,['snapshot','Snapshot JSON','json']]);
+    form(ta('விடுபட்ட அத்தியாயங்கள்','Compare episode sets'),'compare',[sid,kind,['first','First episode','number'],['last','Last episode','number']]);
+    const art=section(ta('கதை அட்டைப்படம்','Public story cover'));
+    const story=el('input',''),rights=el('input',''),file=el('input','');
+    story.placeholder='Story ID';rights.placeholder='Public artwork rights reference';file.type='file';file.accept='image/jpeg,image/png';
+    art.append(story,rights,file,button(ta('அட்டையை வெளியிடு','Publish cover'),async()=>{
+      if(!story.value||!rights.value||!file.files[0]||!confirm('Publish this licensed thumbnail publicly?'))return;
+      const body=new FormData();body.set('cover',file.files[0]);body.set('rights',rights.value);
+      try {
+        await api('/api/owner/covers/'+encodeURIComponent(story.value),{method:'POST',headers:{'X-Story-Action':'library'},body});
+        art.append(el('p','Cover saved'));
+      } catch(e){art.append(el('p',e.message))}
+    }));
+    const jobs=section(ta('வரலாறு','History and mappings'));
+    for(const r of data.mappings)jobs.append(el('p',r.dealer+' · '+r.provider_id+' → '+r.sid+' · '+r.language+' '+r.edition));
+    for(const r of data.history)jobs.append(el('p',new Date(r.created*1000).toLocaleString()+' · '+r.chat+' · '+r.event+' '+r.detail));
+    for(const r of data.deliveries)jobs.append(el('p',r.sid+' · '+r.kind+' '+r.episode+' · '+r.state));
+    const updates=section(ta('மென்பொருள் மாற்றங்கள்','Software updates'));
+    updates.append(el('p',data.updates.enabled?'Daily checks enabled':'Scheduled checks disabled'));
+    for(const r of data.updates.heads){
+      updates.append(el('p',r.repo+' · '+r.status+' · '+r.observed.slice(0,12)+' · Build '+r.build.slice(0,12)));
+      if(data.updates.enabled)updates.append(button('Check '+r.repo,()=>change({operation:'check',repo:r.repo})));
+      if(r.previous)updates.append(button('Roll back reference',()=>change({operation:'rollback',repo:r.repo})));
+    }
+    for(const r of data.updates.candidates)updates.append(el('p',r.repo+' · '+r.sha.slice(0,12)+' · '+r.summary+' '+r.flags+' · '+r.state));
+    const pricing=section(ta('சந்தா விவரங்கள்','Media offers and windows'));
+    for(const r of data.prices)pricing.append(el('p',r.sid+' · '+r.kind+' '+r.plan+' · ₹'+r.rupees+' · ⭐'+r.stars+' · '+(r.enabled?'on':'off')));
+    for(const r of data.windows)pricing.append(el('p',r.sid+' · '+r.kind+' '+r.number+' → '+new Date(r.opens*1000).toLocaleString()));
+    form(ta('முன்கூட்டிய வெளியீடு','Set advance window'),'window',[sid,kind,['number','Episode','number'],['opens','Regular release','datetime-local']]);
+    form(ta('தனி விலை','Media price'),'price',[sid,pass,['plan','Period',Object.keys(lengthByPlan)],['rupees','₹','number'],['stars','Stars','number'],['enabled','Enabled',['off','on']]]);
+    const people=section(ta('வாடிக்கையாளர்கள்','Customer directory'));
+    for(const r of data.customers)people.append(el('p',r.user_id+' · '+r.current_passes+' / '+r.grants_count+' active'));
+    if(data.customers.length===50)people.append(button('Next customers',()=>integrationCentre(data.customers.at(-1).user_id)));
+    form(ta('இலவச அனுமதி','Grant courtesy pass'),'grant',[ref,sid,['user_id','User ID','number'],['kind','Type',['regular','audio','video','advance']],['days','Days','number']]);
+    form(ta('இலவச அனுமதி ரத்து','Revoke courtesy pass'),'revoke',[ref]);
+    form(ta('செலவு பதிவு','Record expense'),'expense',[ref,['category','Category'],['paise','Amount in paise','number']]);
+  } catch(e){status.textContent=e.message}
 }

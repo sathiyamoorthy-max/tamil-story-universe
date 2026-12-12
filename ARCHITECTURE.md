@@ -1,3 +1,18 @@
+# Integration architecture · 2026-12-12
+
+| Boundary | Contract and recovery |
+|---|---|
+| Identity | Signed Telegram user ID, unique email link or website identity, shared SQLite grants. Staff roles do not include owner integration access. |
+| Acquisition | Independent approved channel posts, owner file intake or signed offline media exports. `dealers.py` records monthly source rights, confirmed provider IDs, editions, atomic sparse snapshots and source checkpoints. [Guide](DEALER_GUIDE.md). |
+| Scheduling | `worker.py` runs existing bounded tasks. Metadata can wake pre-download waits. `telegram_inbox` and exclusive copy reservations remain the delivery queue. The worker never opens third-party user sessions. |
+| Media | Validate source, caption, hash, format and decode. Check rights again before delivery and index after confirmation only. Telegram private storage holds originals. Oracle stores references, business records and bounded scratch. |
+| Customer | `media_passes.py` adds scoped quotes, release windows and grant-scope mapping on the same orders, grants and refund ledger. Legacy all-story and combo access stays regular. The same playback predicate protects ranges, progress, adjacent media and preview restrictions. |
+| Business | Separate verified website INR and Telegram Stars. Grant or revoke courtesy passes by unique reference. The owner sees payment review, customer grant holders, method totals, expenses, episodes and campaign history. |
+| Creative | The optional Studio maintains versioned chapters, consent, protected canon, reviewed assets and bounded jobs separately. No inference worker on the default staging host. |
+| Updates | `upstream_watch.py` monitors reference metadata. GitHub tests TSU code. Stage a reviewed SHA in a fresh slot and reconcile unknown outcomes before rollback. [Policy and rejected alternatives](UPSTREAM_AUDIT.md). |
+
+All added tables are additive. New media grants use a distinct scope in the existing ledger to keep refund dependencies within that scope. No destructive catalogue migration, raw provider application merge or secondary purchasing database was introduced. [Coverage and remaining gaps](ACCEPTANCE.md).
+
 # Tamil Story Universe architecture
 
 ## Services and data ownership

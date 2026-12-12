@@ -61,6 +61,11 @@ with tempfile.TemporaryDirectory() as folder:
         assert owner.evaluate('document.documentElement.scrollWidth <= innerWidth')
         owner.get_by_role('button',name='Account',exact=True).click()
         owner.get_by_role('button',name='Owner Control Centre').click()
+        owner.get_by_role('button',name='Dealer centre').click()
+        expect(owner.get_by_text('Monthly sources and jobs')).to_be_visible()
+        owner.get_by_text('Software updates',exact=True).click()
+        expect(owner.get_by_text('Scheduled checks disabled')).to_be_visible()
+        owner.get_by_role('button',name='Back',exact=True).click()
         owner.get_by_role('button',name='Audience and campaigns').click()
         expect(owner.get_by_text('1 active customers · 0 expired')).to_be_visible()
         owner.get_by_role('button',name='Back',exact=True).click()
@@ -95,6 +100,7 @@ with tempfile.TemporaryDirectory() as folder:
         expect(guest.get_by_text('🔒 அணுகல் தேவை')).to_be_visible()
         assert guest.request.get(url+'listen/'+sid+'/1').status==403
         assert guest.request.get(url+'api/owner/studio').status==403
+        assert guest.request.get(url+'api/owner/integrations').status==403
         assert not errors,errors
         print('PASS Chromium 390x844 and 1280x900. Signed fixture sessions, Tamil alias/author search, language/theme, playback and previous, speed, native range prompt, sales, intake pagination and pause, Studio manual draft, guest media and owner denial.')
         browser.close()

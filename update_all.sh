@@ -2,7 +2,10 @@
 set -euo pipefail
 cd "${TSU_DEPLOY_ROOT:-$(dirname "$0")}"
 expected="${1:-}"
-[[ -z "$expected" || "$expected" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid tested revision"; exit 1; }
+[[ "$expected" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid tested revision"; exit 1; }
+[[ "${TSU_APPROVED_SHA:-}" == "$expected" && "${TSU_STAGED_SHA:-}" == "$expected" ]] || {
+  echo "Deployment disabled without exact staging and approval evidence."; exit 1;
+}
 umask 077
 export GIT_TERMINAL_PROMPT=0
 exec 9>"$HOME/.tsu-update.lock"

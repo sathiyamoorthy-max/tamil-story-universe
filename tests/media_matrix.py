@@ -80,8 +80,8 @@ def run(root, originals, server):
         "-1001": {"rights_reference": "generated", "aliases": {"Sample": sid}}})
     cache = media_cache.configured()
     sizes = [2*gateway.MIB, 3*gateway.MIB] if "--small" in sys.argv else [
-        mb * 1000000 for mb in (100, 200, 500, 2000) for _ in ("audio", "video")
-    ] + [2000 * gateway.MIB] * 2
+        mb * 1000000 for mb in (100, 200, 500, 1000, 2000) for _ in ("audio", "video")
+    ] + [1024 * gateway.MIB] * 2 + [2000 * gateway.MIB] * 2
     if "--lite" in sys.argv:
         sizes = [100000000, 100000000, 200000000, 200000000]
     for index, size in enumerate(sizes, 1):

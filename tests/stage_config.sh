@@ -40,7 +40,8 @@ for tier in staging.TIERS:
         assert mounts["/playback"]["source"]=="stage-playback"
         assert env["TELEGRAM_ONLY_STORAGE"]=="true" and env["LOCAL_BOT_MAX_MB"]==str(tier)
         for flag in ("LIVE_PAYMENTS_ENABLED","STARS_REFUNDS_ENABLED","MANUAL_UPI_ENABLED","MANUAL_UPI_TESTED",
-                     "WEB_CHECKOUT_ENABLED","PRIVATE_BACKUP_REMOTE_ENABLED","AUTHORIZED_SOURCE_ENABLED"):
+                     "WEB_CHECKOUT_ENABLED","PRIVATE_BACKUP_REMOTE_ENABLED","AUTHORIZED_SOURCE_ENABLED",
+                     "UPSTREAM_WATCH_ENABLED","DEALER_SYNC_ENABLED"):
             assert env[flag]=="false",flag
     for name in ("stage-files","stage-playback"):
         opts=data["volumes"][name]["driver_opts"]

@@ -1,3 +1,5 @@
+> **PR #2 · 2026-12-12 · Staging only.** Use the [38-section acceptance matrix](ACCEPTANCE.md), [test evidence](TEST_REPORT.md), [provider guide](DEALER_GUIDE.md), [update policy](UPSTREAM_AUDIT.md) and [shared Oracle procedure](ORACLE_STAGING.md) for current status. Earlier entries are historical. Keep main, production deployment and payments on hold. Next external gates are dedicated staging identities, licensed 100/200 MB media, Android/iOS HTTPS playback, encrypted recovery, independent payment verification and release approval.
+
 # Lightweight staging for the shared Oracle host • 2026-12-12
 
 PR #2 continues from `4134b73`. Use [the revised staging guide](ORACLE_STAGING.md) and [one Termux block](termux_stage.sh) for the existing two-core, 11 GiB Ubuntu ARM64 server. The new profile starts at 200 MiB with 2,688 MiB of combined service limits, a one-core CPU budget and a private loopback listener. The old large-host example and Caddy setup do not apply here. There is no automatic Oracle rollout or payment activation. Staging remains unverified on the actual host. See [evidence](TEST_REPORT.md) for local tests and release blockers.

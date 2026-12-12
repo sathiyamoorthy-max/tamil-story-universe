@@ -1,3 +1,9 @@
+# Canon and publication checks
+
+A chapter plan may add `species`, `powers` and `costumes` maps alongside characters, locations, factions and rules. A changed power or outfit must use an explicit old/new pair under `changes` such as `{"changes":{"costumes/தாரா":["நீலம்","சிவப்பு"]}}`. New sections are added in memory when opening a previous sealed snapshot. The original approval file remains unchanged. Test fixture 1000 → 1001 verifies continuity across the boundary. Respect the compact facts budget and retain approved snapshots before editorial changes.
+
+Only publish a rights-cleared cover through the owner panel. The server strips original metadata and creates a small thumbnail. [Model review](MODEL_REVIEW.md) and human Tamil listening, pronunciation, originality, image continuity, subtitle and rights checks remain mandatory before real release. Configure `CAMPAIGN_EXPIRIES_JSON` with approved platform names and Unix token-expiry times to warn within seven days and hold expired jobs. No publishing credentials or production inference are enabled here.
+
 # Original Story Studio
 
 ## Draft, narration and review

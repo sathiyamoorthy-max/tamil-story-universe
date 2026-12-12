@@ -135,11 +135,30 @@ def ready(platform,env):
     return platform in keys and all(env.get(k) for k in keys[platform].split())
 
 
+def expiry_warnings(db, env, now):
+    """Optional provider expiry metadata, never probe or log credentials."""
+    expiry = json.loads(env.get("CAMPAIGN_EXPIRIES_JSON","{}"))
+    if not isinstance(expiry,dict):
+        raise ValueError("Invalid expiry policy")
+    expired = set()
+    with db:
+        for name, end in expiry.items():
+            if name not in PLATFORMS or type(end)!=int or not 0<end<2**40:
+                raise ValueError("Invalid platform expiry")
+            if end<=now+7*86400:
+                event = ("expired" if end<=now else "expires within 7 days")+" · "+str(end)
+                db.execute("INSERT OR IGNORE INTO dealer_notices(chat,event,created) VALUES(?,?,?)",
+                           (name,event,now))
+            if end<=now:
+                expired.add(name)
+    return expired
+
+
 def tick(db,env=None,dispatch=publish,now=None):
     env=os.environ if env is None else env
     if env.get("CAMPAIGNS_ENABLED")!="true":return
     now=int(time.time()) if now is None else now
-    verified=set(env.get("CAMPAIGN_TESTED","").split(","))
+    verified=set(env.get("CAMPAIGN_TESTED","").split(","))-expiry_warnings(db,env,now)
     with db:
         db.execute("BEGIN IMMEDIATE")
         row=db.execute("SELECT * FROM campaigns WHERE state='queued' AND due<=? ORDER BY due LIMIT 1",(now,)).fetchone()

@@ -76,6 +76,11 @@ def init(db):
     init_media(db)
     from customer_experience import init_customer
     init_customer(db)
+    import dealers, media_passes, upstream_watch, cover_art
+    cover_art.init(db)
+    dealers.init(db)
+    media_passes.init(db)
+    upstream_watch.init(db)
     from release_services import init_release
     init_release(db)
     from local_assistant import init_ai
@@ -83,7 +88,8 @@ def init(db):
     db.commit()
 
 ENTITLED_STORIES = """
-    FROM stories s JOIN grants g ON (g.story_id=s.id OR g.story_id='*' OR EXISTS(
+    FROM stories s JOIN grants g ON (g.story_id=s.id OR EXISTS(
+        SELECT 1 FROM media_scopes m WHERE m.scope=g.story_id AND m.sid=s.id) OR g.story_id='*' OR EXISTS(
         SELECT 1 FROM combo_grant_items i WHERE i.charge=g.charge AND i.story_id=s.id))
     LEFT JOIN story_controls c ON c.story_id=s.id
     WHERE g.user_id=? AND g.revoked=0 AND (g.expires IS NULL OR g.expires>?)
@@ -110,7 +116,7 @@ def settle(db,order,user,stars,charge,now=None):
     with db:
         db.execute("BEGIN IMMEDIATE")
         row=db.execute("SELECT * FROM orders WHERE id=? AND user_id=? AND stars=?",(order,user,stars)).fetchone()
-        if not row: return False
+        if not row or db.execute("SELECT 1 FROM media_quotes WHERE order_id=? AND channel='stars'",(order,)).fetchone(): return False
         if db.execute("SELECT 1 FROM refunds WHERE charge=?",(charge,)).fetchone(): return False
         if row["paid"]:
             return bool(db.execute("SELECT 1 FROM grants WHERE charge=? AND user_id=? AND story_id=?",(charge,user,row["story_id"])).fetchone())

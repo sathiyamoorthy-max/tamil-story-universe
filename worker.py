@@ -40,7 +40,7 @@ def notify(db):
     rows=db.execute("""SELECT DISTINCT n.user_id,e.story_id,e.number,s.title FROM episode_events e
         JOIN stories s ON s.id=e.story_id AND s.licensed=1
         JOIN notification_preferences n ON n.enabled=1 AND e.created>=n.since
-        JOIN grants g ON g.user_id=n.user_id AND (g.story_id=e.story_id OR g.story_id='*' OR EXISTS(SELECT 1 FROM combo_grant_items i WHERE i.charge=g.charge AND i.story_id=e.story_id))
+        JOIN grants g ON g.user_id=n.user_id AND (g.story_id=e.story_id OR g.story_id='*' OR EXISTS(SELECT 1 FROM media_scopes m WHERE m.scope=g.story_id AND m.sid=e.story_id) OR EXISTS(SELECT 1 FROM combo_grant_items i WHERE i.charge=g.charge AND i.story_id=e.story_id))
           AND g.revoked=0 AND (g.expires IS NULL OR g.expires>?)
         LEFT JOIN episode_notices x ON x.user_id=n.user_id AND x.story_id=e.story_id AND x.number=e.number
         WHERE x.user_id IS NULL AND n.user_id<4503599627370496
@@ -50,7 +50,9 @@ def notify(db):
         ORDER BY e.created LIMIT 50""",(int(time.time()),)).fetchall()
     for row in rows:
         uid,sid,num=row["user_id"],row["story_id"],row["number"]
-        if not allowed(db,uid,sid): continue
+        from media_passes import state
+        if not any(db.execute("SELECT 1 FROM visible_"+kind+" WHERE story_id=? AND number=?",(sid,num)).fetchone()
+                   and state(db,uid,sid,kind,num)["allowed"] for kind in ("audio","video")):continue
         with db:
             claimed=db.execute("INSERT OR IGNORE INTO episode_notices VALUES(?,?,?)",(uid,sid,num)).rowcount
         if not claimed: continue
@@ -89,6 +91,13 @@ def tick():
         init(db)
         import manual_upi
         manual_upi.maintain(db)
+        import dealers,upstream_watch
+        from telegram_vault import api
+        for task in (dealers.tick,upstream_watch.tick):
+            try:task(db)
+            except Exception:logging.warning("Integration check held (%s)",task.__module__)
+        try:dealers.notify(db,api)
+        except Exception:logging.warning("Owner alert not confirmed")
         keep = int(os.getenv("DAILY_BACKUPS","14"))
         if not 1 <= keep <= 30:
             raise ValueError("Invalid daily backup retention")

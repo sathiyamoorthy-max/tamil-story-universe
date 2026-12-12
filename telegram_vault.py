@@ -82,6 +82,9 @@ def parse_source(caption,aliases,chat,common,db=None):
 def enqueue(db,m,*,delivery_sha=None):
     chat=str(m.get("chat",{}).get("id",""))
     if not source_config(chat,db): return False
+    from dealers import active
+    try:active(db,chat)
+    except ValueError:return False
     audio=m.get("audio") or m.get("video") or m.get("document") or {}
     kind="video" if m.get("video") or str(audio.get("mime_type","")).startswith("video/") or str(audio.get("file_name","")).lower().endswith(".mp4") else "audio"
     if not audio.get("file_id") or not audio.get("file_unique_id"): return False
@@ -138,6 +141,10 @@ def resolve_import(db,row):
     licensed=db.execute("""SELECT 1 FROM stories s LEFT JOIN story_controls c ON c.story_id=s.id
                            WHERE s.id=? AND s.licensed=1 AND COALESCE(c.archived,0)=0""",(sid,)).fetchone()
     if not licensed: raise ValueError("Story not licensed")
+    from dealers import check,origin
+    fmt=db.execute("SELECT kind FROM vault_media_kind WHERE chat=? AND message=?",(row["chat"],row["message"])).fetchone()
+    kind=fmt[0] if fmt else "audio"
+    check(db,origin(db,row,sid,kind,n),sid,kind,n)
     return sid,n,vault,bool(owned)
 
 def copy_into_vault(db,row,kind,route,digest,fingerprint,call):
@@ -146,6 +153,8 @@ def copy_into_vault(db,row,kind,route,digest,fingerprint,call):
     def revalidate():
         from delivery import verify_received
         verify_received(db,row,sid,kind,n,digest)
+        from dealers import check,origin
+        check(db,origin(db,row,sid,kind,n),sid,kind,n,digest)
         if resolve_import(db,row)!=route:
             raise ValueError("Source or storage changed; review required")
     if not reserve_copy(db,row,kind,sid,n,digest,fingerprint,vault,revalidate):
@@ -181,7 +190,11 @@ def process(db,row,call=api,download=fetch_audio,inspect=None):
         db.execute("BEGIN IMMEDIATE")
         index_copy(db,row,"audio",sid,n,sha,mime,pcm,vault,mid)
 
-def index_copy(db,row,kind,sid,n,sha,mime,pcm,vault,mid):
+def index_copy(db,row,kind,sid,n,sha,mime,pcm,vault,mid,*,original=None):
+    from dealers import check,origin
+    check(db,origin(db,original or row,sid,kind,n),sid,kind,n,sha,receipt=True)
+    if not db.execute("SELECT 1 FROM stories WHERE id=? AND licensed=1",(sid,)).fetchone():
+        raise ValueError("License changed during delivery")
     from intake_ops import complete_copy
     if kind=="audio":
         db.execute("INSERT INTO episodes VALUES(?,?,?,?)",(sid,n,sha,"telegram:"+sha))
@@ -234,7 +247,7 @@ def reconcile_copy(db,actor,chat,message,archive_message,download=None,probe=Non
         if tuple(current)!=tuple(reservation) or confirmed["file_id"]!=archive["file_id"]:
             raise ValueError("Archive evidence changed during verification")
         sid,n,vault=(current[k] for k in ("story_id","number","vault"))
-        index_copy(db,archive,archive["kind"],sid,n,sha,mime,pcm,vault,archive_message)
+        index_copy(db,archive,archive["kind"],sid,n,sha,mime,pcm,vault,archive_message,original=reservation)
         from intake_ops import complete_copy
         complete_copy(db,{"chat":chat,"message":message})
         db.execute("DELETE FROM intake_deferred WHERE chat=? AND message=?",(vault,archive_message))

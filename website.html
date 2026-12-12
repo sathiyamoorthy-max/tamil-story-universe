@@ -41,7 +41,7 @@ dialog::backdrop{background:#02151bd9}dialog input{width:100%}#message{color:#ff
 </section>
 {% if detail %}<p>{{ stories[0].description or '' }}</p><a href="/">← அனைத்துக் கதைகள்</a>
 {% else %}<div class="bar"><h2>கதைத் தொகுப்பு</h2><form action="/"><input name="q" type="search" value="{{ search }}" aria-label="கதை தேடல்" placeholder="கதை, ஆசிரியர், வகை"><button type="submit">தேடுக</button></form></div>{% endif %}
-<section class="grid">{% for s in stories %}<a class="story" href="{{ url_for('browse',sid=s.id) }}"><small>{{s.genre or 'தமிழ்'}}</small><h2>{{s.title}}</h2><p>{{s.author or ''}}</p><span>{{s.aud}} ஒலி · {{s.vid}} காணொளி</span></a>{% else %}<p>தற்போது கதைகள் எதுவும் கிடைக்கவில்லை.</p>{% endfor %}</section>
+<section class="grid">{% for s in stories %}<a class="story" href="{{ url_for('browse',sid=s.id) }}">{% if s.cover %}<img src="{{url_for('cover_thumbnail',sid=s.id)}}" alt="" loading="lazy" style="width:112px;display:block;border-radius:8px">{% endif %}<small>{{s.genre or 'தமிழ்'}}</small><h2>{{s.title}}</h2><p>{{s.author or ''}}</p><span>{{s.aud}} ஒலி · {{s.vid}} காணொளி</span></a>{% else %}<p>தற்போது கதைகள் எதுவும் கிடைக்கவில்லை.</p>{% endfor %}</section>
 {% if not detail %}<nav style="margin-top:20px">
 {% if page>1 %}<a href="{{url_for('browse',q=search,page=page-1)}}">← முந்தைய பக்கம்</a>{% endif %}
 {% if more %}<a href="{{url_for('browse',q=search,page=page+1)}}">அடுத்த பக்கம் →</a>{% endif %}

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from studio_jobs import file_digest
 
-SECTIONS=("characters","relationships","locations","rules","factions","artifacts","arcs","history")
+SECTIONS=("characters","relationships","locations","rules","factions","artifacts","arcs","history","species","powers","costumes")
 EMOTIONS=("calm","urgent","question","sad","fear","joy","romantic","action")
 
 
@@ -62,7 +62,8 @@ def context(job,plan):
         if file_digest(path)!=(prev/"canon.sha256").read_text():
             raise ValueError("Approved universe changed")
         saved=json.loads(path.read_text())
-        facts=saved["facts"]
+        # Extend old snapshots in memory only. Preserve every sealed file.
+        facts.update(saved["facts"])
         day=saved["day"]
         recaps=saved["recaps"]
     if plan.get("day",day)<day:raise ValueError("Timeline moved backwards")
@@ -72,7 +73,7 @@ def context(job,plan):
             known[key]=value
     for key,(old,new) in plan.get("changes",{}).items():
         section,_,name=key.partition("/")
-        if section not in ("characters","relationships","arcs","locations","factions","artifacts") or facts[section].get(name)!=old:
+        if section not in ("characters","relationships","arcs","locations","factions","artifacts","powers","costumes") or facts[section].get(name)!=old:
             raise ValueError("Unknown or stale character or world state")
         facts[section][name]=new
     for name,_ in plan.get("dialogue",[]):

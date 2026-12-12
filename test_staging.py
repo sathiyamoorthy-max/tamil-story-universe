@@ -26,7 +26,7 @@ class StageSafety(unittest.TestCase):
 
     def test_capacity_preserves_ram_disk_and_cpu(self):
         self.assertEqual(staging.ram_cap(200), 2688)
-        for tier, threshold in [(200, 4736), (500, 5440), (2000, 8640)]:
+        for tier, threshold in [(200, 4736), (500, 5440), (1000, 6464), (2000, 8640)]:
             options = staging.budget(tier)
             self.assertGreaterEqual(options["STAGE_QUOTA_MIB"], tier)
             self.assertGreaterEqual(options["STAGE_PLAYBACK_MIB"], options["STAGE_QUOTA_MIB"]+48)
