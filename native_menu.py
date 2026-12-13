@@ -1,5 +1,5 @@
 """Native Telegram storefront and owner dashboard, independent of Web App."""
-import time,re,os,sqlite3,urllib.error,secrets
+import json,time,re,os,sqlite3,urllib.error,secrets
 from navigation_ui import compact_rows,edit_panel
 from chat_protection import protect_for,owner_chat
 import chat_library as library
@@ -12,20 +12,24 @@ import release_services as support
 import native_office
 import telegram_panels
 import provider_hub
+import channel_ui
 from miniapp_mode import bot_only
 
 CUSTOMER=[["📚 கதைகள்","🔎 தேடல்"],["🎧 என் நூலகம்","💳 சந்தா"],["🏠 முகப்பு","👤 கணக்கு"]]
 OWNER=[["⚙️ Owner Panel","📚 Stories"],["📂 Manage Series","🔎 Search"],["🏠 Home","💬 Support"]]
 def init_menu(db):
     provider_hub.init(db)
+    db.execute("CREATE TABLE IF NOT EXISTS native_gift_form(actor INTEGER PRIMARY KEY,nonce TEXT,sid TEXT,recipient INTEGER,expires INTEGER)")
     db.execute("CREATE TABLE IF NOT EXISTS native_menu_choice(user_id INTEGER PRIMARY KEY,nonce TEXT NOT NULL)")
     db.execute("CREATE TABLE IF NOT EXISTS native_menu_filter(user_id INTEGER,scope TEXT,query TEXT NOT NULL,PRIMARY KEY(user_id,scope))")
     db.execute("CREATE TABLE IF NOT EXISTS native_menu_state(user_id INTEGER PRIMARY KEY,action TEXT NOT NULL,story_id TEXT NOT NULL,expires INTEGER NOT NULL)")
 def clear(db,uid):
     with db:
         db.execute("DELETE FROM chat_story_selection WHERE user_id=?",(uid,))
+        db.execute("DELETE FROM native_media_selection WHERE user_id=?",(uid,))
         db.execute("DELETE FROM native_menu_state WHERE user_id=?",(uid,))
         db.execute("DELETE FROM native_menu_choice WHERE user_id=?",(uid,))
+        db.execute("DELETE FROM native_gift_form WHERE actor=?",(uid,))
 def remember(db,uid,action,sid=""):
     with db:db.execute("INSERT INTO native_menu_state VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET action=excluded.action,story_id=excluded.story_id,expires=excluded.expires",(uid,action,sid,int(time.time())+600))
 def send(call,uid,text,rows=None,keyboard=False):
@@ -40,10 +44,11 @@ def home(db,uid,call,keyboard=True):
         if keyboard:send(call,uid,"Owner access verified · தமிழ் Story Universe",keyboard=True)
         return dashboard(db,uid,call)
     if keyboard:send(call,uid,"தமிழ் Story Universe · கதைகளைத் தேர்ந்தெடுக்கவும்",keyboard=True)
-    rows=[[btn("கதைகள்","stories"),btn("தேடல்","search")],
-          [btn("Audio / Video","browse"),btn("Advance","filter:advance:0")],
+    rows=[[btn("📚 அனைத்துக் கதைகள்","stories"),btn("🔎 தேடல்","search")],
+          [btn("🎧 Audio","filter:audio:0"),btn("🎬 Video","filter:video:0")],
+          [btn("முன்கூட்டிய பகுதிகள்","filter:advance:0"),btn("வகைகள்","browse")],
           [btn("என் நூலகம்","library"),btn("என் சந்தா","plan")],
-          [btn("Plans / Renew","packages"),btn("என் கணக்கு","account")],
+          [btn("திட்டங்கள்","packages"),btn("என் கணக்கு","account")],
           [btn("புதியவை","filter:latest:0"),btn("உதவி","help")]]
     if review.role(uid,db)=="admin":rows.append([btn("Staff reviews","payments")])
     send(call,uid,"முகப்பு · உங்கள் கதைகள்",rows)
@@ -52,14 +57,13 @@ def dashboard(db,uid,call):
     controls.owner(uid)
     d=support.inbox(db,uid)
     count=db.execute("SELECT COUNT(*),COALESCE(SUM(licensed),0) FROM stories").fetchone()
-    send(call,uid,f"OWNER CONTROL CENTRE\nCatalogue {count[0]} · Licensed {count[1]}\nHeld imports {d['imports']} · Tickets {len(d['tickets'])}",
-         [[btn("Integration Centre","integrations"),btn("Dealers","dealers")],
-          [btn("Stories","series:0"),btn("Storage","storage")],
-          [btn("Customers","customers:0"),btn("Plans & passes","passes")],
-          [btn("Payment reviews","payments"),btn("Reports","reports")],
-          [btn("Rewards","promotions"),btn("Support","inbox")],
-          [btn("AI Studio","studio"),btn("Marketing","marketing")],
-          [btn("Task history","tasks"),btn("Settings","settings")]])
+    send(call,uid,f"OWNER CONTROL CENTRE\nகதைகள் {count[0]} · உரிமம் {count[1]}\nஆய்வு {d['imports']} · உதவி {len(d['tickets'])}",
+         [[btn("＋ Connect Channel","connect"),btn("Bulk Connect","bulkconnect")],
+          [btn("Connected Channels","channels:0"),btn("Sync Now","syncchannels")],
+          [btn("Task History","jobs"),btn("கதைகள்","series:0")],
+          [btn("Integration Centre","integrations"),btn("Dealers","dealers")],
+          [btn("வாடிக்கையாளர்","customers:0"),btn("சந்தா / பரிசு","passes")],
+          [btn("வணிகம்","business"),btn("அமைப்புகள்","settings")]])
 
 def series(db,uid,call,page=0,filtered=False):
     controls.owner(uid)
@@ -88,9 +92,19 @@ def detail(db,uid,call,sid):
     from intake_ops import enabled
     intake="ON" if enabled(db,sid) else "PAUSED"
     plans="\n".join(p["plan"]+": "+str(p["stars"])+" Stars "+("ON" if p["enabled"] else "OFF") for p in s["plans"]) or "No configured plans"
-    text=f"📖 {s['title']}\nID: {sid}\nRights: {'ON' if s['licensed'] else 'OFF'}\nAudio: {audio} · Video: {video}\nSales: {'ON' if s['sales'] else 'OFF'} · Playback: {'ON' if s['playback'] else 'OFF'}\nArchived: {'YES' if s['archived'] else 'NO'}\nTelegram intake: {intake}\nStorage: {route['active_channel'] or 'Common / not configured'}\n\n{plans}"
+    text=f"📖 {s['title']}\nID: {sid}\nRights: {'ON' if s['licensed'] else 'OFF'}\nVault · Audio: {audio} · Video: {video}\nSales: {'ON' if s['sales'] else 'OFF'} · Playback: {'ON' if s['playback'] else 'OFF'}\nArchived: {'YES' if s['archived'] else 'NO'}\nTelegram intake: {intake}\nStorage: {route['active_channel'] or 'Common / not configured'}\n\n{plans}"
     def edit(label,key):return btn(label,"e:"+key+":"+sid)
-    rows=[[edit("Source mapping","source"),edit("Storage","route")],
+    import channel_sync
+    connected=db.execute("SELECT * FROM channel_links WHERE sid=? ORDER BY title LIMIT 6",(sid,)).fetchall()
+    if connected:
+        text+="\n\nமேலே உள்ளவை சேமித்த பகுதிகள். மூலச் சேனல்களின் நிலை"
+        for link in connected:
+            data=channel_sync.inventory(db,uid,link["chat"],"audio")
+            text+="\n"+link["title"][:35]+" · "+(f"Audio {data['indexed']} · கடைசி {data['latest'] or '—'}" if link["finished"] else "வரலாறு முழுமையில்லை")
+    else:text+="\nபழைய பதிவுகளைத் தேட சேனலை இணைக்கவும்."
+    rows=[[btn("🎁 இலவச அனுமதி","giftto:"+sid)],
+          [btn("சேனலை இணைக்க","connect"),btn("சேனல்கள்","channels:0")],
+          [edit("Source mapping","source"),edit("Storage","route")],
           [edit("Customer access","block"),edit("Visibility","visibility")],
           [edit("Free preview","preview"),edit("Intake","intake")],
           [btn("Missing episodes","gaps:"+sid),edit("Inventory","episodes")],
@@ -122,7 +136,7 @@ PROMPTS={
 "archived":"Type on to archive or off to restore.",
 "search":"கதையின் பெயரைத் தமிழிலோ ஆங்கிலத்திலோ உள்ளிடுங்கள். / Type a story title in Tamil or English.",
 "osearch":"Type a series name to search all owner records, including drafts.",
-"ticket":"Enter topic | issue (payment, access, audio, video, other). Do not send passwords or OTPs.",
+"ticket":"உங்கள் சிக்கலை ஒரு செய்தியாக அனுப்புங்கள். OTP, கடவுச்சொல் வேண்டாம்.",
 "reply":"Enter ticket ID | reply.",
 "salesglobal":"Type on or off. Server payment gates still apply.",
 "staffedit":"Enter numeric user ID | review on/off | pricing on/off | reports on/off",
@@ -153,6 +167,9 @@ def action(db,uid,call,code):
         st=db.execute("SELECT s.*,c.nonce FROM native_menu_state s JOIN native_menu_choice c ON c.user_id=s.user_id WHERE s.user_id=? AND s.expires>?",(uid,int(time.time()))).fetchone()
         if not match or not st or st["nonce"]!=match[1] or st["action"] not in ("sales","playback","archived","salesglobal","license","intake") or (st["action"]=="license" and match[2]!="off"):raise ValueError("Setting expired. Open the setting again.")
         input_value(db,uid,call,st,match[2]);return
+    if code.startswith("giftstep:"):
+        controls.owner(uid)
+        return channel_ui.gift_step(db,uid,call,code)
     clear(db,uid)
     if telegram_panels.customer(db,uid,call,code):return
     if code=="stories":library.catalogue(db,uid,uid,call);return
@@ -192,7 +209,7 @@ def action(db,uid,call,code):
     if code=="ticket":prompt(db,uid,call,"ticket");return
     if code=="tickets":
         rows=support.my_tickets(db,uid)
-        send(call,uid,"\n\n".join(r["topic"]+" • "+r["state"]+"\n"+r["message"]+"\n"+(r["reply"] or "Awaiting reply") for r in rows[:10]) or "No support tickets.");return
+        send(call,uid,"\n\n".join(r["topic"]+" • "+r["state"]+"\n"+r["message"]+"\n"+(r["reply"] or "Awaiting reply") for r in rows[:10]) or "No support tickets.",[[btn("‹ உதவி","support"),btn("முகப்பு","home")]]);return
     if code=="payments" or re.fullmatch(r"paypage:\d{1,4}",code):
         role=review.role(uid,db)
         if role not in ("admin","owner"):raise ValueError("Staff only")
@@ -213,6 +230,12 @@ def action(db,uid,call,code):
         if not any(x["order_id"]==order and x["user_id"]!=uid for x in review.pending(db,uid)):raise ValueError("Receipt unavailable")
         payment_cards.notify(db,order,call,recipient=uid);return
     controls.owner(uid)
+    if code=="business":
+        send(call,uid,"வணிகம் மற்றும் சேவைகள்",[[btn("Payment reviews","payments"),btn("அறிக்கைகள்","reports")],
+            [btn("பரிசுகள்","promotions"),btn("உதவி","inbox")],[btn("AI Studio","studio"),btn("Marketing","marketing")],
+            [btn("சேமிப்பிடம்","storage"),btn("செயல் வரலாறு","tasks")],[btn("‹ முகப்பு","owner")]])
+        return
+    if channel_ui.panel(db,uid,call,code):return
     if provider_hub.panel(db,uid,call,code) or telegram_panels.owner_panel(db,uid,call,code):return
     if native_office.panel(db,uid,call,code):return
     if code=="owner":dashboard(db,uid,call)
@@ -280,11 +303,15 @@ def onoff(s):
     return s=="on"
 def input_value(db,uid,call,state,text):
     a,sid=state["action"],state["story_id"]
+    if a=="giftto":
+        return channel_ui.gift(db,uid,call,sid,text)
+    if a in ("connect","bulkconnect"):
+        return channel_ui.submit(db,uid,call,a,text)
     if telegram_panels.submit(db,uid,call,a,sid,text):return
     if a=="search":clear(db,uid);library.catalogue(db,uid,uid,call,search=text[:150]);return
     parts=[x.strip() for x in text.split("|")]
     if a=="ticket":
-        if len(parts)!=2:raise ValueError("Use topic | issue")
+        if len(parts)!=2:parts=["other",text.strip()]
         ident=support.ticket(db,uid,*parts);clear(db,uid);send(call,uid,"Ticket created: "+ident);return
     controls.owner(uid)
     if provider_hub.submit(db,uid,call,a,sid,text):return
@@ -342,7 +369,7 @@ def input_value(db,uid,call,state,text):
     if sid:detail(db,uid,call,sid)
     else:dashboard(db,uid,call)
 KEYS={"👤 Account":"account","/account":"account","🏠 Home":"home","📚 Stories":"stories","🔎 Search":"search","🎧 My Library":"library","💳 My Plan":"plan","🧾 My Payments":"orders","🎁 Packages":"packages","🔔 Alerts":"alerts","💬 Support":"support","⚙️ Owner Panel":"owner","➕ New Series":"new","📂 Manage Series":"series:0","📦 Storage":"storage","💰 Payments":"payments","📊 Reports":"reports","/menu":"home","/owner":"owner","/support":"support","/manage":"series:0","/payments":"payments","/home":"home","/cancel":"home"}
-KEYS.update({"/integrations":"integrations","/dealers":"dealers","/passes":"passes","/my_library":"library","/stories":"stories","/myplan":"plan","/storage":"storage"})
+KEYS.update({"/channels":"channels","/integrations":"integrations","/dealers":"dealers","/passes":"passes","/my_library":"library","/stories":"stories","/myplan":"plan","/storage":"storage"})
 KEYS.update({"📚 கதைகள்":"stories","🔎 தேடல்":"search","🎧 என் நூலகம்":"library",
              "💳 சந்தா":"plan","🏠 முகப்பு":"home","👤 கணக்கு":"account"})
 def message(db,uid,chat,text,call):
@@ -360,7 +387,9 @@ def message(db,uid,chat,text,call):
         if state:input_value(db,uid,call,state,text);return True
         if db.execute("SELECT 1 FROM native_menu_state WHERE user_id=?",(uid,)).fetchone():
             clear(db,uid);send(call,uid,"Request expired. Open the menu again.",[[btn("🏠 Home","home")]]);return True
-    except (ValueError,TypeError,OverflowError) as e:send(call,uid,str(e)[:350],[[btn("Home","home")]]);return True
+    except (ValueError,TypeError,OverflowError) as e:
+        send(call,uid,str(e)[:350] if isinstance(e,ValueError) and not isinstance(e,json.JSONDecodeError) and "invalid literal" not in str(e) else "தகவலைச் சரிபார்த்து மீண்டும் அனுப்பவும்.",[[btn("ரத்து செய்","home")]])
+        return True
     except (sqlite3.Error,OSError,RuntimeError):send(call,uid,"Request could not be completed. Please reopen the menu.");return True
     return False
 def callback(db,q,call):
@@ -374,7 +403,7 @@ def callback(db,q,call):
         if e.code==400:return True
         raise
     try:action(db,uid,edit_panel(call,q,uid),code[4:])
-    except (ValueError,TypeError,OverflowError) as e:send(call,uid,str(e)[:350])
+    except (ValueError,TypeError,OverflowError) as e:send(call,uid,str(e)[:350],[[btn("முகப்பு","home")]])
     except (sqlite3.Error,OSError,RuntimeError):send(call,uid,"Request could not be completed. Please reopen the menu.")
     return True
 def register_commands(call):

@@ -16,6 +16,10 @@ SID = r"[A-Za-z0-9_-]{1,40}"
 
 def init(db):
     db.executescript("""
+        CREATE TABLE IF NOT EXISTS native_media_selection(
+            user_id INTEGER PRIMARY KEY, story_id TEXT, fmt TEXT, expires INTEGER);
+        CREATE TABLE IF NOT EXISTS native_bookmarks(
+            user_id INTEGER, story_id TEXT, kind TEXT, episode INTEGER, PRIMARY KEY(user_id,story_id,kind));
         CREATE TABLE IF NOT EXISTS native_requests(
             request TEXT PRIMARY KEY, user_id INTEGER, story_id TEXT, kind TEXT, episode INTEGER,
             state TEXT NOT NULL, created INTEGER NOT NULL, message INTEGER);
@@ -51,29 +55,52 @@ def picker(db, uid, sid, fmt, first, last, call):
     from store import allowed
     if not allowed(db, uid, sid):
         raise ValueError("அணுகல் இல்லை அல்லது காலாவதியானது. /myplan")
-    kind = FORMATS[fmt]
-    table = "visible_audio" if kind == "audio" else "visible_video"
-    numbers = [x[0] for x in db.execute(
-        f"SELECT number FROM {table} WHERE story_id=? AND number BETWEEN ? AND ? ORDER BY number LIMIT 7",
-        (sid, first, last))]
-    rows = compact_rows([button(f"▶ Ep {n}", f"ep:{fmt}:{sid}:{n}") for n in numbers[:6]])
-    if len(numbers) > 6:
-        rows.append([button("அடுத்து ▶", f"eps:{fmt}:{sid}:{numbers[6]}:{last}")])
-    rows.append([button("⬅ கதை", "story:"+sid),button("என் சந்தா","nav:plan")])
-    text = ("ஒரு பகுதியைத் தேர்வு செய்யவும். ஒவ்வொரு முறையும் சந்தா சரிபார்க்கப்படும்."
-            if numbers else "இந்த வரம்பில் பகுதிகள் இல்லை.")
-    send(call,uid,kind.upper()+" · "+text,rows)
+    if not 1<=first<=last<=1000000:raise ValueError("பகுதி எண்ணைச் சரிபார்க்கவும்.")
+    kind=FORMATS[fmt]
+    table="visible_"+kind
+    latest=db.execute(f"SELECT MAX(number) FROM {table} WHERE story_id=?",(sid,)).fetchone()[0]
+    if not latest:raise ValueError("இப்போதைக்கு இந்த வகையில் பகுதிகள் இல்லை.")
+    from native_menu import clear
+    clear(db,uid)
+    expires=int(time.time())+3600
+    with db:
+        db.execute("INSERT OR REPLACE INTO native_media_selection VALUES(?,?,?,?)",(uid,sid,fmt,expires))
+        db.execute("INSERT OR REPLACE INTO chat_story_selection VALUES(?,?,?)",(uid,sid,expires))
+    end=min(last,first+9)
+    numbers=[r[0] for r in db.execute(f"SELECT number FROM {table} WHERE story_id=? AND number BETWEEN ? AND ? ORDER BY number",(sid,first,end))]
+    rows=compact_rows([button(f"▶ Ep {n}",f"ep:{fmt}:{sid}:{n}") for n in numbers])
+    nav=[]
+    if first>1:
+        nav.append(button("‹ முந்தைய 10",f"eps:{fmt}:{sid}:{max(1,first-10)}:{first-1}"))
+    if latest>end:
+        nav.append(button("அடுத்த 10 ›",f"eps:{fmt}:{sid}:{end+1}:{min(1000000,end+10)}"))
+    if nav:rows.append(nav)
+    quick=[button(f"கடைசி · {latest}",f"ep:{fmt}:{sid}:{latest}")]
+    old=db.execute(f"""SELECT b.episode FROM native_bookmarks b JOIN {table} e
+            ON e.story_id=b.story_id AND e.number=b.episode
+            WHERE b.user_id=? AND b.story_id=? AND b.kind=?""",(uid,sid,kind)).fetchone()
+    if old:quick.append(button(f"தொடர · {old[0]}",f"ep:{fmt}:{sid}:{old[0]}"))
+    rows.extend([quick,[button("‹ கதை","story:"+sid),button("முகப்பு","nav:home")]])
+    send(call,uid,("🎧 Audio" if fmt=="a" else "🎬 Video")+f" · {first}–{end}\n"+
+         ("பகுதியைத் தேர்வு செய்யவும்." if numbers else "இந்த வரம்பில் பகுதிகள் இல்லை.")+
+         "\nஎண் அல்லது வரம்பை அனுப்பலாம். உதாரணம் 505 அல்லது 11-20.",rows)
 
 
-def select_range(db, uid, sid, first, last, call):
+def select_range(db,uid,sid,first,last,call,request_id=None):
     from chat_library import send
-    kinds = [fmt for fmt, kind in FORMATS.items() if db.execute(
+    selected=db.execute("SELECT fmt FROM native_media_selection WHERE user_id=? AND story_id=? AND expires>?",
+                        (uid,sid,int(time.time()))).fetchone()
+    kinds=[selected[0]] if selected else [fmt for fmt,kind in FORMATS.items() if db.execute(
         f"SELECT 1 FROM visible_{kind} WHERE story_id=? AND number BETWEEN ? AND ? LIMIT 1",
         (sid,first,last)).fetchone()]
     if len(kinds)==1:
-        return picker(db, uid, sid, kinds[0], first, last, call)
-    if not kinds:
-        return send(call,uid,"இந்த வரம்பில் பகுதிகள் இல்லை.")
+        try:
+            if first==last and type(request_id) is int and request_id>0:
+                return deliver(db,uid,sid,kinds[0],first,"typed-"+str(request_id),call)
+            return picker(db,uid,sid,kinds[0],first,last,call)
+        except ValueError as exc:
+            return send(call,uid,str(exc)[:250],[[button("‹ கதை","story:"+sid),button("முகப்பு","nav:home")]])
+    if not kinds:return send(call,uid,"இந்த வரம்பில் பகுதிகள் இல்லை.",[[button("‹ கதை","story:"+sid)]])
     send(call,uid,f"Ep {first}–{last} · வகையைத் தேர்வு செய்யவும்",
          [[button(FORMATS[fmt].upper(),f"eps:{fmt}:{sid}:{first}:{last}") for fmt in kinds]])
 
@@ -103,6 +130,8 @@ def authorized(db, uid, sid, kind, n):
         src = dealers.active(db,receipt["chat"])
         if not src or receipt["digest"]!=row["digest"] or sid not in dealers.aliases(db,src):
             raise ValueError("Dealer rights need review")
+    from channel_sync import check_origin
+    check_origin(db,sid,kind,n)
     return row
 
 
@@ -147,6 +176,8 @@ def deliver(db, uid, sid, fmt, n, query, call):
         finish("uncertain")
         raise ValueError("பரிமாற்றத்தை உறுதிப்படுத்த முடியவில்லை. முதலில் உரையாடலைப் பார்க்கவும். /support") from None
     finish("sent",mid)
+    with db:
+        db.execute("INSERT OR REPLACE INTO native_bookmarks VALUES(?,?,?,?)",(uid,sid,kind,n))
 
 
 def callback(db, q, call):

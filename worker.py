@@ -126,6 +126,12 @@ def tick():
             import provider_hub
             provider_hub.repair_next(db)
         except Exception:logging.warning("Reference repair held")
+        try:
+            import channel_sync
+            channel_sync.tick(db)
+        except Exception:
+            db.rollback()
+            logging.warning("Channel sync held")
         try: vault_tick(db)
         except Exception: logging.warning("Telegram vault configuration held")
         try:

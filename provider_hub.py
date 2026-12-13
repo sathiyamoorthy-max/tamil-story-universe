@@ -106,6 +106,7 @@ def panel(db,uid,call,code):
         if nav:buttons.append(nav)
         send(call,uid,INTERFACES[label]+f" · interface {label}\nSelect a registered source. "
              "New source? Map the authorized channel in Stories first.",
+             [[btn("இணைத்த சேனலில் தொடங்கு","channels:0:"+label),btn("＋ இணைக்க","connect")]]+
              buttons+[[btn("Stories","series:0"),btn("Register","office:register")]]+back)
     elif m:=re.fullmatch(r"(source|pause|resume|verify):(-100[0-9]{1,16}):([0-9]{1,5})",code):
         op,chat,page=m[1],m[2],int(m[3])

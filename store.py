@@ -79,6 +79,8 @@ def init(db):
     import dealers, media_passes, upstream_watch, cover_art
     cover_art.init(db)
     dealers.init(db)
+    import channel_sync
+    channel_sync.init(db)
     media_passes.init(db)
     upstream_watch.init(db)
     from release_services import init_release

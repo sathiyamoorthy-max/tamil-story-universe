@@ -20,6 +20,10 @@ jobs:
           -d "$RUNNER_TEMP/arm64-wheels" -r requirements.txt
       - run: python -m compileall -q .
       - run: python -m unittest -v
+      - name: Verify optional history reader separately with local Telegram types
+        run: |
+          python -m pip install --target "$RUNNER_TEMP/reader" 'Telethon==1.42.0'
+          PYTHONPATH="$RUNNER_TEMP/reader" python tests/history_contract.py
       - run: python tests/encrypted_recovery.py
       - run: node --check commerce.js && node --check website.js
       - run: python tests/media_matrix.py --lite

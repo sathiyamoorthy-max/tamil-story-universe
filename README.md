@@ -1,3 +1,5 @@
+> [Telegram channel setup, historical inventory and native playback in Tamil](CHANNELS_TA.md) · [Current controller and verified release steps](https://github.com/sathiyamoorthy-max/tamil-story-universe/pull/2)
+
 > **PR #2 · Same-bot release.** [Telegram Bot-only guide in Tamil](NATIVE_ROLLOUT_TA.md), [requirements and evidence](REQUIREMENTS_EVIDENCE.md) and [pinned Oracle procedure](https://github.com/sathiyamoorthy-max/tamil-story-universe/pull/2). Use the existing account with one poller. The separate staging instructions below are for the optional web setup. Production and payments remain on hold.
 
 # Tamil Story Universe

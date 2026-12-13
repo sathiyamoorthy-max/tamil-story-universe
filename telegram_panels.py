@@ -74,7 +74,7 @@ def customer(db,uid,call,code):
     elif code=="profile":
         sent=db.execute("SELECT count(*) FROM native_requests WHERE user_id=? AND state='sent'",(uid,)).fetchone()[0]
         active=len(store.access_expiries(db,uid))
-        send(call,uid,f"Telegram ID {uid}\nActive stories {active}\nRecent confirmed sends {sent}\nPoints {rewards.balance(db,uid)}",back)
+        send(call,uid,f"என் விவரம் · Telegram ID {uid}\nஅனுமதியுள்ள கதைகள் {active}\nசமீபத்தில் பெற்ற பகுதிகள் {sent}\nபுள்ளிகள் {rewards.balance(db,uid)}",back)
     elif code=="help":
         rows=[[btn("Request series","request"),btn("Support","support")]]
         channel=os.getenv("PUBLIC_CHANNEL","").removeprefix("@")

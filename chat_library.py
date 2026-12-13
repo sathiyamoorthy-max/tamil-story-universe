@@ -1,5 +1,5 @@
 """Tamil chat catalogue and episode selection; optional web player or protected native delivery."""
-import re,time,json,os
+import re,time,json,os,urllib.error
 from urllib.parse import urlsplit,urlunsplit,parse_qsl,urlencode
 from store import allowed
 from owner_controls import row as control_row,sale_open
@@ -53,8 +53,9 @@ def catalogue(db,uid,chat,call,page=0,search=None):
 def card(db,uid,chat,sid,call):
     from native_menu import clear
     clear(db,uid)
-    row=db.execute("SELECT title FROM stories WHERE id=? AND licensed=1",(sid,)).fetchone()
-    if not row or (control_row(db,sid)["archived"] and not allowed(db,uid,sid)): send(call,chat,"கதை கிடைக்கவில்லை.");return
+    row=db.execute("SELECT title,genre FROM stories WHERE id=? AND licensed=1",(sid,)).fetchone()
+    from owner_controls import playback_open
+    if not row or not playback_open(db,uid,sid) or (control_row(db,sid)["archived"] and not allowed(db,uid,sid)): send(call,chat,"கதை கிடைக்கவில்லை.");return
     stats=db.execute("SELECT COUNT(*),MIN(number),MAX(number) FROM visible_audio WHERE story_id=?",(sid,)).fetchone()
     vstats=db.execute("SELECT COUNT(*),MIN(number),MAX(number) FROM visible_video WHERE story_id=?",(sid,)).fetchone()
     unlocked=allowed(db,uid,sid)
@@ -66,6 +67,7 @@ def card(db,uid,chat,sid,call):
     text+="\n🎬 Video episodes: "+str(vstats[0])
     if vstats[0]:text+=" (Ep "+str(vstats[1])+" – "+str(vstats[2])+")"
     text+="\n"+("🔓 Access active" if unlocked else "🔒 Access required")
+    if row["genre"]:text+="\nவகை · "+row["genre"][:80]
     if meta["status"]!="unknown":text+="\n"+meta["status"]
     if meta.get("description"):text+="\n"+meta["description"][:280]
     buttons=[]
@@ -104,9 +106,16 @@ def card(db,uid,chat,sid,call):
     # Optional operator-supplied Telegram photo ID, no external cover harvesting.
     covers=json.loads(os.getenv("STORY_COVER_FILE_IDS_JSON","{}"))
     cover=covers.get(sid) if isinstance(covers,dict) else None
+    if not cover:
+        channel=db.execute("SELECT photo FROM channel_links WHERE sid=? AND state='ready' AND photo IS NOT NULL ORDER BY checked DESC LIMIT 1",(sid,)).fetchone()
+        if channel:cover=channel[0]
     if isinstance(cover,str) and re.fullmatch(r"[A-Za-z0-9_-]{10,512}",cover):
-        call("sendPhoto",chat_id=chat,photo=cover,caption=text[:1024],protect_content=protect_for(chat),reply_markup={"inline_keyboard":buttons})
-    else: send(call,chat,text,buttons)
+        try:
+            call("sendPhoto",chat_id=chat,photo=cover,caption=text[:1024],protect_content=protect_for(chat),reply_markup={"inline_keyboard":buttons})
+            return
+        except urllib.error.HTTPError as exc:
+            if exc.code!=400:raise
+    send(call,chat,text,buttons)
 def callback(db,q,call):
     m=q.get("message",{});uid=q.get("from",{}).get("id");chat=m.get("chat",{})
     if chat.get("type")!="private" or chat.get("id")!=uid: return False
@@ -119,7 +128,7 @@ def callback(db,q,call):
         r=db.execute("SELECT query FROM native_menu_filter WHERE user_id=? AND scope='customer'",(uid,)).fetchone() if data.startswith("libq:") else None
         catalogue(db,uid,uid,panel,int(data.split(":")[1]),r[0] if r else None)
     return True
-def message(db,uid,chat,text,call):
+def message(db,uid,chat,text,call,request_id=None):
     text=text.strip()
     if text=="/library" or text=="/start" or text.startswith("/start ref_"):
         catalogue(db,uid,chat,call);return True
@@ -133,7 +142,7 @@ def message(db,uid,chat,text,call):
         except ValueError:send(call,chat,"1-10 அல்லது 505 போல அனுப்புங்கள். அதிகபட்சம் 100.");return True
         if bot_only():
             if chat!=uid:return True
-            native_delivery.select_range(db,uid,sid,a,b,call)
+            native_delivery.select_range(db,uid,sid,a,b,call,request_id)
             return True
         count=db.execute("SELECT COUNT(*) FROM visible_audio WHERE story_id=? AND number BETWEEN ? AND ?",(sid,a,b)).fetchone()[0]
         if not count:send(call,chat,"இந்த range-ல் எபிசோடுகள் கிடைக்கவில்லை.");return True

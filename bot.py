@@ -61,7 +61,10 @@ def handle(u,c):
         if not payment_cards.callback(c,u["callback_query"],call):chat_library.callback(c,u["callback_query"],call)
         return
     if "channel_post" in u:
-        vault_enqueue(c,u["channel_post"]);return
+        import channel_sync
+        if not channel_sync.live(c,u["channel_post"]):
+            vault_enqueue(c,u["channel_post"])
+        return
     if "chat_join_request" in u:
         join(c,u["chat_join_request"],call);return
     if "pre_checkout_query" in u:
@@ -137,7 +140,7 @@ def handle(u,c):
         except ValueError as e:call("sendMessage",chat_id=chat,text=str(e));return
         call("sendInvoice",chat_id=chat,title="Story Universe package",description=plan_label(days)+"; access after two-person review",payload=order,currency="XTR",provider_token="",prices=[{"label":"Story access","amount":stars}],start_parameter="package")
         return
-    if chat_library.message(c,uid,chat,m.get("text",""),call): return
+    if chat_library.message(c,uid,chat,m.get("text",""),call,request_id=m.get("message_id")): return
     if text and text[0]=="/referral":
         name=call("getMe")["username"]
         call("sendMessage",chat_id=chat,text="Your referral link: https://t.me/"+name+"?start=ref_"+str(uid));return

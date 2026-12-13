@@ -1,3 +1,7 @@
+## Channel and UI revision after 357db3b
+
+[Updated owner and customer guide](CHANNELS_TA.md). The owner reports 357db3b running. No new live access is implied. test_channel_release.py exercises 100 simulated channels, source binding, gaps through a synthetic 3400 label, resumable metadata pages, two verified FFmpeg tracks, both import queues, unauthorized actions, simple gift, ten-episode navigation, typed media selection and expiry. tests/history_contract.py checks optional Telethon file conversion without logging in. Real channel history, protected delivery on customer devices, Android keyboard behavior, Oracle resource usage and restart still require direct evidence. The new controller first checks an online SQLite backup, then obtains a cold snapshot and a new live receipt in a separately authorized maintenance window.
+
 # Release evidence and outstanding checks
 
 Scope covers the final 28 sections and prior release, staging, manual UPI, storage and automation requests. A reference to a test names reproducible coverage, not a claim of a live deployment. The authoritative candidate and CI links are pinned on PR #2. Never use a green row here as an approval.

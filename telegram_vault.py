@@ -135,6 +135,9 @@ def resolve_import(db,row):
     vault,_=config();entry=source_config(row["chat"],db) if not owned else None
     if not vault or (not owned and not entry): raise ValueError("Source not approved")
     if row["size"]>gateway.limit(): raise ValueError("File exceeds configured Telegram limit")
+    import channel_sync
+    linked=channel_sync.source(db,row["chat"])
+    if linked:channel_sync.active(db,linked)
     sid,n=owned or parse_source(row["caption"],entry["aliases"],row["chat"],vault,db)
     vault=storage_target(vault,sid,row["chat"],db)
     if row["protected"] and row["chat"]!=vault: raise ValueError("Protected external source; request publisher delivery")
@@ -208,6 +211,8 @@ def index_copy(db,row,kind,sid,n,sha,mime,pcm,vault,mid,*,original=None):
     else:
         db.execute("INSERT INTO video_assets VALUES(?,?,?,?,?,?,?)",(sid,n,sha,row["file_id"],row["file_unique"],vault,mid))
     db.execute("INSERT OR IGNORE INTO episode_events VALUES(?,?,?)",(sid,n,int(time.time())))
+    import channel_sync
+    channel_sync.remember_origin(db,(original or row)["chat"],(original or row)["message"],sid,kind,n)
     complete_copy(db,row)
     db.execute("UPDATE deliveries SET state='stored' WHERE archive=? AND message=? AND digest=?",(row["chat"],row["message"],sha))
 
