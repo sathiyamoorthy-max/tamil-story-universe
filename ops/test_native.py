@@ -53,7 +53,7 @@ class NativeGate(unittest.TestCase):
         with tarfile.open(fileobj=io.BytesIO(a.overlay())) as tar:
             self.assertEqual(set(tar.getnames()),{"Dockerfile"}|{n for n in after if before.get(n)!=after[n]})
             dockerfile=tar.extractfile("Dockerfile").read().decode()
-            self.assertIn("FROM tsu-candidate:c7dff70",dockerfile)
+            self.assertIn("FROM tsu-candidate:357db3b",dockerfile)
             self.assertNotIn("RUN ",dockerfile)
             for name in tar.getnames()[1:]:
                 self.assertEqual(tar.extractfile(name).read(),Path(name).read_bytes())

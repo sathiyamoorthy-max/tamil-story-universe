@@ -20,7 +20,7 @@ for dir in "$state" "$state/tools" "$state/tools/$ctl" "$state/tools/$ctl/ops"; 
   [[ -O "$dir" && $(stat -c %a "$dir") == 700 ]]
 done
 base="$state/tools/$ctl/ops"
-for file in release.py window.py oracle.sh; do
+for file in release.py window.py oracle.sh history-setup.sh history_report.py history_recount.py reader-deps.sh; do
   hash=$(git -C "$app" rev-parse "$ctl:ops/$file")
   path="$base/$file"
   [[ ! -L "$path" ]]

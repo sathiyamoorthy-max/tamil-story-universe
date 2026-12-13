@@ -81,6 +81,8 @@ w.main("trial")
             with self.assertRaises(RuntimeError):gateway.request(Request("https://example.invalid/getMe"),timeout=1)
             with self.assertRaises(RuntimeError):gateway.request(Request(url+"getMe",data=b'{"offset":2}'),timeout=1)
             def local_menu(update,db):
+                if update["message"]["text"]=="/channels":
+                    return bot.call("sendMessage",chat_id=1234,text="📡 சேனல்கள்")
                 bot.call("sendMessage",chat_id=1234,text="Owner access verified")
                 bot.call("sendMessage",chat_id=1234,text="OWNER CONTROL CENTRE")
             bot.handle=local_menu
@@ -146,7 +148,7 @@ class Diagnostic(unittest.TestCase):
         events=r.OBSERVATIONS["bot-only"].copy()
         if prior:
             spec.update(controller=r.BASE_CONTROL,target=r.BASE,image="prior")
-            events.discard("native-integrations")
+            events.discard("native-channels")
         completed=int(r.time.time())-(90000 if prior else 0)
         r.write(self.root/(self.session+"-restored.json"),
                 dict(self.j,snapshot=path.name,phase="restored",observed_live=True,release=spec))

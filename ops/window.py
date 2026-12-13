@@ -31,6 +31,7 @@ host-snapshot host-validate
 """.split())
 SOURCES = frozenset("""
 window.py release.py app.py bot.py store.py gateway.py business_controls.py
+channel_ui.py channel_sync.py provider_hub.py telegram_panels.py
 miniapp_mode.py native_menu.py native_delivery.py native_office.py chat_library.py
 payment_cards.py serving.py request.py client.py server.py socket.py ssl.py
 threading.py shutil.py pathlib.py subprocess.py other
@@ -244,6 +245,7 @@ def snapshot():
 
 
 NATIVE_COMMANDS = {
+    "/channels": ("சேனல்கள்", "native-channels"),
     "/integrations": ("Integration Centre", "native-integrations"),
     "/dealers": ("Dealer centre", "native-dealers"),
     "/myplan": ("My Plan", "native-plan"),
@@ -396,6 +398,9 @@ def probe_poll(bot, db, owner):
     try:
         bot.call=offline
         owner_reply(bot,owner,update,db)
+        update["update_id"]=0  # local-only diagnostic, never passed to getUpdates
+        update["message"]["text"]="/channels"
+        require(native_step(bot,db,owner,update,set())=={"native-channels"})
     finally:
         bot.call=previous
 

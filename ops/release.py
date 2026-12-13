@@ -22,13 +22,14 @@ import urllib.request
 from urllib.parse import urlsplit
 
 PREVIOUS = "8a911a6e92a001fa4c38d9ded32b5727a5685b61"
-BASE = "c7dff708f3ffa7df96d39965fe08d1bb6ea49f77"
-BASE_CONTROL = "69ae9cd73e8081e75c27781dc591bdb82778394492aeafb7e554a0b2c404dd43"
-TARGET = "357db3b2550a9834987d034855a5f6c84e690359"
+BASE = "357db3b2550a9834987d034855a5f6c84e690359"
+BASE_CONTROL = "3c8936d5bc1d7c45c6e929567dd2e0ac286d8b5c82ec0bce226b59ffda6d803b"
+BASE_WINDOW = "40c740407e304f3aa84e7f34b24b7f46e9ff9cc45fbc83f459aedb580e04d2ac"
+TARGET = "830368d6b728950ca52c4504d5b34ee6cc3b0866"
 PROFILES = ("web","bot-only")
 OBSERVATIONS = {
     "web": {"signed-login","owner-panel","library","owner-reply"},
-    "bot-only": {"owner-reply","native-integrations","native-dealers","native-stories","native-plan","native-library","native-finish"},
+    "bot-only": {"owner-reply","native-channels","native-integrations","native-dealers","native-stories","native-plan","native-library","native-finish"},
 }
 REPO = "sathiyamoorthy-max/tamil-story-universe"
 BRANCH = "owner-auto-route-intake"
@@ -163,6 +164,12 @@ def verify_backup(path):
         require(required<=tables,"Missing business data tables")
         require(not db.execute("SELECT 1 FROM telegram_inbox WHERE state='copying' LIMIT 1").fetchone(),
                 "Reconcile pending Telegram copies first")
+        if "channel_jobs" in tables:
+            require(not db.execute("SELECT 1 FROM channel_jobs WHERE state IN ('uncertain','copying') LIMIT 1").fetchone(),
+                    "Reconcile pending channel imports before cutover")
+        if "native_requests" in tables:
+            require(not db.execute("SELECT 1 FROM native_requests WHERE state IN ('uncertain','pending') LIMIT 1").fetchone(),
+                    "Reconcile outstanding native deliveries before cutover")
         for table in ("intake_copy_reservations","deliveries","campaigns"):
             if table in tables:
                 predicate="" if table=="intake_copy_reservations" else " WHERE state='uncertain'"
@@ -393,6 +400,34 @@ def verified_trace(state, session, spec, completed):
             "Missing or inconsistent completion evidence")
 
 
+ONLINE_BACKUP = """
+from contextlib import closing
+import os, pathlib, sqlite3, sys, shutil, time
+db=pathlib.Path("/data/store.db")
+limit=320*1024**2
+assert os.statvfs(db.parent).f_flag & os.ST_RDONLY
+assert db.is_file() and not db.is_symlink() and 0<db.stat().st_size<limit
+for suffix in ("-wal","-shm","-journal"):
+    assert not pathlib.Path(str(db)+suffix).is_symlink()
+deadline=time.monotonic()+130
+def progress(status,remaining,total):
+    if time.monotonic()>deadline or total*page>=limit:
+        raise TimeoutError()
+tmp=pathlib.Path("/tmp/online.db")
+# A live WAL must be read under SQLite locks. Never use immutable or raw file copying.
+with closing(sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=5)) as source:
+    source.execute("PRAGMA query_only=ON")
+    page=source.execute("PRAGMA page_size").fetchone()[0]
+    with closing(sqlite3.connect(tmp)) as dst:
+        source.backup(dst,pages=256,progress=progress,sleep=0.05)
+        assert dst.execute("PRAGMA journal_mode=DELETE").fetchone()[0]=="delete"
+        assert dst.execute("PRAGMA quick_check").fetchall()==[("ok",)]
+assert 0<tmp.stat().st_size<limit
+with tmp.open("rb") as stream:
+    shutil.copyfileobj(stream,sys.stdout.buffer,1024*1024)
+"""
+
+
 class Release:
     def __init__(self,root,state,target=TARGET,profile="web"):
         require(profile in PROFILES,"Unknown release profile")
@@ -418,7 +453,8 @@ class Release:
         return entries
 
     def discover(self):
-        if self.active.exists():
+        if os.path.lexists(self.active):
+            snapshot_private(self.active)
             active=read(self.active)
             require(active["root"]==str(self.root),"Different production root")
             return active["ids"],sha(active["sha"])
@@ -430,7 +466,54 @@ class Release:
             require(kind in ACTORS and kind not in ids,"Unexpected replica or extra TSU writer")
             ids[kind]=cid
         require(set(ids)==set(ACTORS),"Expected running catalogue, worker and bot in this Compose directory")
-        return ids,PREVIOUS
+        return ids,BASE
+
+    def active_record(self,version,ids):
+        snapshot_private(self.active)
+        active=read(self.active)
+        session=active.get("session","")
+        require(active.get("root")==str(self.root) and active.get("sha")==version
+                and version in (BASE,TARGET) and active.get("ids")==ids and set(ids)==set(ACTORS)
+                and all(re.fullmatch("[a-f0-9]{64}",cid) for cid in ids.values())
+                and re.fullmatch("[a-f0-9]{16}",session),"Unknown active deployment")
+        record=self.state/(session+"-active.json")
+        snapshot_private(record)
+        j=read(record)
+        prior=j["release"]
+        fingerprint=BASE_CONTROL if version==BASE else hashlib.sha256(Path(__file__).read_bytes()+WINDOW.encode()).hexdigest()
+        require(j.get("mode")=="production" and j.get("phase")=="active" and j.get("session")==session
+                and j.get("pending")==ids and prior.get("root")==str(self.root)
+                and prior.get("target")==version and prior.get("profile")==self.profile=="bot-only"
+                and prior.get("controller")==fingerprint,"Unverified active release journal")
+        return j
+
+    @staticmethod
+    def check_managed(item,kind,j,declared):
+        cfg=item["Config"]
+        labels=cfg["Labels"]
+        spec=j["release"]
+        require(item["Id"]==j["pending"][kind] and item["Image"]==spec["image"]
+                and labels.get("tsu.session")==j["session"] and labels.get("tsu.role")==kind
+                and cfg.get("Entrypoint")==["python"] and cfg["User"]=="10001"
+                and item["HostConfig"]["ReadonlyRootfs"],"Unexpected managed service")
+        cmd=cfg["Cmd"]
+        if kind=="bot":
+            digest=BASE_WINDOW if spec["target"]==BASE else hashlib.sha256(WINDOW.encode()).hexdigest()
+            require(len(cmd)==3 and cmd[0]=="-c" and cmd[2]=="poll"
+                    and hashlib.sha256(cmd[1].encode()).hexdigest()==digest,"Unexpected active poller")
+        else:
+            expected=["worker.py"] if kind=="worker" else ["-m","gunicorn","--bind","0.0.0.0:8091",
+                      "--workers","2","--threads","4","--timeout","120","app:app"]
+            require(cmd==expected,"Unexpected managed runtime")
+        operating=spec["operating"]
+        vault=operating.get("TELEGRAM_VAULT_CHAT_ID")
+        require(vault and operating==operating_settings(declared,vault)
+                and (declared.get("TELEGRAM_VAULT_ENABLED")!="true" or declared.get("TELEGRAM_VAULT_CHAT_ID")==vault),
+                "Review active storage policy before update")
+        declared.update(operating)
+        declared.update({k:"false" for k in OFF})
+        declared.update(TSU_RELEASE_MODE="bot-only",TSU_TESTED_SHA=spec["target"],MINIAPP_URL="",
+                        WEBSITE_HOST="",PYTHONDONTWRITEBYTECODE="1",PYTHONUNBUFFERED="1")
 
     def verify_image(self,tag,revision):
         img=json.loads(docker("image","inspect",tag))[0]
@@ -471,9 +554,14 @@ class Release:
         tag="tsu-candidate:"+self.target[:7]
         if not docker("image","ls","-q","--no-trunc",tag):
             require(prepare,"Candidate not prepared. Run the approved prepare step before maintenance.")
-            base=self.verify_image("tsu-candidate:"+BASE[:7],BASE)
+            original="tsu-candidate:"+BASE[:7]
+            if not docker("image","ls","-q","--no-trunc",original):
+                verified=self.verify_image(self.old["bot"]["Image"],BASE)
+                require(not docker("image","ls","-q",original),"Base tag appeared during preparation")
+                docker("tag",verified["Id"],original)
+            base=self.verify_image(original,BASE)
             content=self.overlay()
-            print("Creating a local Python-only layer on the verified c7dff70 image.",flush=True)
+            print("Creating a local Python-only layer on the verified 357db3b image.",flush=True)
             result=docker("build","--quiet","--pull=false","--network=none","-",body=content,timeout=300)
             ident=result.splitlines()[-1]
             require(re.fullmatch(r"sha256:[0-9a-f]{64}",ident),"Docker did not return an image ID")
@@ -539,17 +627,19 @@ class Release:
         self.ids,self.previous=self.discover()
         require(self.target==TARGET,"Use a separately reviewed controller for a different application SHA")
         require(self.previous!=self.target,"This release is already selected")
+        require(self.previous==BASE,"Unexpected installed revision. Review the running release first.")
         ref="refs/heads/"+("main" if promotion else BRANCH)
         head=self.git("ls-remote","--exit-code","origin",ref).split()[0]
         require(head==self.target,"Requested revision is not the exact approved remote head")
         self.git("merge-base","--is-ancestor",self.previous,self.target)
         before=self.manifest(self.previous)
         require(self.git("hash-object","compose.yaml") in {self.git("rev-parse",r+":compose.yaml")
-                for r in (PREVIOUS,self.target)}, "Review unexpected Compose configuration")
+                for r in (PREVIOUS,BASE,self.target)}, "Review unexpected Compose configuration")
         configured=json.loads(docker("compose","-f",str(self.root/"compose.yaml"),"--env-file",str(config),
                                      "--profile","telegram","config","--format","json"))["services"]
         self.old={k:inspect(cid) for k,cid in self.ids.items()}
         self.env={k:env_of(r) for k,r in self.old.items()}
+        managed=self.active_record(self.previous,self.ids) if self.active.exists() else None
         self.token=self.env["bot"]["TELEGRAM_BOT_TOKEN"]
         self.number=self.token.split(":")[0]
         project=None
@@ -560,37 +650,42 @@ class Release:
             declared=configured[kind]["environment"]
             payment_guard(declared)
             require(owner(declared)==owner(e) and all(declared.get(k)==e.get(k)
-                    for k in ("TELEGRAM_BOT_TOKEN","MINIAPP_URL","APP_SECRET")),
+                    for k in ("TELEGRAM_BOT_TOKEN","APP_SECRET")+(("MINIAPP_URL",) if not managed else ())),
                     "Check existing identity and Mini App settings in .env")
-            require(all(v is not None and e.get(key)==v for key,v in declared.items()
-                        if not (self.previous!=PREVIOUS and key in OFF)),
+            expected_env=dict(declared)
+            if managed:
+                self.check_managed(item,kind,managed,expected_env)
+            require(all(v is not None and e.get(key)==v for key,v in expected_env.items()),
                     "Existing .env differs from the running service. Review configuration first.")
             require(all(e.get(key)==self.env["bot"].get(key) for key in
                         ("TELEGRAM_BOT_TOKEN","APP_SECRET","MINIAPP_URL")) and owner(e)==owner(self.env["bot"]),
                     "Configuration differs between services")
             expected={"bot":"bot.py","worker":"worker.py","catalogue":"app:app"}[kind]
-            require(not item["Config"].get("Entrypoint") and item["Config"]["Cmd"][-1]==expected,
+            require(managed or (not item["Config"].get("Entrypoint") and item["Config"]["Cmd"][-1]==expected),
                     "Unexpected command in production service")
             require(item["HostConfig"]["RestartPolicy"]["Name"] in ("unless-stopped","no",""),
                     "Unsafe automatic restart policy")
             require(healthy(self.ids[kind],kind,self.previous!=PREVIOUS),"Previous service unhealthy")
             networks=list(item["NetworkSettings"]["Networks"])
             require(len(networks)==1 and networks[0] not in ("host","none"),"Unexpected network topology")
-            if self.previous==PREVIOUS:
+            if not managed:
                 label=item["Config"]["Labels"]["com.docker.compose.project"]
                 require(not project or project==label,"Mixed production projects")
                 project=label
-            mounts=item["Mounts"]
+            mounts=[m for m in item["Mounts"] if not (managed and m["Type"]=="tmpfs" and m["Destination"]=="/tmp")]
             require(len(mounts)==1 and mounts[0]["Destination"]=="/data" and mounts[0]["RW"] and
                     mounts[0]["Type"] in ("volume","bind"),"Unreviewed storage layout")
             volumes.add(mounts[0]["Source"])
+            if kind=="bot":data_mount=mounts[0]
             check_manifest(before,json.loads(docker("exec",item["Id"],"python","-I","-S","-c",MANIFEST)))
         require(len({tuple(r["NetworkSettings"]["Networks"]) for r in self.old.values()})==1,
                 "Mixed production networks")
         require(len(volumes)==1,"Services do not share one database volume")
         self.volume=volumes.pop()
+        if managed:
+            require(managed["release"]["volume"]==self.volume,"Changed active database mount")
         users=set(docker("ps","--no-trunc","-q","--filter","volume="+
-                         (self.old["bot"]["Mounts"][0].get("Name") or self.volume)).split())
+                         (data_mount.get("Name") or self.volume)).split())
         require(users==set(self.ids.values()),"An unexpected service may write this volume")
         port=self.old["catalogue"]["NetworkSettings"]["Ports"]["8091/tcp"]
         require(port==[{"HostIp":"127.0.0.1","HostPort":"8091"}],"Unexpected NGINX upstream")
@@ -613,6 +708,7 @@ class Release:
         self.spec=dict(profile=self.profile,controller=controller,target=self.target,previous=self.previous,image=self.image,ids=self.ids,
                        images={k:r["Image"] for k,r in self.old.items()},volume=self.volume,
                        root=str(self.root),config=hashlib.sha256(material).hexdigest())
+        if managed:self.spec["prior_session"]=managed["session"]
         # Recheck the queue after the operator prompt, before stopping anything. The
         # candidate checks it again after the drain. Recovery must be able to process it.
         docker("exec",self.ids["bot"],"python","-c",WINDOW,"identity-quiet" if before_drain else "identity")
@@ -622,6 +718,20 @@ class Release:
         print(self.previous,"->",self.target,self.image)
         return self.spec
 
+
+    @contextlib.contextmanager
+    def online_snapshot(self):
+        with tempfile.NamedTemporaryFile(dir=self.state,prefix=".online-",suffix=".db") as dest:
+            docker("run","--rm","--pull=never","--read-only","--network=none","--cap-drop=ALL",
+                   "--volumes-from",self.ids["catalogue"]+":ro","--memory=640m","--cpus=0.5",
+                   "--tmpfs=/tmp:size=384m,mode=1777,nosuid,nodev","--user=10001","--entrypoint=python",
+                   self.image,"-I","-S","-c",ONLINE_BACKUP,out=dest,timeout=180)
+            dest.flush()
+            os.fsync(dest.fileno())
+            path=Path(dest.name)
+            snapshot_private(path)
+            digest=verify_backup(path)
+            yield path,digest
 
     def snapshot(self,j):
         path=self.state/(j["session"]+"-"+secrets.token_hex(4)+".db")
@@ -782,7 +892,7 @@ class Release:
         require(self.baseline(spec) if historical else spec==self.spec,"Different image or configuration")
         needed=OBSERVATIONS["bot-only"]|{"restored"}
         if historical:
-            needed.discard("native-integrations")
+            needed.discard("native-channels")
         events=proof.get("events")
         require(type(events) is list and all(type(e) is str for e in events) and len(events)==len(set(events))
                 and needed<=set(events)<=needed|{"protected-media"} and events[-1]=="restored",
@@ -800,7 +910,7 @@ class Release:
         verified_trace(self.state,session,spec,completed)
         snapshot,_=self.cold_copy(j,session)
         if historical:
-            progress("Historical c7dff70 evidence verified. No transfer of acceptance or validity.")
+            progress("Historical 357db3b evidence verified. No transfer of acceptance or validity.")
         else:
             progress("Verified restored journal, exit 0, no OOM and snapshot. Trial valid until",
                      time.strftime("%Y-%m-%d %H:%M:%S UTC",time.gmtime(completed+86400)))
@@ -899,9 +1009,13 @@ class Release:
     def diagnose(self):
         require(self.profile=="bot-only" and not self.journal.exists(),"Diagnostic requires idle Bot-only mode")
         j=dict(session=secrets.token_hex(8),mode="diagnose",pending={},release=self.spec,host_stage="host-snapshot")
+        temporary=contextlib.ExitStack()
         try:
-            source,j["digest"]=self.last_snapshot()
-            print("Verified previous cold snapshot. Production stays online.",flush=True)
+            if self.previous==BASE:
+                source,j["digest"]=temporary.enter_context(self.online_snapshot())
+            else:
+                source,j["digest"]=self.last_snapshot()
+            print("Verified diagnostic snapshot. Production stays online.",flush=True)
             j["host_stage"]="host-create"
             cid=self.create(j,"diagnostic")
             j["host_stage"]="host-start"
@@ -914,6 +1028,7 @@ class Release:
                     raise Hold("Diagnostic stopped. See sanitized evidence. Production unchanged.") from None
         finally:
             error=sys.exc_info()[1]
+            temporary.close()
             cid=j["pending"].get("diagnostic")
             try:
                 if cid:
@@ -967,7 +1082,7 @@ class Release:
                 print("இப்போது @TamilStoryUniversebot தனிப்பட்ட உரையாடலில் 3 நிமிடத்திற்குள் அனுப்பவும்",flush=True)
                 print("/start "+challenge[1],flush=True)
                 if self.profile=="bot-only":
-                    print("Owner chat-இல் /integrations, /dealers, /myplan, /my_library, /stories தனித்தனியாக அனுப்பவும்.",flush=True)
+                    print("Owner chat-இல் /channels, /integrations, /dealers, /myplan, /my_library, /stories தனித்தனியாக அனுப்பவும்.",flush=True)
                     print("அனுமதியுள்ள பகுதியைச் சோதித்த பின் /finish அனுப்பவும்.",flush=True)
                 else:
                     print("பின் Mini App-ஐ புதிதாகத் திறந்து Account → Owner Control Centre → Dealer centre செல்லவும்.",flush=True)
@@ -1088,14 +1203,54 @@ class Release:
     def status(self):
         require(not self.journal.exists(),"Incomplete release. Inspect transition.json and recover.")
         ids,version=self.discover()
+        record=self.active_record(version,ids) if self.active.exists() else None
+        expected=self.manifest(version)
         for kind,cid in ids.items():
-            check_env(env_of(inspect(cid)),self.profile)
+            item=inspect(cid)
+            env=env_of(item)
+            check_env(env,self.profile)
+            if record:
+                declared=dict(env)
+                self.check_managed(item,kind,record,declared)
+                require(env==declared,"Active environment mismatch")
+            check_manifest(expected,json.loads(docker("exec",cid,"python","-I","-S","-c",MANIFEST)))
             require(healthy(cid,kind,version!=PREVIOUS),kind+" health failed")
         bot=ids["bot"]
         quiet_pollers(env_of(inspect(bot))["TELEGRAM_BOT_TOKEN"].partition(":")[0], set(ids.values()))
         docker("exec",bot,"python","-c",WINDOW,"identity")
         self.confirm_cycles(bot)
         print("TSU healthy. Two polling heartbeats, DB read, identity and payment guards OK.",version)
+
+    def history_setup(self):
+        require(not self.journal.exists() and self.profile=="bot-only" and self.target==TARGET
+                and sys.stdin.isatty() and sys.stdout.isatty(),"Interactive verified release required")
+        ids,version=self.discover()
+        require(version==TARGET,"History needs the approved, active channel release")
+        self.active_record(version,ids)
+        mode=input("HISTORY = ஒருமுறை அமைப்பு · VERIFY = சேனல் கணக்கு · RECOUNT = Telegram ஒப்பீடு · Enter = முடி > ").strip()
+        if mode in ("HISTORY","RECOUNT"):
+            script=Path(__file__).with_name("history-setup.sh")
+            subprocess.run(["/bin/bash",str(script),str(self.root),TARGET,mode,ids["worker"]],check=True,env=HOST)
+        elif mode=="VERIFY":
+            chat=input("இணைத்த சேனலின் -100… ID > ").strip()
+            require(re.fullmatch(r"-100[1-9][0-9]{0,12}",chat),"Invalid channel")
+            code=Path(__file__).with_name("history_report.py").read_text()
+            raw=docker("exec","-i","--user=10001",ids["worker"],"python","-B","-c",code,
+                       body=chat.encode(),timeout=45)
+            report=json.loads(raw)
+            def numeric(obj):
+                return type(obj) is dict and all(re.fullmatch("[a-z0-9_-]{1,32}",k)
+                    and ((type(v) is int and v>=0) or numeric(v)) for k,v in obj.items())
+            require(numeric(report),"Unexpected report")
+            for field in ("last_check","completed_at"):
+                if report[field]:print(field,time.strftime("%Y-%m-%d %H:%M:%S UTC",time.gmtime(report[field])))
+            print(json.dumps(report,indent=2))
+            print("உள்ளூர் பட்டியல் ஒப்பீடு மட்டும். உண்மையான player சோதனையை தனியாகச் செய்யவும்.")
+            require(report["complete"]==1,"History pending or requires review. Counts are provisional.")
+            require(not any(report[k]["unresolved_sends"] for k in ("audio","video")),
+                    "Inspect uncertain forwards before retrying")
+        else:
+            require(not mode,"Unknown selection")
 
     def promote(self):
         snapshot_private(self.trial)
@@ -1190,7 +1345,16 @@ class Release:
             self.confirm("RECONCILED "+j["session"])
             # The owner has tested the old image against a copy of the CURRENT database.
             # Never copy the older snapshot over live data.
-            write(self.active,dict(ids=j["release"]["ids"],root=str(self.root),sha=j["release"]["previous"]))
+            old=j["release"]
+            if old.get("prior_session"):
+                write(self.active,dict(ids=old["ids"],root=str(self.root),sha=old["previous"],session=old["prior_session"]))
+            elif old.get("previous")==BASE:
+                # Original Compose discovery used labels and had no active.json.
+                if self.active.exists():
+                    require(read(self.active).get("session")==j["session"],"Unexpected active pointer")
+                    os.replace(self.active,self.state/(j["session"]+"-retired.json"))
+            else:
+                write(self.active,dict(ids=old["ids"],root=str(self.root),sha=old["previous"]))
         self.resume_old(j)
 
     def rollback(self):
@@ -1231,8 +1395,16 @@ def main():
             return getattr(r,args.mode)()
         if args.mode=="next":
             require(args.profile=="bot-only","Consolidated setup requires Bot-only mode")
+            if os.path.lexists(state/"active.json") and r.discover()[1]==TARGET:
+                r.status()
+                return r.history_setup()
             r.validate(prepare=True,setup=True)
-            if r.current_trial():return
+            if r.current_trial():
+                if sys.stdin.isatty() and sys.stdout.isatty():
+                    choice=input("Enter = நிறுத்து · தனி வெளியீட்டு ஒப்புதல் பெற்றிருந்தால் மட்டும் APPROVE > ")
+                    if choice.strip()=="APPROVE":
+                        return r.approve()
+                return
         elif args.mode=="promote":
             r.validate(True,before_drain=True)
         else:

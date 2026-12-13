@@ -1,12 +1,12 @@
 # Oracle · அதே Telegram bot-இல் நேரடிச் சோதனை
 
-[பயன்பாட்டு வழிகாட்டி](https://github.com/sathiyamoorthy-max/tamil-story-universe/blob/357db3b2550a9834987d034855a5f6c84e690359/NATIVE_ROLLOUT_TA.md) · [PR #2 SSH கட்டளை](https://github.com/sathiyamoorthy-max/tamil-story-universe/pull/2)
+[பயன்பாட்டு வழிகாட்டி](https://github.com/sathiyamoorthy-max/tamil-story-universe/blob/830368d6b728950ca52c4504d5b34ee6cc3b0866/CHANNELS_TA.md) · [PR #2 SSH கட்டளை](https://github.com/sathiyamoorthy-max/tamil-story-universe/pull/2)
 
 | பகுதி | சரிபார்க்கப்படும் பதிப்பு |
 |---|---|
-| தற்போதைய production | `8a911a6e92a001fa4c38d9ded32b5727a5685b61` |
-| புதிய செயலி | `357db3b2550a9834987d034855a5f6c84e690359` |
-| ஏற்கெனவே உள்ள ARM64 image | `tsu-candidate:c7dff70` |
+| தற்போதைய production | `357db3b2550a9834987d034855a5f6c84e690359` |
+| புதிய செயலி | `830368d6b728950ca52c4504d5b34ee6cc3b0866` |
+| ஏற்கெனவே உள்ள ARM64 image | `tsu-candidate:357db3b` |
 | முறை | `bot-only` |
 | கணக்கு | @TamilStoryUniversebot |
 | உள்ளூர் health | `127.0.0.1:8091/health` |
@@ -16,7 +16,7 @@
 ## SSH நடைமுறை
 
 1. Oracle-இல் தற்போதைய TSU-ஐ இயக்கும் Docker user-ஆக Bash-இல் [PR #2](https://github.com/sathiyamoorthy-max/tamil-story-universe/pull/2) மேல் உள்ள ஒரே கட்டளையை இயக்கவும். இயல்பான அடைவு `$HOME/tamil-story-universe`. வேறு அடைவாக இருந்தால் `TSU_DEPLOY_ROOT` தற்போதைய Compose project-ஐக் குறிக்க வேண்டும். கருவி private GitHub read access மற்றும் locally trusted SSH host key-ஐப் பயன்படுத்தும். தற்போதைய branch, .env மற்றும் இயங்கும் containers-ஐ installer மாற்றாது.
-2. `next bot-only` தற்போதைய `tsu-candidate:c7dff70` image-ஐ சரிபார்த்து அதில் மாற்றப்பட்ட Python கோப்புகளை மட்டும் Git object-களிலிருந்து சேர்க்கும். `tsu-candidate:357db3b` ஏற்கெனவே இருந்தால் அதைச் சரிபார்த்து பயன்படுத்தும். Docker build context-இல் .env இல்லை. Network download, package installation, compiler, புதிய base image எதுவும் இல்லை.
+2. `next bot-only` தற்போதைய `tsu-candidate:357db3b` image-ஐ சரிபார்த்து அதில் மாற்றப்பட்ட Python கோப்புகளை மட்டும் Git object-களிலிருந்து சேர்க்கும். `tsu-candidate:830368d` ஏற்கெனவே இருந்தால் அதைச் சரிபார்த்து பயன்படுத்தும். Docker build context-இல் .env இல்லை. Network download, package installation, compiler, புதிய base image எதுவும் இல்லை.
    - ஏற்கெனவே private vault இருந்தால் அதைப் பயன்படுத்தும். இல்லாவிட்டால் உங்களுக்குச் சொந்தமான private channel-இல் தற்போதைய bot-ஐ post அனுமதியுடன் admin ஆக்கி அதன் `-100…` ID மட்டும் கொடுக்கவும். Public username அல்லது discussion link கூடாது. Bot-ன் `getChat` மற்றும் `getChatMember` தகவல் மட்டும் சரிபார்க்கப்படும். புதிய ID அதே Docker user-ன் தனிப்பட்ட `vault.json` கோப்பில் மட்டும் சேமிக்கப்படும். Enter அழுத்தினால் vault இல்லாத menu trial மட்டும். Vault இல்லாமல் வெளியீட்டு ஒப்புதல் கிடையாது.
    - உண்மையான `.env` மாறாது. Candidate-இல் Telegram முதன்மைச் சேமிப்பாக இருக்கும். Playback cache அதிகபட்சம் 256 MiB, 16 கோப்புகள், 30 நிமிடங்கள். ஏற்கெனவே குறைவாக இருந்தால் அதுவே தொடரும். குறைந்தது 2 GiB disk reserve. Studio, local imports மற்றும் bridge முடக்கப்படும். Production-க்கு அனுமதி கிடைத்தால் மட்டும் bot 768 MiB, worker 1280 MiB, catalogue 1024 MiB வரம்புகள் அமலும். இதே ID மற்றும் policy புதிய சான்றுடன் இணைக்கப்படும். முந்தைய உள்ளூர் media அழிக்கப்படாது.
 3. அசல் 3 services மட்டும் அதே volume-ஐப் பயன்படுத்துவதை உறுதி செய்யவும். குறைந்தது 2 GiB கிடைக்கும் RAM, /data-இல் 8 GiB காலியிடம், private backup-க்கு 2 GiB மற்றும் database + WAL 320 MiB-க்குள் தேவை. அசல் bot identity, webhook இல்லாமை, payment switches, owner, Git மற்றும் பழைய / புதிய image உள்ளடக்கம் சரிபார்க்கப்படும். மற்ற host-இல் இதே token-க்கு poller, cron அல்லது updater இல்லை என்பதைப் பொறுப்பாளர் உறுதிப்படுத்த வேண்டும். `tamil-story-update.timer` செயல்பட்டால் HOLD.
@@ -25,12 +25,9 @@
 
 ## சேவையை நிறுத்துவதற்கு முன்
 
-- `next` முறை சேவை health மற்றும் இரண்டு polling heartbeat-களைப் பார்க்கும். முந்தைய `c7dff70` receipt கிடைத்தால் `e8f4ff6` controller fingerprint, SHA, சேவைகளின் IDs, volume, config, session, மீட்ட நிலை, முடிவுச் சான்று மற்றும் database digest ஆகியவற்றைச் சரிபார்க்கும். முந்தைய வெற்றிகரமான stopped snapshot தொடக்கச் சோதனைக்கான தரவு மட்டுமே. பழைய சான்று புதிய சோதனை அல்லது வெளியீட்டு அனுமதி அளிக்காது. பழைய receipt தனியாகப் பாதுகாக்கப்படும். சரியான புதிய சான்றும் அதே அமைப்பும் ஏற்கெனவே இருந்தால் 24 மணி நேரத்திற்குள் மீண்டும் downtime கோரப்படாது.
-
-
-முந்தைய `18144ab` controller-இல் `Trial ended early` என்பது பொதுவான செய்தி. மீட்புக்குப் பிறகு queue காலியாக இருந்ததால் மட்டும் trial தொடங்கிய நேரத்திலும் காலியாக இருந்ததென்று தெரியாது. பழைய container-இன் சான்று இல்லாமல் காரணத்தைத் தீர்மானிக்க முடியாது.
-
-- `window bot-only` தானாகவே `diagnose bot-only` சோதனையை முதலில் நடத்தும். இயக்கிய அதே Docker user-இன் `~/.local/state/tsu-same-bot` அடைவில் இந்தப் பயன்பாடு, image, volume, பதிப்புகள் மற்றும் profile-க்குப் பொருந்தும் முந்தைய `*-restored.json` பதிவும் அதன் stopped snapshot, SHA-256 பதிவும் தேவை. SQLite integrity, foreign keys, தேவையான tables, முடிவுறாத பரிமாற்றங்கள், கோப்பு உரிமைகள் மற்றும் digest சரிபார்க்கப்படும். பாதுகாப்புச் சோதனை தோல்வியடைந்தால் நிறுத்தவும். கோப்புகளை ஊகித்துப் பெயர் மாற்றவோ journal உருவாக்கவோ வேண்டாம்.
+- `next` இரண்டு polling heartbeat-கள், worker heartbeat, முந்தைய version-ன் முழு manifest மற்றும் தற்போதைய சேவைகளைச் சரிபார்க்கும். முன்பு controller வழியாக வெளியிட்டிருந்தால் பழைய active session, journal, image IDs, poller script, service labels, vault, configuration ஒத்திருக்க வேண்டும். Compose என்றால் அதற்குரிய project, command, network, volume மற்றும் மூன்று செயலிகளின் மூலக் கோப்புகளும் சரிபார்க்கப்படும். முந்தைய SHA-க்கான சான்று பயன்படுத்தப்படாது.
+- இயங்கும் SQLite தரவுத்தளத்தில் WAL உட்பட புதிய நகலை SQLite backup API மூலம் உருவாக்கும். அசல் volume படிக்க மட்டும். தற்காலிக நகலுக்கு 384 MiB tmpfs, தனி helper-க்கு 640 MiB RAM, 0.5 CPU, network இல்லை. நகலின் integrity, foreign keys, தேவையான tables மற்றும் முடிவுறாத Telegram அனுப்புதல்கள் சரிபார்க்கப்படும். இந்த நகல் முன்சோதனை முடிந்ததும் நீக்கப்படும். WAL படிக்க இயலாவிட்டால் சோதனை நிற்கும். WAL அல்லது SHM கோப்புகளை கைமுறையாக நீக்கக் கூடாது. பராமரிப்பில் சேவைகளை நிறுத்தியபின் தனியான நிரந்தர cold backup எடுக்கப்படும்.
+- அதே SHA மற்றும் அமைப்புக்கான முழுமையான புதிய trial சான்று இருந்தால் 24 மணி நேரத்திற்குள் மீண்டும் downtime கோரப்படாது. மீண்டும் இதே கட்டளையைப் பயன்படுத்தி Enter அழுத்தினால் முடியும். எழுத்துப்பூர்வமான தனி அனுமதிக்குப் பிறகு மட்டும் APPROVE தேர்வு செய்யவும். அது நிரந்தர வெளியீட்டுக்கான GitHub நிபந்தனைகளை மாற்றாது.
 - சோதனை container-க்கு production volume தொடர்போ வெளியே திறந்த port-ஓ கிடையாது. நகல் stdin வழியாக tmpfs-க்கு வரும். உள்ளேயும் SHA-256 சரிபார்க்கப்படும். அதே image ID, user 10001, read-only root, network, CPU, RAM, tmpfs, கட்டுப்படுத்தப்பட்ட configuration பயன்படுத்தப்படும். database தொடக்கம், imports, owner, Bot-only, HTTP listener, உள்ளூர் `/health`, SQLite வாசிப்பு, மாதிரி polling மற்றும் owner menu சரிபார்க்கப்படும்.
 - வெளியே Telegram-க்கு `getMe` மற்றும் `getWebhookInfo` மட்டும் அனுமதி. மாதிரி menu பதில்கள் உள்ளூரிலேயே முடியும். உண்மையான `getUpdates`, offset மாற்றம், Telegram அனுப்புதல், webhook மாற்றம் அல்லது live receipt உருவாக்கம் கிடையாது. ஏற்கெனவே இயங்கும் அசல் poller தொடர்ந்து செயல்படும்.
 - `Diagnostic passed` பிறகே `WINDOW` அனுமதி கேட்கப்படும். முன்சோதனை மட்டும் வேண்டுமானால் Enter அழுத்தவும். `Cancelled before downtime` எதிர்பார்க்கப்படும். பராமரிப்பு நேரத்தில் அனுமதித்த பிறகு நிறுத்தத்திற்கு முன்பும், புதிய cold snapshot எடுத்துப் பழைய poller நின்ற பிறகு trial-இலும் webhook மற்றும் pending updates மீண்டும் சரிபார்க்கப்படும். நேரடிச் சோதனைக்கு முந்தைய பழைய நகல் பயன்படுத்தப்படாது.
@@ -41,7 +38,7 @@
 
 | நிலை | செய்ய வேண்டியது |
 |---|---|
-| `host-snapshot`, `snapshot-digest`, `sqlite-check` | அசல் பயனர், சரியான restored journal, digest மற்றும் நகலின் நிலையை உள்ளூரில் சரிபார்க்கவும். Live DB மேல் நகலை எழுத வேண்டாம். |
+| `host-snapshot`, `snapshot-digest`, `sqlite-check` | அசல் பயனர், SQLite மற்றும் WAL வாசிப்பு, digest மற்றும் நகலின் நிலையை உள்ளூரில் சரிபார்க்கவும். Live DB மேல் நகலை எழுத வேண்டாம். |
 | `imports`, `owner-config`, `app-start`, `bind`, `health` | பதிவான source line, image மற்றும் runtime அமைப்பைப் பார்க்கவும். NGINX மாற்றம் தேவையில்லை. |
 | `get-me`, `account`, `webhook` | Telegram இணைப்பு, அடையாளம் மற்றும் webhook நிலையைச் சரிபார்க்கவும். தானாக webhook நீக்கப்படாது. |
 | `pending-updates`, `validate-owner`, `native-step` | சோதனை ஏற்காத update-ஐ அசல் poller கையாள விடவும். Queue-ஐக் காலி செய்யும் அழைப்புகள், கைமுறை `getUpdates` அல்லது offset மாற்றம் வேண்டாம். |
@@ -53,7 +50,8 @@
 ## மொபைல் சோதனை
 
 - Owner தனிப்பட்ட Telegram chat-இல் திரையில் வரும் `/start tsu_…` குறியீட்டை 3 நிமிடங்களுக்குள் அனுப்பவும். Owner menu மற்றும் OWNER CONTROL CENTRE இரண்டும் வர வேண்டும்.
-- பின்வரும் ஐந்து கட்டளைகளையும் **தனித்தனியாக** அனுப்பவும். ஒவ்வொரு முறையும் பதில் வரும்வரை காத்திருக்கவும்.
+- பின்வரும் ஆறு கட்டளைகளையும் **தனித்தனியாக** அனுப்பவும். ஒவ்வொரு முறையும் பதில் வரும்வரை காத்திருக்கவும்.
+  - `/channels` → 📡 சேனல்கள்
   - `/integrations` → Integration Centre
   - `/dealers` → Dealer centre
   - `/myplan` → My Plan
@@ -77,3 +75,13 @@
 GitHub-ல் `main`, `ops/same-bot-release`, `tsu-promote-*` tag பாதுகாப்பு வேண்டும். `approved-production` environment-இல் வேறு reviewer, self-review தடை, `tsu-promote-*` tag மட்டும் custom deployment policy-ஆக அமைக்க வேண்டும். Runner-க்கு அந்த metadata-ஐப் படிக்க அனுமதி தேவை. `TSU_LEGACY_DEPLOY_ENABLED` எப்போதும் OFF. GitHub 403, காலாவதி, சான்று mismatch, source மற்றும் vault ஒன்றாக இருப்பது, அனுமதி இல்லாத channel, pending update ஆகியவை வந்தால் நிறுத்த வேண்டும்.
 
 தனி அனுமதி பெற்ற promotion-இல் பழைய poller நின்ற பிறகு queue மீண்டும் சரிபார்க்கப்படும். புதிய poller-ன் இரண்டு heartbeat-களுக்குப் பின் அதே container-ஐ நிறுத்தி 30 வினாடி காத்திருந்து மீண்டும் தொடங்கும். அதன் பிறகு health, புதிய heartbeat, identity மற்றும் OOM நிலை சரியாக இருந்தால் மட்டுமே active பதிவு எழுதப்படும். Deployment அனுமதியில்லாத `next` வழி இதை இயக்காது. வாடிக்கையாளர் அணுகல், உண்மையான கோப்புகள், சேவை தொடர்ச்சி மற்றும் பணச் சோதனை தனித்தனியாக நிரூபிக்கப்பட வேண்டும்.
+
+
+## புதிய பதிப்பு active ஆன பிறகு அதே SSH கட்டளையில் கிடைக்கும் தேர்வுகள்
+
+1. **HISTORY** ஒருமுறை மட்டும். `python3-venv`, Docker அனுமதி, user systemd மற்றும் நிர்வாகி அனுமதித்த linger தேவை. உரிமையாளர் SSH அமர்வில் மட்டுமே சொந்த [Telegram API](https://my.telegram.org) ID, hash, தொலைபேசி எண், login code, தேவையானால் 2FA அளிக்கவும். இவற்றை bot, GitHub, screenshot அல்லது .env-ல் பகிர வேண்டாம். அதே Telegram owner-க்கு மட்டும் அனுமதி. Telegram session முழுக் கணக்கு அணுகலுக்குச் சமம். Reader-ல் metadata வாசிப்பு மட்டும் நடைபெறும். தனிப்பட்ட `~/.local/state/tsu-history` அடைவை வேறு பயனர்கள், Git, bot container மற்றும் backups-லிருந்து விலக்கவும். பதிப்பு மற்றும் SHA-256 நிர்ணயித்த Python packages தனி சூழலில் நிறுவப்படும். Reader user service 256 MiB RAM மற்றும் 20% CPU வரம்புடன் இயங்கும். நிறுத்த systemd user service `tsu-history.service`-ஐ disable செய்து நிறுத்தவும். அணுகலை ரத்து செய்ய Telegram Settings → Devices-இல் அதற்குரிய session-ஐ மட்டும் நிறுத்தவும்.
+2. **Telegram** → /channels → Connect Channel → சேமித்த மூலத்தைத் தேர்வு செய்யவும் அல்லது ID அனுப்பவும். அனுமதியும் ஒரே கதை mapping-உம் ஏற்கெனவே சரியாக இருந்தால் அதையே பயன்படுத்தும். உரிமம் காலாவதியானால் மீளாய்வு தேவை. சேமிப்பிடத்தை மீண்டும் அமைக்க வேண்டாம். Connected Channels-இல் முழுப் பட்டியல் முடியும் வரை காத்திருக்கவும். பிறகு படிப்படியாக சிறிய அனுமதிக்கப்பட்ட audio/video மட்டும் சோதிக்கவும்.
+3. **VERIFY** → source ID. Read-only தரவுத்தள அறிக்கை மட்டும். கடைசியாகச் சரிபார்த்த நேரம் UTC, முடிந்த நேரம், வாசித்த செய்திகள், கண்ட ஊடகங்கள், தனி எண்கள், இடைவெளி, நகல், ஆய்வுக்குரியவை, சேமித்தவை, இயக்கத் தகுதி, File Copy/SavePro வெற்றிகரமான origin பதிவுகள் மற்றும் 48 மணி நேரத்தில் owner தவிர மற்றவர்களுக்கு அனுப்பிய எண்ணிக்கை கிடைக்கும். முழுமையற்ற scan, தெளிவில்லாத அனுப்புதல் தனியாக நிறுத்தப்படும். `imported` ஒரே கதையில் பொருந்திய எண்கள். வெவ்வேறு மூலங்களுக்கு அவற்றைக் கூட்டக் கூடாது. `playable` உள்ளூர் நிபந்தனைகளை மட்டுமே குறிக்கும். உண்மையான playback-ஐ வாடிக்கையாளர் கணக்கில்தான் நிரூபிக்க முடியும்.
+4. **RECOUNT** → source ID → RECOUNT. சேனலில் புதிய பதிவுகள் வராத நேரத்தில் முழு scan முடிந்த பின் பயன்படுத்தவும். அதே owner session இருமுறை பயன்படுத்தப்படாமல் history reader சேவை மட்டும் தற்காலிகமாக நிறுத்தப்படும். அசல் bot தொடரும். Telegram மூலம் தனியாகக் கிடைக்கும் செய்திகள் புதியதிலிருந்து பழையதாக metadata மட்டும் படிக்கப்படும். செய்தி ID, வகை, எண், தெளிவின்மை மற்றும் அளவின் வரிசைப்படுத்தப்பட்ட SHA-256 மதிப்பு உள்ளூர் பதிவுடன் பொருந்த வேண்டும். ஒரே parser இரு முறையிலும் பயன்படும். முடிவு கிடைத்தாலும் சில caption-களையும் முரண்பட்ட எண்களையும் நேரில் ஒப்பிடவும். மறைக்கப்பட்ட வரலாற்றுக்கோ வேறு account-க்கோ இது ஆதாரம் கிடையாது. Source மாறினால் தனிப்பட்ட சேனலில் Sync Now மூலம் மறுபடியும் பட்டியலிடவும். சோதனை முடிவிலும் சாதாரண பிழையிலும் reader மீண்டும் தொடங்கும். SSH அல்லது host தடைபட்டால் சேவை நிலையைச் சரிபார்க்கவும்.
+5. File Copy → Audio, SavePro → Video வழியாகத் தலா ஒரு சிறிய கோப்பைச் சோதிக்கவும். அடுத்த 10 தகுதியுள்ள பகுதிகள் வரை ஒரு batch. Task History-இல் stored மற்றும் vault origin பதிவுகளைப் பார்க்கவும். uncertain வந்தால் கைமுறைச் சரிபார்ப்புக்கு முன் மீண்டும் அனுப்ப வேண்டாம். புதிய அனுமதிக்கப்பட்ட பதிவைச் சேர்த்து ஒற்றை import மட்டும் ஆனதா சரிபார்க்கவும். Bulk Connect-இல் உண்மையான அனுமதி உள்ள சேனல்களை மட்டும் பயன்படுத்தவும். சோதனைக்கு கற்பனை எண்ணிக்கைகள் வேண்டாம்.
+6. சாதாரண பயனருக்கு விற்பனை இல்லாத காலவரையறைச் சலுகை அளித்து Audio / Video, 1-10 → அடுத்த 10 → 11-20, குறிப்பிட்ட எண், தொடர, காலாவதி, தடை ஆகியவற்றைச் சரிபார்க்கவும். ஏற்கெனவே அனுப்பியதைத் திரும்பப்பெறும் உத்தரவாதம் இல்லை. இந்தச் சோதனை விற்பனைக்கான அனுமதி வழங்காது. Cloud Bot API வழியாகப் புதிதாகச் சரிபார்க்கும் பதிவிறக்கம் 20 MiB வரை. தனி Local Bot API சோதனை இல்லாமல் பெரிய அளவுக்கு மாற வேண்டாம்.

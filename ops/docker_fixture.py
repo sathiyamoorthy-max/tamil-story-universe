@@ -36,6 +36,11 @@ with tempfile.TemporaryDirectory() as tmp:
         a.volume=tmp
         j=dict(session=secrets.token_hex(8),pending=pending,phase="stopped",
                release=dict(image=a.image,ids=a.ids,previous=r.PREVIOUS))
+        with a.online_snapshot() as (temporary,digest):
+            assert r.verify_backup(temporary)==digest
+            with sqlite3.connect(temporary) as snap:
+                assert snap.execute("SELECT state FROM stories").fetchone()==("committed in WAL",)
+        assert not temporary.exists() and f.read_bytes()==original
         saved=root/a.snapshot(j)
         with sqlite3.connect(saved) as backup:
             assert backup.execute("SELECT state FROM stories").fetchone()==("committed in WAL",)

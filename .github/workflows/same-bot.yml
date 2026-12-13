@@ -21,7 +21,7 @@ jobs:
       - name: Check out the exact application separately from the controller
         uses: actions/checkout@v4
         with:
-          ref: 357db3b2550a9834987d034855a5f6c84e690359
+          ref: 830368d6b728950ca52c4504d5b34ee6cc3b0866
           path: candidate
           fetch-depth: 0
           persist-credentials: false
@@ -33,8 +33,14 @@ jobs:
           cp -R ops candidate/
           cd candidate
           python -m pip install -r requirements.txt
-      - run: bash -n ops/oracle.sh && bash -n ops/ci-gate.sh
+      - run: bash -n ops/oracle.sh && bash -n ops/history-setup.sh && bash -n ops/reader-deps.sh && bash -n ops/ci-gate.sh
       - run: cd candidate && python -m unittest discover -s ops -p 'test_*.py' -v
+
+      - name: Verify isolated history installation without a user session
+        run: |
+          python -m venv "$RUNNER_TEMP/reader"
+          bash ops/reader-deps.sh "$RUNNER_TEMP/reader/bin/python"
+          "$RUNNER_TEMP/reader/bin/python" -I -B candidate/tests/history_contract.py
 
       - name: Run the real trial command with synthetic Telegram, then restore and diagnose
         run: |

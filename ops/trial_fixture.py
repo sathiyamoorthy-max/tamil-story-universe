@@ -49,6 +49,7 @@ if sys.argv[1]=="catalogue":
 while True:
     if sys.argv[1]=="bot":
         bot_heartbeat.mark()
+    if sys.argv[1]=="worker":bot_heartbeat.mark(service="worker")
     time.sleep(.3)
 '''
 
@@ -87,7 +88,7 @@ def exercise(tmp):
     a.image=fixture_image(tmp,a)
     a.ids={}
     a.env={k:dict(ENV,PYTHONPATH="/app",OPAQUE="x = $ word") for k in r.ACTORS}
-    a.previous=r.PREVIOUS
+    a.previous=r.BASE
     a.number="123456"
     a.volume=str(dbdir)
     try:
@@ -99,7 +100,7 @@ def exercise(tmp):
                              pass_fds=fds)
             a.ids[kind]=cid
             r.docker("start",cid)
-            r.wait_for(lambda:r.healthy(cid,kind,False),kind,15)
+            r.wait_for(lambda:r.healthy(cid,kind,True),kind,15)
         a.old={k:r.inspect(cid) for k,cid in a.ids.items()}
         bot=a.ids["bot"]
         assert "TSU identity" in r.docker("exec",bot,"python","-c",r.WINDOW,"identity-quiet")
@@ -153,7 +154,7 @@ def exercise(tmp):
         assert sorted(d["stage"] for d in reports)==["diagnostic-ready","pending-updates"]
         assert not a.journal.exists() and not a.trial.exists() and not a.approval.exists()
         assert starts=={k:r.inspect(cid)["State"]["StartedAt"] for k,cid in a.ids.items()}
-        assert all(r.healthy(cid,k,False) for k,cid in a.ids.items())
+        assert all(r.healthy(cid,k,True) for k,cid in a.ids.items())
         # Simulate a new update arriving while the old services are draining. It must
         # stop the real trial before the challenge and leave all original services healthy.
         try:
@@ -165,7 +166,7 @@ def exercise(tmp):
         assert sorted(d["stage"] for d in reports)==["pending-updates","validate-owner"]
         assert all(d["exit_code"]==1 and d["oom_killed"] is False for d in reports)
         assert not a.journal.exists() and not a.trial.exists() and not a.approval.exists()
-        assert all(r.healthy(cid,k,False) for k,cid in a.ids.items())
+        assert all(r.healthy(cid,k,True) for k,cid in a.ids.items())
         assert not r.docker("ps","-aq","--filter","label=tsu.session")
         assert dbfile.read_bytes()==original
     finally:
