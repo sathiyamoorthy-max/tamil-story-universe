@@ -20,11 +20,15 @@ def digest(key,ident,code):
     return hmac.new(key.encode(),(ident+":"+code).encode(),hashlib.sha256).hexdigest()
 def start(db,email,purpose,key,user=None,now=None):
     email=address(email);now=int(time.time()) if now is None else now
-    if purpose not in ("login","link"): raise ValueError("Invalid purpose")
+    if purpose not in ("login","link","register"): raise ValueError("Invalid purpose")
     with db:
         db.execute("BEGIN IMMEDIATE")
         linked=db.execute("SELECT user_id FROM email_links WHERE email=?",(email,)).fetchone()
-        if purpose=="login":
+        if purpose=="register":
+            if linked:return None,None
+            # Telegram IDs fit in 52 bits. Reserve the next safe JS integer range.
+            user=2**52+secrets.randbelow(2**52)
+        elif purpose=="login":
             if not linked: return None,None
             user=linked[0]
         else:
@@ -46,7 +50,7 @@ def finish(db,ident,code,purpose,key,user=None,now=None):
         db.execute("UPDATE email_challenges SET tries=tries+1 WHERE id=?",(ident,))
         if not hmac.compare_digest(row["digest"],digest(key,ident,code)): return None
         db.execute("UPDATE email_challenges SET used=1 WHERE id=?",(ident,))
-        if purpose=="link":
+        if purpose in ("link","register"):
             if db.execute("SELECT 1 FROM email_links WHERE email=? OR user_id=?",(row["email"],row["user_id"])).fetchone(): return None
             db.execute("INSERT INTO email_links VALUES(?,?)",(row["email"],row["user_id"]))
         elif not db.execute("SELECT 1 FROM email_links WHERE email=? AND user_id=?",(row["email"],row["user_id"])).fetchone(): return None

@@ -16,7 +16,8 @@ def request_transcript(audio):
     url=os.environ["STUDIO_ASR_URL"];token=os.environ["STUDIO_ASR_TOKEN"]
     if len(token)<32: raise ValueError("Invalid ASR token")
     req=urllib.request.Request(url,path.read_bytes(),headers={"Content-Type":"audio/mpeg","Authorization":"Bearer "+token})
-    with urllib.request.urlopen(req,timeout=900) as r:
+    from studio import NoRedirect
+    with urllib.request.build_opener(NoRedirect()).open(req,timeout=900) as r:
         data=r.read(1024*1024+1)
     if len(data)>1024*1024: raise ValueError("ASR response exceeds limit")
     text=json.loads(data)["text"]

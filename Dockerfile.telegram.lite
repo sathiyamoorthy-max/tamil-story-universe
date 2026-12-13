@@ -1,0 +1,7 @@
+# aiogram packaging of tdlib/telegram-bot-api 10.5, Linux ARM64 manifest.
+# No compiler, source checkout or third-party launch script on the staging VM.
+FROM aiogram/telegram-bot-api@sha256:3efdcabec5ba2320dfc2daff89585055c74ce8b7e2b42b068781c6fb77cd8e74
+RUN mkdir /tg-state && chown 10001:10001 /tg-state && chmod 700 /tg-state
+USER 10001:10001
+WORKDIR /tg-state
+ENTRYPOINT ["/usr/local/bin/telegram-bot-api"]

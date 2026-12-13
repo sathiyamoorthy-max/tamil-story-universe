@@ -1,4 +1,5 @@
 """Mini App checkout, customer support and owner action inbox. No client-side grant."""
+from business_controls import duration as term_days
 import os,time,uuid,re
 from urllib.parse import urlsplit
 import payment_review as review
@@ -12,10 +13,11 @@ def init_release(db):
 def invoice(db,uid,sid,plan,stars,call,now=None):
     now=int(time.time()) if now is None else now
     if not payments_open(db,os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true"):raise ValueError("New payments are disabled")
-    if type(stars)!=int or stars<1 or not isinstance(sid,str) or plan not in ("weekly","monthly","lifetime"):raise ValueError("Invalid package")
+    if type(stars)!=int or stars<1 or not isinstance(sid,str) or not isinstance(plan,str):raise ValueError("Invalid package")
     if db.execute("""SELECT 1 FROM orders o JOIN miniapp_invoices i ON i.order_id=o.id LEFT JOIN payment_review p ON p.order_id=o.id WHERE o.user_id=? AND o.story_id=? AND o.paid=0 AND p.order_id IS NULL AND i.created>?""",(uid,sid,now-900)).fetchone():raise ValueError("An invoice was recently opened. Wait or check My payments before paying again.")
     order,amount,days=review.create(db,uid,sid,plan,expected_stars=stars)
     title=db.execute("SELECT title FROM stories WHERE id=?",(sid,)).fetchone()[0]
+    if "-" in plan:title=plan.split("-")[0]+" · "+title
     return issue_invoice(db,order,amount,days,title,call,now)
 def issue_invoice(db,order,amount,days,title,call,now):
     with db:db.execute("INSERT INTO miniapp_invoices VALUES(?,?)",(order,now))
@@ -33,7 +35,7 @@ def public_offers(db,uid):
             ids=o["stories"] if kind=="combo" else [x[0] for x in db.execute("SELECT id FROM stories WHERE licensed=1")]
             eligible=[sid for sid in ids if review.ready(db,sid) and sale_open(db,sid) and playback_open(db,uid,sid)]
             if not eligible or (kind=="combo" and len(eligible)!=len(ids)):continue
-            out.append({"kind":kind,"key":key,"plan":o["plan"],"stars":o["stars"],"days":PLANS[o["plan"]],"title":"All Stories" if kind=="all" else key,"story_titles":[db.execute("SELECT title FROM stories WHERE id=?",(sid,)).fetchone()[0] for sid in eligible] if kind=="combo" else []})
+            out.append({"kind":kind,"key":key,"plan":o["plan"],"stars":o["stars"],"days":term_days(db,o["plan"]),"title":"All Stories" if kind=="all" else key,"story_titles":[db.execute("SELECT title FROM stories WHERE id=?",(sid,)).fetchone()[0] for sid in eligible] if kind=="combo" else []})
     return out
 def global_invoice(db,uid,kind,key,stars,call,now=None):
     from business_controls import offers,PLANS
@@ -48,7 +50,7 @@ def global_invoice(db,uid,kind,key,stars,call,now=None):
     scope="*" if kind=="all" else "combo:"+key+":"+hashlib.sha256("\0".join(sorted(offer["stories"])).encode()).hexdigest()[:24]
     if db.execute("SELECT 1 FROM grants WHERE user_id=? AND story_id IN (?, '*') AND revoked=0 AND expires IS NULL",(uid,scope)).fetchone():raise ValueError("You already own lifetime access")
     if db.execute("""SELECT 1 FROM orders o LEFT JOIN payment_review p ON p.order_id=o.id LEFT JOIN checkout_claims c ON c.order_id=o.id LEFT JOIN miniapp_invoices i ON i.order_id=o.id WHERE o.user_id=? AND o.story_id=? AND o.paid=0 AND (p.state IN ('pending','held') OR (p.order_id IS NULL AND (c.order_id IS NOT NULL OR i.created>?)))""",(uid,scope,now-900)).fetchone():raise ValueError("Existing payment needs confirmation")
-    days=PLANS[offer["plan"]]
+    days=term_days(db,offer["plan"])
     if kind=="combo":order,amount,_=create_order(db,uid,key,offer,30)
     else:
         order=uuid.uuid4().hex;amount=stars
@@ -73,7 +75,28 @@ def my_tickets(db,uid):
 def inbox(db,actor):
     from owner_controls import owner
     owner(actor)
-    return {"payments":db.execute("SELECT COUNT(*) FROM payment_review WHERE state='pending'").fetchone()[0],"held_payments":db.execute("SELECT COUNT(*) FROM payment_review WHERE state='held'").fetchone()[0],"imports":db.execute("SELECT COUNT(*) FROM telegram_inbox WHERE state IN ('review','copying')").fetchone()[0],"tickets":[dict(r) for r in db.execute("SELECT id,user_id,topic,message,created FROM support_tickets WHERE state='open' ORDER BY created LIMIT 100")]}
+    from payment_review import reviewed_sales
+    import time
+    now=int(time.time())
+    expiring=db.execute("""SELECT COUNT(*) FROM (
+        SELECT user_id,story_id FROM grants WHERE revoked=0
+        GROUP BY user_id,story_id HAVING COUNT(*)=COUNT(expires)
+        AND MAX(expires)>? AND MAX(expires)<=?)""",(now,now+7*86400)).fetchone()[0]
+    overdue=db.execute("SELECT COUNT(*) FROM payment_review WHERE state='pending' AND received<=?",(now-86400,)).fetchone()[0]
+    missing=db.execute("""SELECT s.id,s.title,COUNT(*) missing,MIN(e.number) first
+        FROM expected_episodes e JOIN stories s ON s.id=e.story_id
+        LEFT JOIN episodes a ON a.story_id=e.story_id AND a.number=e.number
+        WHERE a.number IS NULL GROUP BY s.id ORDER BY missing DESC,s.title LIMIT 50""")
+    uncertain=db.execute("""SELECT d.sid,s.title,d.kind,d.episode,d.started,d.state
+        FROM deliveries d JOIN stories s ON s.id=d.sid
+        WHERE d.state='uncertain' OR (d.state='sent' AND d.started<=?)
+        ORDER BY d.started LIMIT 50""",(now-1800,))
+    return {"missing":[dict(r) for r in missing],"deliveries":[dict(r) for r in uncertain],
+            "upi":db.execute("SELECT COUNT(*) FROM web_orders WHERE state IN ('submitted','bank_checked','held','needs_proof')").fetchone()[0],
+            "web":db.execute("SELECT COUNT(*) FROM web_orders WHERE state IN ('pending','verified','refund_review','creating','open')").fetchone()[0],
+            "prices":db.execute("SELECT COUNT(*) FROM price_proposals").fetchone()[0],
+            "sales":reviewed_sales(db,now),"expiring_scopes":expiring,"overdue":overdue,
+            "payments":db.execute("SELECT COUNT(*) FROM payment_review WHERE state='pending'").fetchone()[0],"held_payments":db.execute("SELECT COUNT(*) FROM payment_review WHERE state='held'").fetchone()[0],"imports":db.execute("SELECT COUNT(*) FROM telegram_inbox WHERE state IN ('review','copying')").fetchone()[0],"tickets":[dict(r) for r in db.execute("SELECT id,user_id,topic,message,created FROM support_tickets WHERE state='open' ORDER BY created LIMIT 100")]}
 def answer(db,actor,ident,reply):
     from owner_controls import owner,audit
     owner(actor)
@@ -96,6 +119,8 @@ def set_preview(db,actor,sid,kind,number,enabled):
         else:db.execute("DELETE FROM free_previews WHERE story_id=? AND kind=? AND number=?",(sid,kind,number))
         audit(db,actor,"free_preview",sid,{"kind":kind,"episode":number,"enabled":enabled})
 def preview_allowed(db,uid,sid,kind,number):
+    from media_passes import early
+    if early(db,sid,kind,number):return False
     from owner_controls import row,playback_open
     if kind not in ("audio","video") or type(number)!=int:return False
     if row(db,sid)["archived"] or not playback_open(db,uid,sid):return False

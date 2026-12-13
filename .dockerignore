@@ -1,6 +1,10 @@
-.env
-.env.*
-.git
-media
-*.db
-__pycache__
+*
+!*.py
+!requirements.txt
+!catalogue.json
+!miniapp.html
+!website.html
+!website.js
+!commerce.js
+!wheelhouse/
+!wheelhouse/*.whl

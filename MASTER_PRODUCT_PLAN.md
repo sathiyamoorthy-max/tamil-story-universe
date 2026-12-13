@@ -1,3 +1,5 @@
+> **PR #2 · 2026-12-12 · Staging only.** Use the [38-section acceptance matrix](ACCEPTANCE.md), [test evidence](TEST_REPORT.md), [provider guide](DEALER_GUIDE.md), [update policy](UPSTREAM_AUDIT.md) and [shared Oracle procedure](ORACLE_STAGING.md) for current status. Earlier entries are historical. Keep main, production deployment and payments on hold. Next external gates are dedicated staging identities, licensed 100/200 MB media, Android/iOS HTTPS playback, encrypted recovery, independent payment verification and release approval.
+
 # Tamil Story Universe — consolidated product plan
 Reviewed 2026-12-10. Supersedes priority ordering, not the technical backlog or existing licenses.
 ## Product principles
@@ -7,7 +9,7 @@ Four navigation tabs: Home, Search, Library, Account. Home has Audio, Video, Ori
 ## Catalogue and storage
 Keep common private vault and dedicated owned story archives as optional routes. Authorized publisher posts only: identify story ID and format, parse episode number, verify metadata and rights, decode, check hashes and conflicts, then index/copy to configured archive. Unknown, protected external posts, conflicts and uncertain copy outcomes go to one review queue. Same episode number may exist in audio and video. Cover, title, aliases, voice type, status, duration and genre are metadata, not guessed. Repost existing owned archives via approved intake; bot cannot retrieve arbitrary private bot history. No automatic channel creation or personal session harvesting. Cloud getFile 20 MB; implement local Bot API/private media gateway with bounded cache and range streaming before large video launch. Backup database and critical owned media independently; vault metadata backup is not media backup. Test restore.
 ## Packages and money
-Keep previous INR reference pricing for verified offers (monthly single story 30, completed human 15–30, AI complete 40) configurable; 100 is an example, not a universal change. Admin proposes, owner confirms publish/price; support single story weekly/monthly/lifetime, fixed combo, all-story weekly/monthly/lifetime. Optional yearly and audio-only/video-only entitlements later only when needed. Explicit rolling 7-day / 30-day validity, lifetime definition, and locked order price/scope. Telegram bot/Mini App: Stars only per official rules. Authentic receipt, exact amount/order/user, unique charge; admin Step 1 then distinct owner Step 2; no access on screenshot, duplicate or wrong payment. Hold requires actual refund/reconciliation, audit and user notification. No new unattended recurring billing while manual review policy applies. Existing authorized subscriptions honored. Independent website QR/UTR/screenshot is future separate compliant checkout, exact bank/provider receipt verification and dual approval; no external checkout funnel inside Telegram. No real UPI IDs or screenshots in repo.
+Keep previous INR reference pricing for verified offers (monthly single story 30, completed human 15–30, AI complete 40) configurable; 100 is an example, not a universal change. Admin proposes, owner confirms publish/price; support single story weekly/monthly/lifetime, fixed combo, all-story weekly/monthly/lifetime. Yearly plans are available for 365 days. Audio-only/video-only entitlements remain optional future work. Explicit rolling 7-day / 30-day / 365-day validity, lifetime definition, and locked order price/scope. Telegram bot/Mini App: Stars only per official rules. Authentic receipt, exact amount/order/user, unique charge; admin Step 1 then distinct owner Step 2; no access on screenshot, duplicate or wrong payment. Hold requires actual refund/reconciliation, audit and user notification. No new unattended recurring billing while manual review policy applies. Existing authorized subscriptions honored. Independent website QR/UTR/screenshot uses [separate bank review](MANUAL_UPI.md) with exact credit matching and dual approval; no external checkout funnel inside Telegram. No real UPI IDs or screenshots in repo.
 ## Staff
 One action inbox: payment review, unknown episode, failed import, missing episode, support ticket, original QA. Owner manages roles, rights, package approval, reconciliation, backups, audit. Admin handles metadata, import queue, proof verification, support. No shared accounts or self-approval. Dashboard today counts paid/pending/held, imports, errors, renewals, missing episodes and storage health. Daily digest to owner rather than repeated alerts; opt-in customer episode alerts. Safe retries and uncertain operation reconciliation. No duplicate publication.
 ## Originals
@@ -56,3 +58,15 @@ All Stories and Combo packages now appear in Account and use the same Mini App S
 
 ## Release testing and verification
 Added HTTP preview isolation tests and optional Node syntax test for inline Mini App JavaScript. Existing active customers can open renewal package options. Current branch is a release candidate; do not interpret test success as live payment or production readiness. See RELEASE_CHECKLIST.md for remaining engineering and external dependencies.
+
+## Current consolidated candidate — 2026-12-11
+
+Original Story Studio is a first-class product line alongside authorized distribution. This revision addresses queue idempotency, owner controls, provider-confirmed refunds, catalogue metadata, Mini App navigation and original media production foundations. Earlier verification statements above refer to earlier revisions. Use [project status](PROJECT_STATUS.md), [current verification](TEST_REPORT.md) and [P0–P5 remaining work](TODO.md) for the review decision.
+
+## 2026-12-12 checkpoint
+
+See [candidate status](PROJECT_STATUS.md), [remaining P0–P5 work](TODO.md) and [verification](TEST_REPORT.md). Keep customer deployment on hold pending the recorded external checks.
+
+## December 12 review handoff
+
+Use [the current matrix](PROJECT_STATUS.md) to distinguish implemented code, local verification and external acceptance across sections 1–25. Keep the independent website host separate from Telegram. Both rely on the same grants and protected playback. No approval for live use is implied.

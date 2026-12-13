@@ -1,3 +1,4 @@
+import gateway
 """Explicit owner correction from an authorized, already-owned private archive.
 Never copies or deletes Telegram messages. Prior remote versions remain recoverable.
 """
@@ -19,6 +20,10 @@ def current(db,sid,kind,n):
 def swap(db,actor,sid,kind,n,old,new,reason):
     from owner_controls import audit
     if old["digest"]==new["digest"]:raise ValueError("Identical media")
+    if db.execute("""SELECT 1 FROM intake_copy_reservations WHERE kind=?
+                     AND (digest=? OR file_unique=? OR fingerprint=?)""",
+                  (kind,new["digest"],new["file_unique"],new["fingerprint"])).fetchone():
+        raise ValueError("Replacement media is reserved by a pending vault copy")
     table="telegram_audio" if kind=="audio" else "video_assets"
     if db.execute("SELECT 1 FROM "+table+" WHERE file_unique=?",(new["file_unique"],)).fetchone():raise ValueError("File already indexed")
     if db.execute("SELECT 1 FROM "+("episodes" if kind=="audio" else "video_assets")+" WHERE digest=?",(new["digest"],)).fetchone():raise ValueError("Content already indexed")
@@ -43,7 +48,7 @@ def replace_from_queue(db,actor,sid,kind,n,chat,message,reason,download=None,pro
     if not common or story_routes(common,db).get(sid)!=chat:raise ValueError("Use current verified dedicated archive only")
     if not db.execute("SELECT 1 FROM stories WHERE id=? AND licensed=1",(sid,)).fetchone():raise ValueError("Licensed series required")
     row=db.execute("SELECT i.*,k.kind FROM telegram_inbox i JOIN vault_media_kind k ON k.chat=i.chat AND k.message=i.message WHERE i.chat=? AND i.message=? AND i.state='review'",(chat,message)).fetchone()
-    if not row or row["kind"]!=kind or row["size"]>LIMIT:raise ValueError("Held media item unavailable")
+    if not row or row["kind"]!=kind or row["size"]>gateway.limit():raise ValueError("Held media item unavailable")
     entry=source_config(chat,db)
     if not entry or parse_source(row["caption"],entry["aliases"],chat,common,db)!=(sid,n):raise ValueError("Caption does not match requested episode")
     old=current(db,sid,kind,n)
@@ -69,7 +74,7 @@ def rollback(db,actor,sid,kind,n,version_id,reason,download=None):
     common,_=config()
     if not old or not target or not common or not historical_route(db,sid,target["vault_chat"],common):raise ValueError("Version unavailable")
     data=(download or fetch_audio)(target["file_id"])
-    if hashlib.sha256(data).hexdigest()!=target["digest"]:raise ValueError("Version checksum mismatch")
+    if gateway.digest(data)!=target["digest"]:raise ValueError("Version checksum mismatch")
     with db:
         db.execute("BEGIN IMMEDIATE")
         latest=current(db,sid,kind,n)

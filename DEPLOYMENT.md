@@ -1,9 +1,15 @@
+> **For the same-bot Telegram release**, follow [BOT_ONLY_TA.md](BOT_ONLY_TA.md). Native delivery requires the explicit bot-only profile. Older sections cover the optional web player or legacy deployments.
+
+# Pre-deployment hold
+
+Use [the isolated ARM64 staging guide](ORACLE_STAGING.md) for PR #2. Its independent project, credentials, storage caps and disabled payment flags are required for the rehearsal. The older starter instructions below are background only. Do not use the production update path for staging.
+
 # Integrated starter deployment
 This is not a production-certified service. Prerequisites: Python 3.10+, Docker Engine and Compose with --wait, private GitHub SSH deploy key. Run bash run_all.sh. Local web server: 127.0.0.1:8091. A configured public HTTPS reverse proxy is necessary before Telegram works. Set TELEGRAM_BOT_TOKEN and MINIAPP_URL in .env (never commit). Rerun launcher. Live payments stay off by default; configure actual XTR prices and test refunds and payment recovery before enabling.
 Server-only admin: docker compose exec catalogue python admin.py stories or report. For authorized catalogue entries, use license STORY_ID --evidence DOCUMENT_REFERENCE. This records operator-provided rights evidence; it does not verify the legal document.
 Trusted episode import: place independently verified JSON manifests and matching MP3 files in /data/inbox in the named volume, using same basename. Manifest fields authorized=true, story_id, episode, sha256. Enable AUTHORIZED_SOURCE_ENABLED only for a trusted source. No external catalogue or Pocket FM connection is included. The worker scans once per minute; rejects mismatches, saves database backups daily. Audio backups are separate and not implemented. No semantic guarantee against incorrectly labelled audio.
 Monthly grants currently last 30 days, not calendar-month passes. Streaming uses session authorization, not DRM; copying/recording remains possible. All-story checkout, refunds, mobile/email login, AI semantic verification, reward redemption, referral, external discovery and live marketing remain unfinished. No live deployment or live payment verified.
-Update manually: bash update_all.sh. Unattended code deployment is not enabled.
+Deployment is disabled. Use the exact-SHA staging controller in ORACLE_STAGING.md.
 
 Daily check-in awards non-redeemable points (once per India calendar day). Referral links record attribution only; no referral payout. Admin report requires validated Telegram user ID matching ADMIN_TELEGRAM_ID. Refund receipts revoke the corresponding grant; stacked subscription refund accounting still requires reconciliation before live payments. No automatic refunds or production financial certification.
 
@@ -74,15 +80,60 @@ Owner and customer keyboards use three rows. Catalogue, owner series and purchas
 Customer Account contains payments, packages, alerts and support; owner Support opens staff inbox. Owner series menu adds authorized source aliases, per-customer block/unblock, episode hide/restore and preview configuration. Navigation clears previous episode-selection state; blank/attachment messages cannot mutate text fields. Expired input prompts fail closed. Interactive update failures no longer block the entire polling queue, while payment and ingestion events retain retry behavior. Admin re-verification always resets owner approval and requires a fresh independent owner confirmation. No automatic payments or media delivery without configured HTTPS.
 
 ## Automatic update reliability
-Run `bash enable_updates.sh` once after enabling user linger and verifying the read-only deploy key. Timer checks main every five minutes. Updater rejects tracked local changes/non-main/divergent history, serializes concurrent updates with flock, uses the isolated ~/.tsu-venv, and validates syntax/unit tests before recreating containers. It records deployed SHA only after successful startup and local health response. A failed test leaves existing containers untouched, although the working checkout advances. A failed Docker startup can still require recovery; no database rollback, volume deletion or forced Git reset is attempted. GitHub CI status is not independently checked by this read-only SSH updater; local tests are the deployment gate. `systemctl --user list-timers --all --no-pager` and `journalctl --user -u tamil-story-update.service -n 40 --no-pager` verify timer and updater.
+The old systemd timer is retired. Do not enable it. Only an explicitly approved and successfully staged production SHA can be considered for a future deployment.
 
 ## Release health audit
 Bot health now requires a recent successful getUpdates processing cycle, not merely a running Python process. Container-local heartbeat is reset on startup, stale or dead process checks fail. Compose waits for Telegram polling during deployment; an unhealthy container is not automatically restarted by Docker healthcheck alone. Catalogue health checks a database read. Package migration is rechecked under the write lock. Customer purchase buttons require the server sales gate and distinct reviewers as well as the HTTPS player. `bash diagnose.sh` prints safe operational status without configuration secrets. Actual Telegram identity and button response still require live testing.
 
-When the checkout is already deployed, the update timer also checks catalogue and Telegram polling health. It reports failure to the systemd journal instead of silently calling an unhealthy deployment current. Automatic restart or rollback is not implied. Purchase button tests explicitly enable the live gate in an isolated fixture; no network payment is sent.
+Use the staging health command to inspect the isolated deployment.
 
 ## Release audit: recoverable staff review
 An authenticated reviewer sees a Staff reviews button from /start; /payments reopens a paginated queue even if Telegram notification delivery failed. Each card is sent only to the requesting authorized reviewer/owner, never the buyer. Pending and held/unconfirmed exception views are read-only until genuine provider reconciliation. Customer plan/order pages have explicit return navigation. Checkout status now includes independent reviewer readiness. Preflight reports chat-only and owner setup without revealing credentials. Tests cover native route traversal and forged owner callbacks, not real Telegram transport.
 
-## Preferred deployment: event-driven (supersedes all timer instructions above)
-Keep this repository private and restrict write/workflow access to trusted maintainers. Register a repository-specific Linux ARM64 self-hosted runner on Oracle as ubuntu, with custom label `tsu-oracle`, using GitHub Settings > Actions > Runners > New self-hosted runner. Use the current official download, checksum and registration instructions, then `sudo ./svc.sh install ubuntu` and `sudo ./svc.sh start` from the runner directory. Confirm it is online and that the ubuntu account has Docker access. Disable legacy TSU user and system timers; no periodic pulls. A push to main triggers hosted unit and Docker smoke jobs, then the Oracle runner deploys only when both succeed. PR jobs never select the production runner. Do not grant untrusted users write/workflow access: self-hosted jobs and Docker membership have powerful host access. The updater checks the tested SHA against current main, skips superseded runs, uses a lock, tests locally and skips rebuilding unchanged deployed code. Existing .env and volume remain. Docker recreation may briefly interrupt service; zero downtime and automatic rollback are not promised. Registering the runner and a successful actual deployment remain operator steps. Rerun the latest CI workflow or push a reviewed change to initiate a deployment after registration.
+## Future production policy
+Keep the repository private. Leave the production runner disconnected. See [release gates](UPSTREAM_AUDIT.md) for the exact-SHA conditions and environment approval requirements.
+
+## Consolidated candidate staging and rollback — 2026-12-11
+
+This legacy full-stack example is separate from the current shared-host procedure in [ORACLE_STAGING.md](ORACLE_STAGING.md).
+
+| Configuration | Scope |
+|---|---|
+| `APP_SECRET`, `STORY_DB`, `MEDIA_ROOT`, `MINIAPP_URL` | Long random secret, private data volume and HTTPS Mini App origin. The application creates the SQLite schema additively. |
+| `TELEGRAM_BOT_TOKEN`, `OWNER_TELEGRAM_ID`, `PAYMENT_ADMIN_IDS` | The Main Bot token, fixed owner and independent reviewers. Keep the Original Bot token separate. |
+| `TELEGRAM_VAULT_*`, `TELEGRAM_STORY_CHANNELS_JSON`, `SOURCE_MANIFEST_KEY`, `PUBLISHER_*` | Privately provisioned vault, authorized channels, verified route, signed feed and operator-supplied rights. |
+| `LIVE_PAYMENTS_ENABLED`, `STARS_REFUNDS_ENABLED`, `STAR_PRICES_JSON`, `ALL_PLAN_STARS_JSON`, `COMBO_OFFERS_JSON` | Separately gated sales/refunds and merchant-confirmed Stars configuration. Leave off during candidate review. |
+| `STUDIO_*`, `OLLAMA_URL`, provider tokens | Optional private model endpoints and controlled flags. Keep inference isolated. Configure `STUDIO_ROOT=/data/studio` consistently across web and workers when overriding it. |
+| `PRIVATE_BACKUP_DIR`, `PRIVATE_BACKUP_REMOTE_ENABLED` | Separate, restricted filesystem and opt-in validated vault media copies. Include the private Studio directory under its own retention policy. |
+| `AUTO_MARKETING_ENABLED`, `META_MARKETING_ENABLED`, `META_*`, `PUBLIC_CHANNEL`, `EPISODE_NOTICES_ENABLED` | Independently verified channels/accounts and owner/customer opt-in controls. Keep off until authorized validation. |
+
+Full variable names and safe defaults are in [.env.example](.env.example). Existing runtime values and prices should be carried forward privately. Build on Ubuntu ARM64 or a supported ARM64 runner. FFmpeg, Poppler and Tamil fonts come from the Dockerfile. Place an HTTPS reverse proxy in front of the catalogue bound to `127.0.0.1:8091`. Use host monitoring for RAM/CPU/disk, Docker log rotation, and alerts for unhealthy app/bot/worker containers. Docker status alone does not restart an unhealthy process.
+
+### Pre-deployment checks
+
+1. Record the currently running commit, Compose project, immutable container image IDs and volume names. Retain the existing images by tagging them with the release SHA before pulling or building. Confirm a SHA-verified offsite backup of the live DB and local/remote media, then restore it to an empty staging path and check SQLite `PRAGMA integrity_check`. Run a separate test of the private storage migration/key recovery procedure.
+2. Use the candidate's exact SHA on staging. Verify Compose configuration, start the web and worker, then check `docker compose ps`, `curl -fsS http://127.0.0.1:8091/health` and `bash diagnose.sh`. Verify the public HTTPS URL and media range response after real Telegram authentication. Run a real owned episode upload, a cross-user access check and a restart. Review storage capacity and watch heartbeats.
+3. Verify the repository-specific Linux ARM64 `tsu-oracle` runner and production runner isolation. Use the CI-gated main push only after the owner authorizes release. Approve live sales, refunds, public posting and originals as separate controlled changes after their specific provider tests.
+
+### Rollback after an authorized deployment
+
+1. Pause sales, ingest, publishing and marketing where needed and record the failure, last healthy SHA, current SHA and downtime window. Suspend further automated deployments while investigating. Preserve a fresh snapshot of the current DB/media and capture health data without exporting secrets.
+2. If the previous release accepts the current schema, redeploy the previously retained images with the previous Compose configuration in the same production project, reusing the data volume. If compatibility is uncertain, start the previous release first against a copy of the current snapshot and test it. Never remove named volumes or run `down -v` on production.
+3. If data restoration is required, recover the verified snapshot to a **new** private volume and reconcile payments and episode writes that occurred after the snapshot before redirecting traffic. Preserve both volumes while matching provider records. Perform the switch and restart only after review of any transactions that would otherwise be lost.
+4. Verify the health endpoint, worker and bot pulse, an authorized paid-entitlement and a guest replay after switching. Record the rollback revision and follow-up. The current updater selects a CI-tested main SHA and does not automatically roll back database or media state.
+
+## 2026-12-12 migration notes
+
+No new secret is required. Review .env.example and keep sales, refunds and both publishing switches disabled. Verify the ARM64 runner and test image on an isolated host. Before upgrading, quiesce bot and worker, verify a consistent database and media snapshot, then initialize one service against a staging copy. Confirm intake_backoff and clear_intake_backoff exist, verify historical grant and order counts and run PRAGMA foreign_key_check. Test a delayed download across restart. Check the non-root service can read /app/app.py and write /data.
+
+For rollback follow the procedure above. Pause intake before returning to older code, which ignores retry deadlines. Preserve the additive table and trigger. Review queued and copying rows and reconcile provider activity before resuming. Never replace newer purchases with an old snapshot without reconciliation.
+
+## 2026-12-12 follow-up • review before deployment
+
+No Oracle changes have been made. Use [the setup guide](RC_GUIDE.md) and .env.example. Confirm the repository-scoped ARM64 runner and the exact reviewed main SHA before any deployment. A push to this development branch must skip oracle-deploy.
+
+1. Verify staging secrets isolation, domain allowlists, persistent free space and a separate offsite backup. Stop writes for a consistent rehearsal snapshot. Record counts and checksum receipts for customer grants, orders, refunds, episodes and volume files. Verify DB and media via backup_restore.py into a new directory.
+2. Run the full test report in isolation. The base image supports ARM64. Confirm actual FFmpeg codecs, fonts, memory and file permissions there. Heavy model packages stay outside the base image. BuildKit is required. For air-gapped Python dependency installation, stage only reviewed platform-specific wheels in ignored wheelhouse and select compose.yaml:compose.offline.yaml via COMPOSE_FILE. The base image and apt packages still require trusted sources.
+3. Initialize one instance against the staging copy first. Migrations add deliveries, web_orders, web_refunds, campaigns and indexes. Existing customer and Telegram payment schemas remain. Compare historical counts and test revocation across both views. Run preflight.py for nonsecret setup indicators. Run operations.py from the worker for database quick check, foreign keys, daily backup age, free space and unresolved delivery indicators. A healthy local backup does not prove offsite restore.
+4. Use docker compose logs with rotation, diagnose.sh, separate monitoring for disk and jobs, and a staged restart drill. Studio CPU and RAM ceilings are per worker. Validate daily quotas. Keep issuer, provider, auto-publish and delivery flags off until each external gate clears.
+5. On rollback disable provider entry, pause both intake paths and stop outbound jobs. Preserve unresolved reservations, provider evidence, full volumes and a new snapshot. Redeploy only the previously reviewed revision. Retain additive tables. Older services cannot reconcile new web orders, campaign or bridge states. Never blindly replay uncertain requests or replace current entitlements with stale backups. Reconcile every post-snapshot receipt before reopening.

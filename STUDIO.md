@@ -29,3 +29,11 @@ Optional STUDIO_DIALOGUE_VOICES=true splits explicit quoted Tamil dialogue from 
 Optional sound effects: STUDIO_SFX_ENABLED=true reads /data/studio/licensed_sfx/rules.json, a list of {keyword, file, gain, rights_confirmed:true} objects. Supply only rights-cleared local sound files. Each rule triggers at most once, with no more than eight short cues per episode, spaced at least 12 seconds apart, based on matching narration chunks. Cue timing is approximate, not semantic scene understanding. Audio and rules hashes participate in render cache identity. This is off by default; listen-test before enabling automatic release.
 
 STUDIO_WORKERS=1–4 permits same-host Linux workers sharing a local Docker volume, not distributed GPU orchestration. Exclusive job leases prevent simultaneous processing. New scripts are checked against indexed internal drafts (exact hash and approximate sketch of up to 2,000 recent drafts); this is not external plagiarism verification. Auto-release requires the existing two QA reports, internal duplicate check, approved-series configuration and unchanged script/audio hashes. Legacy review jobs without new checks are held for manual review. Actual throughput and model quality remain untested.
+
+## Current Studio operator workflow — 2026-12-11
+
+See [AI_STUDIO_GUIDE.md](AI_STUDIO_GUIDE.md) for the supported owner Mini App draft/edit/narrate/review UI, supported document extraction, TTS format and chunk bounds, optional M4A and image/video export. State and cache verification now separate script revisions and rendered artifacts. Legacy review jobs require current hashes before publication. Existing official model and provider setup sections remain inputs for staging verification.
+
+## Release gate update
+
+The CLI and scheduled publisher now also require STUDIO_PUBLISH_ENABLED=true. Leave this off during evaluation. See [the Studio guide](AI_STUDIO_GUIDE.md) for pronunciation files, caption review and the additional QA checks.

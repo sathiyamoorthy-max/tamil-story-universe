@@ -19,7 +19,13 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(approve(db,11,order)[0],"pending")
         self.assertFalse(allowed(db,1,sid))
         self.assertEqual(approve(db,10,order)[0],"active")
+        from release_services import inbox
+        self.assertEqual(inbox(db,10)["sales"][0]["stars_after_refunds"],77)
+        self.assertEqual(inbox(db,10)["expiring_scopes"],0)
         self.assertTrue(allowed(db,1,sid));self.assertFalse(allowed(db,2,sid))
+        events=db.execute("SELECT actor,action FROM owner_audit WHERE scope=? ORDER BY id",(order,))
+        self.assertEqual([tuple(r) for r in events],[(11,"payment_verified"),(10,"payment_activated")])
         refund(db,"receipt",1);refunded(db,"receipt",1)
         self.assertFalse(allowed(db,1,sid))
+        self.assertEqual(inbox(db,10)["sales"][0]["stars_after_refunds"],0)
         with self.assertRaises(ValueError):approve(db,10,order)

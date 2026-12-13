@@ -19,7 +19,7 @@ def load_rules(root):
     return checked
 
 def cues(pieces,durations,rules,speed):
-    if len(pieces)!=len(durations) or not math.isfinite(speed) or not .75<=speed<=1.5: raise ValueError("Invalid cue timing")
+    if len(pieces)!=len(durations) or not math.isfinite(speed) or not .75<=speed<=2: raise ValueError("Invalid cue timing")
     position=0.;used=set();out=[]
     for (_,text),duration in zip(pieces,durations):
         if not math.isfinite(duration) or duration<=0: raise ValueError("Invalid chunk duration")
@@ -40,7 +40,7 @@ def mix(narration,output,cue_list):
     for i,c in enumerate(cue_list,1):
         args.extend(["-i",c["path"]])
         delay=round(c["at"]*1000)
-        if not 0<=delay<=1800000 or not .01<=c["gain"]<=.15: raise ValueError("Invalid cue")
+        if not 0<=delay<=7200000 or not .01<=c["gain"]<=.15: raise ValueError("Invalid cue")
         filters.append(f"[{i}:a]aresample=44100,aformat=channel_layouts=stereo,atrim=duration=2.5,asetpts=PTS-STARTPTS,volume={c['gain']},adelay={delay}:all=1[s{i}]")
         labels.append(f"[s{i}]")
     filters.append("".join(labels)+f"amix=inputs={len(labels)}:duration=first:normalize=0,alimiter=limit=0.85:level=0[out]")

@@ -1,0 +1,11 @@
+# Staging CI only. Populate the ignored wheelhouse from a trusted package mirror.
+x-offline: &offline
+  build:
+    context: .
+    args:
+      TSU_OFFLINE_WHEELS: "true"
+services:
+  catalogue: *offline
+  worker: *offline
+  bot: *offline
+  studio: *offline

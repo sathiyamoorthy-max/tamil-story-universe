@@ -1,4 +1,5 @@
 import unittest,sqlite3
+from unittest.mock import patch
 from store import init,allowed,claim_daily
 from rewards import balance,redeem,claim_promo,promo_digest
 
@@ -24,3 +25,35 @@ class RewardTests(unittest.TestCase):
         self.assertEqual(claim_promo(self.db,1,code,100),self.sid)
         with self.assertRaises(ValueError): claim_promo(self.db,2,code,101)
         with self.assertRaises(ValueError): claim_promo(self.db,1,code,101)
+
+    @patch.dict("os.environ",OWNER_TELEGRAM_ID="10",TRIALS_ENABLED="true",PROMOS_ENABLED="true")
+    def test_trial_gift_and_customer_gates(self):
+        from rewards import manage_promotion,claim_trial
+        from customer_experience import catalogue
+        from owner_controls import block
+        from website import metrics
+        db,sid=self.db,self.sid
+        def entry():
+            return next(r for r in catalogue(db,1,False) if r["id"]==sid)
+        offer=dict(operation="trial",days=2,story=sid)
+        with self.assertRaises(ValueError):manage_promotion(db,11,offer)
+        with self.assertRaises(ValueError):manage_promotion(db,10,dict(offer,days=8))
+        manage_promotion(db,10,offer)
+        self.assertEqual(entry()["trial_days"],2)
+        block(db,10,sid,1,True,"suspended")
+        with self.assertRaises(ValueError):claim_trial(db,1,sid)
+        block(db,10,sid,1,False,"restored")
+        claim_trial(db,1,sid)
+        self.assertTrue(entry()["unlocked"])
+        self.assertIsNotNone(entry()["expires_at"])
+        with db:db.execute("UPDATE grants SET expires=0")
+        self.assertIsNone(entry()["trial_days"])
+        with self.assertRaises(ValueError):claim_trial(db,1,sid)
+        gift=manage_promotion(db,10,dict(offer,operation="gift"))
+        manage_promotion(db,10,dict(operation="cancel_gift",id=gift["id"]))
+        with self.assertRaises(ValueError):claim_promo(db,1,gift["code"])
+        gift=manage_promotion(db,10,dict(offer,operation="gift"))
+        self.assertEqual(claim_promo(db,1,gift["code"]),sid)
+        with self.assertRaises(ValueError):claim_promo(db,2,gift["code"])
+        with self.assertRaises(ValueError):manage_promotion(db,10,dict(operation="cancel_gift",id=gift["id"]))
+        self.assertEqual(metrics(db)["approved_inr"],0)

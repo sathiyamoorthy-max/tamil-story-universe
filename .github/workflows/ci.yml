@@ -10,10 +10,28 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core
       - run: pip install -r requirements.txt
+      - name: Confirm availability of binary wheels for ARM64
+        run: >-
+          python -m pip download --only-binary=:all: --platform manylinux2014_aarch64
+          --platform manylinux_2_28_aarch64 --platform manylinux_2_34_aarch64
+          --python-version 312 --implementation cp --abi cp312
+          -d "$RUNNER_TEMP/arm64-wheels" -r requirements.txt
       - run: python -m compileall -q .
       - run: python -m unittest -v
-      - run: bash -n run_all.sh update_all.sh enable_updates.sh smoke_test.sh
+      - name: Verify optional history reader separately with local Telegram types
+        run: |
+          python -m pip install --target "$RUNNER_TEMP/reader" 'Telethon==1.42.0'
+          PYTHONPATH="$RUNNER_TEMP/reader" python tests/history_contract.py
+      - run: python tests/encrypted_recovery.py
+      - run: node --check commerce.js && node --check website.js
+      - run: python tests/media_matrix.py --lite
+      - run: bash tests/stage_config.sh
+      - run: |
+          for script in run_all.sh update_all.sh enable_updates.sh smoke_test.sh diagnose.sh termux_stage.sh tests/stage_config.sh; do
+            bash -n "$script"
+          done
 
   docker-smoke:
     runs-on: ubuntu-latest
@@ -21,9 +39,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash smoke_test.sh
+      - run: docker build --file Dockerfile.staging --tag tsu-lite-ci:app .
+      - run: bash tests/stage_smoke.sh tsu-lite-ci:app
 
   oracle-deploy:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      vars.TSU_LEGACY_DEPLOY_ENABLED == 'true' &&
+      vars.TSU_PRODUCTION_ENABLED == 'true' &&
+      vars.TSU_STAGED_SHA == github.sha && vars.TSU_APPROVED_SHA == github.sha
+    environment: approved-production
     needs: [test, docker-smoke]
     runs-on: [self-hosted, Linux, ARM64, tsu-oracle]
     timeout-minutes: 40
@@ -36,5 +61,7 @@ jobs:
           persist-credentials: false
       - name: Deploy exact tested main revision
         env:
+          TSU_STAGED_SHA: ${{ vars.TSU_STAGED_SHA }}
+          TSU_APPROVED_SHA: ${{ vars.TSU_APPROVED_SHA }}
           TSU_DEPLOY_ROOT: /home/ubuntu/tamil-story-universe
         run: bash "$GITHUB_WORKSPACE/update_all.sh" "$GITHUB_SHA"

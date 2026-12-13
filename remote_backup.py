@@ -1,5 +1,6 @@
 """Independent checksum-verified Telegram audio and video backup blobs."""
-import hashlib,os,re,tempfile
+import hashlib,os,re,tempfile,shutil
+import gateway
 from pathlib import Path
 def remote_rows(db):
     rows=[]
@@ -22,16 +23,24 @@ def checked_blob(root,sha):
     if p.is_symlink() or not p.is_file() or blob_digest(p)!=sha:raise ValueError("Remote backup blob missing or corrupted")
     return p
 def backup_remote(rows,root,download):
+    from media_cache import telegram_only
+    if telegram_only():
+        raise ValueError("Permanent media copies disabled by Telegram-only storage")
     root=Path(root);root.mkdir(mode=0o700,exist_ok=True)
     if root.is_symlink():raise ValueError("Remote backup directory must not be a symlink")
     for _,_,_,sha,fid in rows:
         out=root/(sha+".bin")
         if out.exists() or out.is_symlink():checked_blob(root,sha);continue
         data=download(fid)
-        if not isinstance(data,bytes) or not data or hashlib.sha256(data).hexdigest()!=sha:raise ValueError("Remote media checksum mismatch")
+        if not isinstance(data,(bytes,Path)) or not data or gateway.digest(data)!=sha:raise ValueError("Remote media checksum mismatch")
         fd,name=tempfile.mkstemp(prefix=".blob-",dir=root)
         try:
-            with os.fdopen(fd,"wb") as f:f.write(data);f.flush();os.fsync(f.fileno())
+            with os.fdopen(fd,"wb") as f:
+                if isinstance(data,Path):
+                    with data.open("rb") as src:shutil.copyfileobj(src,f,1024*1024)
+                else:f.write(data)
+                f.flush();os.fsync(f.fileno())
+            if blob_digest(Path(name))!=sha:raise ValueError("Remote copy changed")
             os.replace(name,out)
         finally:Path(name).unlink(missing_ok=True)
     return len(rows)

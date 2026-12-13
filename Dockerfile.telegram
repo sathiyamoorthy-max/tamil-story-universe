@@ -1,0 +1,20 @@
+# Official tdlib/telegram-bot-api 10.5 including the pinned TDLib submodule.
+FROM debian:bookworm-slim AS builder
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates git build-essential cmake gperf libssl-dev zlib1g-dev
+WORKDIR /build
+RUN git init . && git remote add origin https://github.com/tdlib/telegram-bot-api.git && \
+    git fetch --depth 1 origin 5df614c91dab8662cfbb24a501ec89949fdcfebb && \
+    git checkout --detach FETCH_HEAD && \
+    git submodule update --init --recursive --depth 1 && \
+    cmake -S . -B out -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/telegram && \
+    cmake --build out --target install --parallel 2
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libssl3 libstdc++6 zlib1g && \
+    useradd -u 10001 -r telegram && install -d -o 10001 -m 0700 /tg-state /tg-files
+COPY --from=builder /opt/telegram/bin/telegram-bot-api /usr/local/bin/
+USER telegram
+WORKDIR /tg-state
+RUN telegram-bot-api --help 2>&1 | grep -q -- '--files-dir'
+ENTRYPOINT ["telegram-bot-api"]

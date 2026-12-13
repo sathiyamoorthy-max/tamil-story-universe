@@ -14,6 +14,7 @@ def connect(path):
 def init(db):
     db.executescript("""
     PRAGMA journal_mode=WAL;
+    CREATE TABLE IF NOT EXISTS media_alerts(id INTEGER PRIMARY KEY CHECK(id=1),state TEXT NOT NULL,sent INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS stories(id TEXT PRIMARY KEY,title TEXT NOT NULL,kind TEXT NOT NULL,plan TEXT NOT NULL,price INTEGER NOT NULL,licensed INTEGER NOT NULL DEFAULT 0,author TEXT,studio TEXT,genre TEXT);
     CREATE TABLE IF NOT EXISTS episodes(story_id TEXT REFERENCES stories(id),number INTEGER CHECK(number>0),digest TEXT UNIQUE NOT NULL,path TEXT NOT NULL,PRIMARY KEY(story_id,number));
     CREATE TABLE IF NOT EXISTS grants(user_id INTEGER,story_id TEXT,expires INTEGER,charge TEXT UNIQUE NOT NULL,revoked INTEGER DEFAULT 0);
@@ -43,6 +44,8 @@ def init(db):
     for s in json.loads(Path(__file__).with_name("catalogue.json").read_text())["stories"]:
         sid=hashlib.sha256(s["title"].casefold().encode()).hexdigest()[:20]
         db.execute("INSERT OR IGNORE INTO stories(id,title,kind,plan,price) VALUES(?,?,?,?,?)",(sid,s["title"],s["type"],s["plan"],s["price"]))
+    from rewards import init_promotions
+    init_promotions(db)
     from email_auth import init_email
     init_email(db)
     from sms_auth import init_sms
@@ -53,6 +56,12 @@ def init(db):
     init_recurring(db)
     from telegram_vault import init_vault
     init_vault(db)
+    import campaigns
+    campaigns.init(db)
+    import webshop
+    webshop.init(db)
+    import manual_upi
+    manual_upi.init(db)
     from chat_library import init_chat
     init_chat(db)
     from renewal_ledger import init_ledger
@@ -67,25 +76,49 @@ def init(db):
     init_media(db)
     from customer_experience import init_customer
     init_customer(db)
+    import dealers, media_passes, upstream_watch, cover_art
+    cover_art.init(db)
+    dealers.init(db)
+    import channel_sync
+    channel_sync.init(db)
+    media_passes.init(db)
+    upstream_watch.init(db)
     from release_services import init_release
     init_release(db)
     from local_assistant import init_ai
     init_ai(db)
     db.commit()
 
+ENTITLED_STORIES = """
+    FROM stories s JOIN grants g ON (g.story_id=s.id OR EXISTS(
+        SELECT 1 FROM media_scopes m WHERE m.scope=g.story_id AND m.sid=s.id) OR g.story_id='*' OR EXISTS(
+        SELECT 1 FROM combo_grant_items i WHERE i.charge=g.charge AND i.story_id=s.id))
+    LEFT JOIN story_controls c ON c.story_id=s.id
+    WHERE g.user_id=? AND g.revoked=0 AND (g.expires IS NULL OR g.expires>?)
+      AND s.licensed=1 AND COALESCE(c.playback,1)=1
+      AND NOT EXISTS(SELECT 1 FROM story_user_blocks b WHERE b.story_id=s.id AND b.user_id=g.user_id)
+"""
+
 def allowed(db,user,story,now=None):
     now=int(time.time()) if now is None else now
-    from owner_controls import playback_open
-    if not playback_open(db,user,story):return False
-    return bool(db.execute("""SELECT 1 FROM stories s JOIN grants g ON (g.story_id=s.id OR g.story_id='*' OR EXISTS(SELECT 1 FROM combo_grant_items i WHERE i.charge=g.charge AND i.story_id=s.id))
-        WHERE s.id=? AND s.licensed=1 AND g.user_id=? AND g.revoked=0 AND (g.expires IS NULL OR g.expires>?)""",(story,user,now)).fetchone())
+    return bool(db.execute("SELECT 1 "+ENTITLED_STORIES+" AND s.id=? LIMIT 1",(user,now,story)).fetchone())
+
+def access_expiries(db,user,now=None):
+    now=int(time.time()) if now is None else now
+    return dict(db.execute("""
+        SELECT s.id,CASE WHEN COUNT(*)=COUNT(g.expires) THEN MAX(g.expires) END
+        """+ENTITLED_STORIES+" GROUP BY s.id",(user,now)))
+
+def entitled_story_ids(db,user,now=None):
+    now=int(time.time()) if now is None else now
+    return {row[0] for row in db.execute("SELECT DISTINCT s.id "+ENTITLED_STORIES,(user,now))}
 
 def settle(db,order,user,stars,charge,now=None):
     now=int(time.time()) if now is None else now
     with db:
         db.execute("BEGIN IMMEDIATE")
         row=db.execute("SELECT * FROM orders WHERE id=? AND user_id=? AND stars=?",(order,user,stars)).fetchone()
-        if not row: return False
+        if not row or db.execute("SELECT 1 FROM media_quotes WHERE order_id=? AND channel='stars'",(order,)).fetchone(): return False
         if db.execute("SELECT 1 FROM refunds WHERE charge=?",(charge,)).fetchone(): return False
         if row["paid"]:
             return bool(db.execute("SELECT 1 FROM grants WHERE charge=? AND user_id=? AND story_id=?",(charge,user,row["story_id"])).fetchone())
@@ -111,11 +144,16 @@ def refund(db,charge,user):
         if existing and existing[0]!=user:return
         db.execute("INSERT OR IGNORE INTO refunds VALUES(?,?)",(charge,user))
         db.execute("UPDATE grants SET revoked=1 WHERE charge=? AND user_id=?",(charge,user))
+        db.execute("UPDATE payment_review SET state='refunded' WHERE charge=? AND user_id=?",(charge,user))
         if existing:
             from renewal_ledger import reconcile
             reconcile(db,user,existing[1])
 
 def claim_daily(db,user,day):
+    from telegram_panels import enabled
+    if not enabled(db,"daily"):
+        from rewards import balance
+        return balance(db,user)
     with db:
         db.execute("INSERT OR IGNORE INTO checkins VALUES(?,?,?)",(user,day,5))
         from rewards import balance

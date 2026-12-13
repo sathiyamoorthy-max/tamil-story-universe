@@ -1,6 +1,27 @@
 """Owner-controlled staff permissions and global offers, persisted in SQLite."""
 import os,json,re,hashlib
-PLANS={"weekly":7,"monthly":30,"lifetime":0}
+PLANS={"weekly":7,"monthly":30,"yearly":365,"lifetime":0}
+MONTHLY_DAYS=(28,29,30,31)
+DURATIONS=(0,7,*MONTHLY_DAYS,365)
+
+
+def duration(db,plan):
+    if plan!="monthly":return PLANS[plan]
+    row=db.execute("SELECT value FROM owner_settings WHERE key='monthly_days'").fetchone()
+    days=int(row[0]) if row else 30
+    if days not in MONTHLY_DAYS:raise ValueError("Invalid monthly term")
+    return days
+
+
+def set_monthly(db,actor,days):
+    from owner_controls import owner,audit
+    owner(actor)
+    if type(days)!=int or days not in MONTHLY_DAYS:raise ValueError("Use 28–31 days")
+    with db:
+        db.execute("INSERT OR REPLACE INTO owner_settings VALUES('monthly_days',?)",(str(days),))
+        audit(db,actor,"new_monthly_terms","monthly",{"days":days})
+
+
 PERMISSIONS=("review","pricing","reports")
 def init_business(db):
     db.executescript("""
@@ -31,8 +52,13 @@ def set_staff(db,actor,uid,permissions):
     with db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("INSERT INTO staff_permissions VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET review=excluded.review,pricing=excluded.pricing,reports=excluded.reports",(uid,*(int(permissions[p]) for p in PERMISSIONS)))
+        if not permissions["pricing"]:
+            db.execute("DELETE FROM price_proposals WHERE proposer=?",(uid,))
         if not permissions["review"]:
             db.execute("UPDATE payment_review SET admin_by=NULL,owner_by=NULL WHERE state='pending' AND admin_by=?",(uid,))
+            db.execute("UPDATE web_orders SET admin=NULL,state='pending' WHERE state='verified' AND admin=?",(uid,))
+            db.execute("UPDATE web_orders SET admin=NULL,state='submitted' WHERE state='bank_checked' AND admin=?",(uid,))
+            db.execute("DELETE FROM upi_views WHERE actor=?",(uid,))
         audit(db,actor,"staff_permissions",str(uid),permissions)
 def staff_list(db,actor):
     if actor!=bootstrap()[0] or actor is None:raise ValueError("Owner only")
@@ -65,7 +91,7 @@ def checkout_valid(db,order):
     if not row:return False
     scope=row[1];days=30 if row[3]==-1 else row[3]
     if scope=="*":
-        plan=next((p for p,d in PLANS.items() if d==days),None)
+        plan="monthly" if days in MONTHLY_DAYS else next((p for p,d in PLANS.items() if d==days),None)
         if not db.execute("SELECT 1 FROM global_offers WHERE kind='all' AND key=?",(plan,)).fetchone():return True
         o=offers(db,"all").get(plan)
         return bool(o and o["enabled"] and o["stars"]==row[2])
@@ -76,7 +102,7 @@ def checkout_valid(db,order):
         if not db.execute("SELECT 1 FROM global_offers WHERE kind='combo' AND key=?",(key,)).fetchone():return True
         o=offers(db,"combo").get(key)
         ids=[x[0] for x in db.execute("SELECT story_id FROM combo_order_items WHERE order_id=?",(order,))]
-        return bool(o and o["enabled"] and o["stars"]==row[2] and PLANS[o["plan"]]==days and sorted(o["stories"])==sorted(ids))
+        return bool(o and o["enabled"] and o["stars"]==row[2] and (days in MONTHLY_DAYS if o["plan"]=="monthly" else PLANS[o["plan"]]==days) and sorted(o["stories"])==sorted(ids))
     return True
 def audit_rows(db,actor):
     if actor!=bootstrap()[0] or actor is None:raise ValueError("Owner only")

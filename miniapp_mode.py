@@ -1,7 +1,17 @@
-"""Optional Mini App: chat-only mode never exposes media attachments."""
+"""Explicit native delivery never silently follows a broken Mini App URL."""
 import os
 from urllib.parse import urlsplit
+def bot_only(env=None):
+    env = os.environ if env is None else env
+    mode = env.get("TSU_RELEASE_MODE","optional")
+    if mode not in ("optional","web","bot-only"):
+        raise ValueError("Unknown TSU_RELEASE_MODE")
+    return mode=="bot-only"
+
+
 def miniapp_url():
+    if bot_only():
+        return None
     raw=os.getenv("MINIAPP_URL","").strip()
     try:
         u=urlsplit(raw)

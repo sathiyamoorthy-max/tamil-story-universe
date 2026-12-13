@@ -93,6 +93,9 @@ def apply(db,feed,publisher,key,host,token,media_root,download=None,limit=10,now
             db.execute("INSERT INTO publisher_import_log VALUES(?,?,?,?,?,?) ON CONFLICT(story_id,number,digest) DO UPDATE SET state=excluded.state,attempts=excluded.attempts,next_retry=excluded.next_retry",(sid,n,sha,state,count,retry))
     return {"catalogue":len(records),"attempted":attempts}
 def tick(db,root):
+    from media_cache import telegram_only
+    if telegram_only():
+        raise ValueError("Permanent media copies disabled by Telegram-only storage")
     if os.getenv("PUBLISHER_SYNC_ENABLED","false")!="true" or os.getenv("AUTHORIZED_SOURCE_ENABLED","false")!="true":return
     url=os.environ["PUBLISHER_FEED_URL"];publisher=os.environ["PUBLISHER_ID"];key=os.environ["SOURCE_MANIFEST_KEY"]
     host=host_of(url);token=os.getenv("PUBLISHER_FEED_TOKEN","")

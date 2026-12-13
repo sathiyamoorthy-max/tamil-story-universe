@@ -9,7 +9,8 @@ def graph(account,edge,params,token,env):
     if not re.fullmatch(r"v[0-9]{1,3}\.0",version) or not str(account).isdigit() or edge not in ("feed","media","media_publish"):
         raise ValueError("Invalid Graph API configuration")
     req=urllib.request.Request("https://graph.facebook.com/"+version+"/"+str(account)+"/"+edge,data=urllib.parse.urlencode(params).encode(),headers={"Authorization":"Bearer "+token,"Content-Type":"application/x-www-form-urlencoded"})
-    with urllib.request.urlopen(req,timeout=30) as r:
+    from gateway import request
+    with request(req,timeout=30) as r:
         data=json.loads(r.read(200000))
     if data.get("error") or not str(data.get("id","")).strip(): raise ValueError("Graph API did not confirm result")
     return data["id"]

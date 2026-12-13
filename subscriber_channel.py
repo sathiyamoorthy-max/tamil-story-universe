@@ -1,6 +1,7 @@
 """Optional dedicated subscriber announcement channel and opt-in renewal reminders.
 The channel must contain announcements only, not protected media.
 """
+import gateway
 import hashlib,os,time,json,urllib.request,logging
 LOG=logging.getLogger(__name__)
 
@@ -63,7 +64,7 @@ def reminders(db,call,now=None):
     now=int(time.time()) if now is None else now
     rows=db.execute("""SELECT g.user_id,g.story_id,MAX(g.expires) expiry
         FROM grants g JOIN renewal_preferences p ON p.user_id=g.user_id AND p.enabled=1
-        WHERE g.revoked=0 AND (g.expires IS NULL OR g.expires>?)
+        WHERE g.user_id<4503599627370496 AND g.revoked=0 AND (g.expires IS NULL OR g.expires>?)
         GROUP BY g.user_id,g.story_id
         HAVING COUNT(*)=COUNT(g.expires) AND MAX(g.expires)<=?
         ORDER BY expiry LIMIT 500""",(now,now+3*86400)).fetchall()
@@ -76,7 +77,7 @@ def reminders(db,call,now=None):
         except Exception:LOG.warning("Renewal reminder unconfirmed")
 def telegram_call(method,**data):
     token=os.environ["TELEGRAM_BOT_TOKEN"]
-    req=urllib.request.Request("https://api.telegram.org/bot"+token+"/"+method,data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
-    with urllib.request.urlopen(req,timeout=15) as r:obj=json.load(r)
+    req=urllib.request.Request(gateway.base()+"/bot"+token+"/"+method,data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
+    with gateway.request(req,timeout=15) as r:obj=json.load(r)
     if not obj.get("ok"):raise RuntimeError("Telegram operation rejected")
     return obj["result"]

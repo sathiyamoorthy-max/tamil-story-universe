@@ -10,6 +10,9 @@ def digest(path):
     with path.open("rb") as f: return hashlib.file_digest(f,"sha256").hexdigest()
 
 def backup(db_path,media_root,destination,include_remote=False,download=None):
+    from media_cache import telegram_only
+    if telegram_only() and include_remote:
+        raise ValueError("Permanent media copies disabled by Telegram-only storage")
     source=Path(db_path).resolve();media=Path(media_root).resolve();dest=Path(destination).resolve()
     if dest==source.parent or dest.is_relative_to(source.parent) or dest.is_relative_to(media): raise ValueError("Use a separate backup directory")
     if not dest.is_dir() or not source.is_file(): raise ValueError("Backup destination or database unavailable")
@@ -21,6 +24,7 @@ def backup(db_path,media_root,destination,include_remote=False,download=None):
         from remote_backup import remote_rows,backup_remote
         with sqlite3.connect(snap/"store.db") as target:
             if target.execute("PRAGMA integrity_check").fetchone()[0]!="ok": raise ValueError("Database integrity check failed")
+            if target.execute("PRAGMA foreign_key_check").fetchone():raise ValueError("Broken database relationships")
             rows=target.execute("SELECT e.path,e.digest,t.file_id FROM episodes e LEFT JOIN telegram_audio t ON t.story_id=e.story_id AND t.number=e.number").fetchall()
             remote_items=remote_rows(target)
         blob=dest/"media";blob.mkdir(exist_ok=True)
@@ -30,6 +34,8 @@ def backup(db_path,media_root,destination,include_remote=False,download=None):
             if rel=="telegram:"+expected:
                 if not file_id: raise ValueError("Vault reference missing")
                 remote+=1;continue
+            if telegram_only():
+                raise ValueError("Legacy audio requires a separate migration review")
             src=(media/rel).resolve()
             if not src.is_relative_to(media) or not src.is_file(): raise ValueError("Missing audio")
             out=blob/(expected+".mp3")

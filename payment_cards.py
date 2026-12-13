@@ -44,7 +44,10 @@ def callback(db,q,call):
 def plan(db,uid,call):
     rows,pending,held=review.my_plan(db,uid)
     lines=["📚 My Plan"]
-    lines.extend(str(x["title"])+" — "+format_time(x["expires"]) for x in rows)
+    import time
+    now=int(time.time())
+    lines.extend(str(x["title"])+" — "+format_time(x["expires"])+
+                 (f" · {(x['expires']-now+86399)//86400} நாட்கள்" if x["expires"] else "") for x in rows)
     if not rows:lines.append("No active purchases")
     lines.extend([f"Pending reviews: {pending}",f"On hold: {held}"])
     call("sendMessage",chat_id=uid,text="\n".join(lines)[:4000],protect_content=protect_for(uid),reply_markup={"inline_keyboard":[[{"text":"🧾 Payments","callback_data":"nav:orders"},{"text":"🏠 Home","callback_data":"nav:home"}]]})

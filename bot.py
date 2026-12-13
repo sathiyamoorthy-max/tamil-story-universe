@@ -1,4 +1,5 @@
 """Telegram long-polling storefront. Stars prices explicitly configured by operator."""
+import gateway
 import os,json,time,uuid,urllib.request
 from pathlib import Path
 from store import connect,init,settle,refund,allowed
@@ -7,6 +8,7 @@ from subscriber_channel import invite,join
 import recurring
 import chat_library
 import native_menu
+import native_delivery
 import bot_heartbeat
 import payment_review as review
 import payment_cards
@@ -14,15 +16,15 @@ import owner_controls as controls
 import business_controls as business
 from telegram_vault import enqueue as vault_enqueue
 TOKEN=os.environ["TELEGRAM_BOT_TOKEN"]
-from miniapp_mode import miniapp_url
+from miniapp_mode import miniapp_url,bot_only
 URL=miniapp_url()
 DB=os.getenv("STORY_DB","data/store.db")
-LIVE=os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true"
+LIVE=not bot_only() and os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true"
 RECURRING=False # New automatic renewals disabled while two-person review is required.
 CALENDAR=False # Rolling passes, never calendar-month cutoff.
 MONTH_DAYS=30
 MONTH_LABEL="30 days"
-PLAN_DAYS={"weekly":7,"monthly":30,"lifetime":0}
+PLAN_DAYS=business.PLANS
 def plan_label(days):return "Lifetime" if days==0 else str(days)+" days"
 PRICES=json.loads(os.getenv("STAR_PRICES_JSON","{}"))
 ALL_PRICES=json.loads(os.getenv("ALL_PLAN_STARS_JSON","{}"))
@@ -30,9 +32,11 @@ COMBOS=json.loads(os.getenv("COMBO_OFFERS_JSON","{}"))
 from chat_protection import outgoing,protect_for
 
 def call(method,**data):
+    if bot_only() and method in ("sendInvoice","createInvoiceLink","refundStarPayment"):
+        raise ValueError("Native checkout disabled")
     data=outgoing(method,data)
-    req=urllib.request.Request("https://api.telegram.org/bot"+TOKEN+"/"+method,data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
-    with urllib.request.urlopen(req,timeout=40) as r: result=json.load(r)
+    req=urllib.request.Request(gateway.base()+"/bot"+TOKEN+"/"+method,data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
+    with gateway.request(req,timeout=40) as r: result=json.load(r)
     if not result["ok"]: raise RuntimeError(method)
     return result["result"]
 def offer_callback(c,q):
@@ -40,7 +44,7 @@ def offer_callback(c,q):
     data=q.get("data","")
     if not isinstance(data,str) or not data.startswith("offer:"):return False
     uid=q.get("from",{}).get("id");chat=q.get("message",{}).get("chat",{})
-    m=re.fullmatch(r"offer:([A-Za-z0-9_-]{1,40}):(weekly|monthly|lifetime):([0-9]{1,6})",data)
+    m=re.fullmatch(r"offer:([A-Za-z0-9_-]{1,40}):(weekly|monthly|yearly|lifetime):([0-9]{1,6})",data)
     if not m or chat.get("type")!="private" or chat.get("id")!=uid or not controls.payments_open(c,LIVE and bool(miniapp_url())):
         call("answerCallbackQuery",callback_query_id=q["id"],text="Offer unavailable");return True
     try:order,stars,days=review.create(c,uid,m[1],m[2],expected_stars=int(m[3]))
@@ -51,12 +55,16 @@ def offer_callback(c,q):
     return True
 def handle(u,c):
     if "callback_query" in u:
+        if native_delivery.callback(c,u["callback_query"],call):return
         if native_menu.callback(c,u["callback_query"],call):return
         if offer_callback(c,u["callback_query"]):return
         if not payment_cards.callback(c,u["callback_query"],call):chat_library.callback(c,u["callback_query"],call)
         return
     if "channel_post" in u:
-        vault_enqueue(c,u["channel_post"]);return
+        import channel_sync
+        if not channel_sync.live(c,u["channel_post"]):
+            vault_enqueue(c,u["channel_post"])
+        return
     if "chat_join_request" in u:
         join(c,u["chat_join_request"],call);return
     if "pre_checkout_query" in u:
@@ -73,10 +81,11 @@ def handle(u,c):
     m=u.get("message",{})
     if m.get("chat",{}).get("type")!="private": return
     uid=m["from"]["id"]; chat=m["chat"]["id"]
+    if type(uid)!=int or uid<=0 or uid!=chat:return
     if "refunded_payment" in m:
         p=m["refunded_payment"]
         if p["currency"]=="XTR":
-            refund(c,p["telegram_payment_charge_id"],uid);review.refunded(c,p["telegram_payment_charge_id"],uid)
+            refund(c,p["telegram_payment_charge_id"],uid)
         return
     if "successful_payment" in m:
         p=m["successful_payment"]
@@ -95,7 +104,7 @@ def handle(u,c):
     text=m["text"].split()
     if text and text[0]=="/start" and len(text)==2 and text[1].startswith("ref_"):
         raw=text[1][4:]
-        if raw.isdecimal() and len(raw)<=16 and int(raw)!=uid and not c.execute("SELECT 1 FROM orders WHERE user_id=?",(uid,)).fetchone():
+        if native_menu.telegram_panels.enabled(c,"referrals") and raw.isdecimal() and len(raw)<=16 and 0<int(raw)<2**52 and int(raw)!=uid and not c.execute("SELECT 1 FROM orders WHERE user_id=?",(uid,)).fetchone():
             with c: c.execute("INSERT OR IGNORE INTO referrals VALUES(?,?)",(uid,int(raw)))
     if text and text[0]=="/whoami":
         role=review.role(uid,c) or "customer"
@@ -107,7 +116,9 @@ def handle(u,c):
     if text and text[0]=="/myplan":
         payment_cards.plan(c,uid,call);return
     if text and text[0]=="/setpackage" and len(text)==5:
-        try:review.set_package(c,uid,text[1],text[2],int(text[3]),int(text[4]));answer="Package saved."
+        try:
+            result=review.set_package(c,uid,text[1],text[2],int(text[3]),int(text[4]))
+            answer="Package saved." if result=="published" else "Price proposed for owner review."
         except ValueError as e:answer=str(e)
         call("sendMessage",chat_id=chat,text=answer);return
     if text and text[0]=="/payments":
@@ -129,7 +140,7 @@ def handle(u,c):
         except ValueError as e:call("sendMessage",chat_id=chat,text=str(e));return
         call("sendInvoice",chat_id=chat,title="Story Universe package",description=plan_label(days)+"; access after two-person review",payload=order,currency="XTR",provider_token="",prices=[{"label":"Story access","amount":stars}],start_parameter="package")
         return
-    if chat_library.message(c,uid,chat,m.get("text",""),call): return
+    if chat_library.message(c,uid,chat,m.get("text",""),call,request_id=m.get("message_id")): return
     if text and text[0]=="/referral":
         name=call("getMe")["username"]
         call("sendMessage",chat_id=chat,text="Your referral link: https://t.me/"+name+"?start=ref_"+str(uid));return
@@ -141,8 +152,8 @@ def handle(u,c):
         if CALENDAR and plan=="monthly" and c.execute("SELECT 1 FROM grants WHERE user_id=? AND story_id='*' AND revoked=0 AND (expires IS NULL OR expires>?)",(uid,int(time.time()))).fetchone():
             call("sendMessage",chat_id=chat,text="You already have an active all-story pass.");return
         order=uuid.uuid4().hex
-        with c: c.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,"*",stars,PLAN_DAYS[plan]))
-        call("sendInvoice",chat_id=chat,title="All Stories "+plan,description="Access to eligible licensed stories; "+plan_label(PLAN_DAYS[plan]),payload=order,currency="XTR",provider_token="",prices=[{"label":"All-story access","amount":stars}])
+        with c: c.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,"*",stars,business.duration(c,plan)))
+        call("sendInvoice",chat_id=chat,title="All Stories "+plan,description="Access to eligible licensed stories; "+plan_label(business.duration(c,plan)),payload=order,currency="XTR",provider_token="",prices=[{"label":"All-story access","amount":stars}])
     elif text and text[0]=="/combos":
         active={k:v for k,v in business.offers(c,"combo").items() if v["enabled"]}
         call("sendMessage",chat_id=chat,text=("Combo offers:\n"+"\n".join("/combo "+k+" — "+str(v["stars"])+" Stars" for k,v in active.items()))[:4000] if controls.payments_open(c,LIVE and bool(miniapp_url())) and active else "No combo offers enabled.")
@@ -153,8 +164,9 @@ def handle(u,c):
         try: order,stars,plan=create_order(c,uid,text[1],offer if offer.get("enabled") else None,MONTH_DAYS)
         except ValueError:
             call("sendMessage",chat_id=chat,text="Combo unavailable.");return
-        call("sendInvoice",chat_id=chat,title=("Combo "+text[1])[:32],description="Selected licensed stories; "+plan_label(PLAN_DAYS[plan]),payload=order,currency="XTR",provider_token="",prices=[{"label":"Combo access","amount":stars}])
+        call("sendInvoice",chat_id=chat,title=("Combo "+text[1])[:32],description="Selected licensed stories; "+plan_label(business.duration(c,plan)),payload=order,currency="XTR",provider_token="",prices=[{"label":"Combo access","amount":stars}])
     elif text and text[0]=="/buy" and len(text)==2:
+        if bot_only():call("sendMessage",chat_id=chat,text="Payments disabled. /myplan");return
         offers=review.packages(c,text[1])
         if offers:
             call("sendMessage",chat_id=chat,text="\n".join(x["plan"]+" — "+str(x["stars"])+" Stars: /package "+text[1]+" "+x["plan"] for x in offers));return
@@ -167,8 +179,8 @@ def handle(u,c):
         if CALENDAR and s["plan"]=="monthly" and allowed(c,uid,s["id"]):
             call("sendMessage",chat_id=chat,text="You already have access to this story.");return
         order=uuid.uuid4().hex
-        with c:c.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,s["id"],stars,PLAN_DAYS[s["plan"]]))
-        call("sendInvoice",chat_id=chat,title=s["title"][:32],description="Story access; "+plan_label(PLAN_DAYS[s["plan"]]),payload=order,currency="XTR",provider_token="",prices=[{"label":"Story access","amount":stars}])
+        with c:c.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,s["id"],stars,business.duration(c,s["plan"])))
+        call("sendInvoice",chat_id=chat,title=s["title"][:32],description="Story access; "+plan_label(business.duration(c,s["plan"])),payload=order,currency="XTR",provider_token="",prices=[{"label":"Story access","amount":stars}])
     elif text and text[0]=="/subscribe":
         if not RECURRING:
             call("sendMessage",chat_id=chat,text="Recurring subscriptions are not enabled.");return
@@ -214,8 +226,7 @@ def handle(u,c):
     elif text and text[0]=="/paysupport":
         call("sendMessage",chat_id=chat,text="Payment support: @toonworldvsm2")
     elif text and text[0]=="/catalogue":
-        rows=c.execute("SELECT id,title FROM stories WHERE licensed=1").fetchall()
-        call("sendMessage",chat_id=chat,text=("Available offers:\n"+"\n".join(r["title"]+" /buy "+r["id"] for r in rows))[:4000] if rows else "No offers available yet.")
+        chat_library.catalogue(c,uid,chat,call)
     else:
         call("sendMessage",chat_id=chat,text="Command not recognized. Use /menu for the main navigation.",**({"reply_markup":{"inline_keyboard":[[{"text":"Open Story Universe","web_app":{"url":URL}}]]}} if URL else {}))
 if __name__=="__main__":

@@ -1,3 +1,9 @@
+> **PR #2 · 2026-12-12 · Staging only.** Use the [38-section acceptance matrix](ACCEPTANCE.md), [test evidence](TEST_REPORT.md), [provider guide](DEALER_GUIDE.md), [update policy](UPSTREAM_AUDIT.md) and [shared Oracle procedure](ORACLE_STAGING.md) for current status. Earlier entries are historical. Keep main, production deployment and payments on hold. Next external gates are dedicated staging identities, licensed 100/200 MB media, Android/iOS HTTPS playback, encrypted recovery, independent payment verification and release approval.
+
+# 2026-12-12 • current priorities
+
+The [integrated status matrix](PROJECT_STATUS.md) and [open work](TODO.md) supersede the older phase list. Local Bot API, signed drop, web account, hosted checkout, production and campaign adapters now exist. Their external acceptance remains gated.
+
 # P0–P4 master backlog (41 requirements)
 Status: Implemented = code exists, not live verified; Partial = further development needed; Blocked = external setup/permission; Pending = not implemented.
 
@@ -75,4 +81,12 @@ No live commerce is authorized by this checklist. No Pocket FM credential collec
 ## All-in-one media and pricing
 - Code: separate audio/video episodes, MP3/M4A/MP4 vault detection, Mini App video playback and chat video mode; actual Telegram media test pending.
 - Code: series monthly/lifetime packages and genuine Stars receipt queue with two distinct owner/admin approvals; live payment/refund testing pending.
-- Pending: independent website QR checkout with bank reconciliation; no UPI checkout inside Telegram; new recurring plans temporarily disabled under strict verification.
+- Implemented for review. [Independent website QR checkout](MANUAL_UPI.md) uses screenshot and UTR evidence, manual bank matching and dual review. Real bank acceptance remains pending. Telegram checkout uses Stars.
+
+## Consolidated candidate update — 2026-12-11
+
+The master brief and source review have been reconciled into [project status](PROJECT_STATUS.md) and [remaining work](TODO.md). The candidate includes the durable Telegram copy boundary and owner pause/cancel controls, provider-gated Stars refunds, responsive Tamil-first Mini App, manual original drafts, MP3/M4A and private FFmpeg video production. Keep real provider and Oracle validation separate from mocked and synthetic results. Earlier queue, browser and Studio notes above reflect earlier revisions.
+
+## 2026-12-12 checkpoint
+
+See [candidate status](PROJECT_STATUS.md), [remaining P0–P5 work](TODO.md) and [verification](TEST_REPORT.md). Keep customer deployment on hold pending the recorded external checks.

@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+!.env.staging.example
 __pycache__/
 *.pyc
 *.db
@@ -10,3 +11,4 @@ media/
 .last-deployed
 
 .last-deployed.tmp
+wheelhouse/

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ta"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% if detail %}{{ stories[0].title }} · {% endif %}Tamil Story Universe</title>
+<meta name="description" content="{{ (stories[0].description or stories[0].title)[:155] if detail else 'தமிழ் ஒலிக் கதைகள், தொடர்கதைகள் மற்றும் காணொளிகள்.' }}">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#071c22;color:#fff5e5;font:16px/1.65 system-ui,'Noto Sans Tamil',sans-serif}
+main,header,footer{width:min(1110px,92%);margin:auto}header,nav,form,.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,.bar{justify-content:space-between}
+header{padding:24px 0;border-bottom:1px solid #284349}a{color:inherit;text-decoration:none}header>a{font:bold 23px Georgia;letter-spacing:-.6px}
+b,small{color:#efbd72}button,input,.cta{font:inherit;padding:10px 17px;border-radius:10px;border:1px solid #43626a;background:transparent;color:inherit;max-width:100%}
+button,.cta{cursor:pointer}.cta,button[type=submit]{background:#f4c57e;color:#142329;border-color:transparent;font-weight:700}
+.hero{position:relative;isolation:isolate;overflow:hidden;padding:clamp(25px,5vw,62px);margin:28px 0;background:linear-gradient(105deg,#13393c,#163e4e);border-radius:24px}
+svg{position:absolute;right:0;bottom:0;height:100%;width:54%;z-index:-1}
+h1{font-size:clamp(24px,3.25vw,45px);line-height:1.55;margin:15px 0 20px;max-width:64%;overflow-wrap:anywhere}
+p{color:#b6cece;max-width:58ch}h2{font-size:22px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,245px),1fr));gap:18px}
+.grid{margin-top:16px}.story{padding:22px;border-radius:15px;background:#113037;border:1px solid #28484d;display:block;overflow-wrap:anywhere}
+.story:hover,a:focus-visible,button:hover{border-color:#edbf80;color:#edbf80}.story h2{margin:.55em 0;font-size:19px}.story p{margin:6px 0}.story span{color:#97c5c2}
+dialog{background:#12323a;border:1px solid #53767a;border-radius:20px;color:white;width:min(92%,430px);padding:24px}
+dialog::backdrop{background:#02151bd9}dialog input{width:100%}#message{color:#ffd69a}footer{margin-top:54px;padding:20px 0;border-top:1px solid #284349;color:#96b9bc}
+@media(max-width:680px){header{padding:15px 0}nav{font-size:14px}.hero{padding-bottom:135px}svg{height:175px;width:100%;opacity:.85}h1{max-width:100%}input[type=search]{flex:1;min-width:0}.bar form{width:100%}}
+</style></head><body>
+<header><a href="/"><b>☾</b> Tamil Story Universe</a><nav>
+{% if signed %}<a class="cta" href="/web/library">என் நூலகம்</a><button id="logout">வெளியேறு</button>
+{% else %}<button data-auth="login">உள்நுழைய</button>{% if signup %}<button class="cta" data-auth="register">பதிவு செய்க</button>{% endif %}{% endif %}
+</nav></header>
+<main><section class="hero">
+<svg viewBox="0 0 590 330" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+<defs><linearGradient id="moon" x2="0" y2="1"><stop stop-color="#fff2bc"/><stop offset="1" stop-color="#e3a063"/></linearGradient></defs>
+<circle cx="365" cy="152" r="132" fill="#e9b670" opacity=".07"/><circle cx="365" cy="152" r="104" fill="#eed499" opacity=".12"/><circle cx="365" cy="152" r="82" fill="url(#moon)"/>
+<path fill="#376365" d="M0 242Q105 161 202 203T402 185T600 135V330H0"/>
+<path fill="#1b484f" d="M0 262Q135 169 245 221T465 190T600 206V330H0"/>
+<path fill="#0d3139" d="M0 295Q200 220 430 249L600 204V330H0"/>
+<path fill="#081f27" d="M600 330H0Q290 321 451 236L454 198H462V183H470V168H475V154H481V140H486V124H491V111H498L503 99L508 111H516V124H521V140H525V154H531V168H536V183H544V198H554V228L600 237Z"/>
+<path stroke="#f2ba79" stroke-width="3" d="M498 145h9m-11 15h14m-18 16h22m-25 15h27m-14 19v17"/>
+<path fill="none" stroke="#14313c" stroke-width="3" d="M275 118q15 -2 23 8q6 -15 23 -17m14 28q10 -3 16 6q5 -12 17 -12"/>
+</svg>
+<small>தமிழ் கதைகள் &nbsp; / &nbsp; AUDIO &amp; VIDEO</small>
+{% if detail %}<h1>{{ stories[0].title }}</h1><p>{{ stories[0].author or '' }}</p>
+{% if signed %}<a class="cta" href="/web/library?story={{ detail|urlencode }}">நூலகத்தில் திறக்க</a>{% else %}<button data-auth="login">உள்நுழைந்து கேளுங்கள்</button>{% endif %}
+{% else %}<h1>ஒரு குரல்.<br>ஆயிரம் உலகங்கள்.</h1><p>உங்கள் அடுத்த கதையைத் தேர்ந்தெடுங்கள்.</p>{% endif %}
+</section>
+{% if detail %}<p>{{ stories[0].description or '' }}</p><a href="/">← அனைத்துக் கதைகள்</a>
+{% else %}<div class="bar"><h2>கதைத் தொகுப்பு</h2><form action="/"><input name="q" type="search" value="{{ search }}" aria-label="கதை தேடல்" placeholder="கதை, ஆசிரியர், வகை"><button type="submit">தேடுக</button></form></div>{% endif %}
+<section class="grid">{% for s in stories %}<a class="story" href="{{ url_for('browse',sid=s.id) }}">{% if s.cover %}<img src="{{url_for('cover_thumbnail',sid=s.id)}}" alt="" loading="lazy" style="width:112px;display:block;border-radius:8px">{% endif %}<small>{{s.genre or 'தமிழ்'}}</small><h2>{{s.title}}</h2><p>{{s.author or ''}}</p><span>{{s.aud}} ஒலி · {{s.vid}} காணொளி</span></a>{% else %}<p>தற்போது கதைகள் எதுவும் கிடைக்கவில்லை.</p>{% endfor %}</section>
+{% if not detail %}<nav style="margin-top:20px">
+{% if page>1 %}<a href="{{url_for('browse',q=search,page=page-1)}}">← முந்தைய பக்கம்</a>{% endif %}
+{% if more %}<a href="{{url_for('browse',q=search,page=page+1)}}">அடுத்த பக்கம் →</a>{% endif %}
+</nav>{% endif %}
+<dialog id="auth"><form id="verify"><h2 id="heading">மின்னஞ்சல்</h2><input aria-label="Email" autocomplete="email" id="email" required type="email"><input id="code" hidden inputmode="numeric" autocomplete="one-time-code" placeholder="6 இலக்கக் குறியீடு" pattern="[0-9]{6}"><p role="status" id="message"></p><button type="submit">தொடர்க</button><button type="button" id="close">மூடு</button></form></dialog>
+</main><footer>Tamil Story Universe · தமிழ் ஒலிக் கதைகள்</footer><script src="/web/site.js"></script></body></html>
