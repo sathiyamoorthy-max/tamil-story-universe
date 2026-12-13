@@ -154,7 +154,8 @@ def failure(db,row,exc,*,automatic=False):
         if not cur or cur[0]!="queued":return
         db.execute("DELETE FROM intake_retryable WHERE chat=? AND message=?",key)
         from dealers import Waiting
-        if isinstance(exc,Waiting) and db.execute("SELECT 1 FROM dealer_sources WHERE chat=?",(row["chat"],)).fetchone():
+        from provider_hub import source_of
+        if isinstance(exc,Waiting) and db.execute("SELECT 1 FROM dealer_sources WHERE chat=?",(source_of(db,*key),)).fetchone():
             db.execute("INSERT OR IGNORE INTO dealer_waiting VALUES(?,?,?,?,?,?)",(*key,*exc.slot,int(time.time())+3600))
             db.execute("UPDATE telegram_inbox SET state='paused',reason=? WHERE chat=? AND message=?",(str(exc),*key))
             return

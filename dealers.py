@@ -11,6 +11,10 @@ from source_trust import canonical, verify_manifest
 
 def init(db):
     db.executescript("""
+    CREATE TABLE IF NOT EXISTS dealer_scans(
+      sid TEXT, kind TEXT, cursor INTEGER DEFAULT 0, due INTEGER NOT NULL DEFAULT 0,
+      first INTEGER, last INTEGER, gaps INTEGER, held INTEGER, checked INTEGER,
+      PRIMARY KEY(sid,kind));
     CREATE TABLE IF NOT EXISTS dealers(id TEXT PRIMARY KEY, name TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS dealer_sources(
       chat TEXT PRIMARY KEY, dealer TEXT NOT NULL REFERENCES dealers(id),
@@ -30,6 +34,14 @@ def init(db):
       chat TEXT REFERENCES dealer_sources(chat),sid TEXT REFERENCES dealer_editions(sid),
       kind TEXT,number INTEGER,release TEXT,quality INTEGER,complete INTEGER,digest TEXT,
       PRIMARY KEY(chat,sid,kind,number));
+    CREATE TRIGGER IF NOT EXISTS dealer_recheck AFTER INSERT ON dealer_catalogue BEGIN
+        INSERT INTO dealer_scans(sid,kind) VALUES(NEW.sid,NEW.kind)
+        ON CONFLICT(sid,kind) DO UPDATE SET cursor=0,due=0;
+    END;
+    CREATE TRIGGER IF NOT EXISTS dealer_rescan AFTER DELETE ON dealer_catalogue BEGIN
+        UPDATE dealer_scans SET cursor=0,due=0 WHERE sid=OLD.sid AND kind=OLD.kind;
+    END;
+    INSERT OR IGNORE INTO dealer_scans(sid,kind) SELECT DISTINCT sid,kind FROM dealer_catalogue;
     CREATE INDEX IF NOT EXISTS dealer_slots ON dealer_catalogue(sid,kind,number);
     CREATE TABLE IF NOT EXISTS dealer_issues(
       chat TEXT PRIMARY KEY, reason TEXT NOT NULL, created INTEGER NOT NULL);
@@ -309,7 +321,8 @@ def wake(db, now):
             table="episodes" if kind=="audio" else "video_assets"
             stored=db.execute(f"SELECT digest FROM {table} WHERE story_id=? AND number=?",(sid,n)).fetchone()
             try:
-                check(db,chat,sid,kind,n)
+                from provider_hub import source_of
+                check(db,source_of(db,chat,message),sid,kind,n)
                 state,reason="queued",""
             except Waiting:
                 if not stored:
@@ -327,6 +340,9 @@ def check(db, chat, sid, kind, n, digest=None, *, receipt=False):
     src = active(db,chat)
     if not src:
         return
+    if db.execute("SELECT 1 FROM provider_pauses WHERE source=?",(chat,)).fetchone():
+        if digest:raise ValueError("Source paused before copy")
+        raise Waiting(sid,kind,n)
     rows = choices(db,sid,kind,n,n).get(n,[])
     state, chosen = select(rows)
     if not digest and (not rows or (chosen and chosen["chat"]!=chat)):
@@ -351,7 +367,8 @@ def origin(db, row, sid, kind, n):
         if (record["archive"],record["message"]) != (row["chat"],row["message"]):
             raise ValueError("Unresolved export requires archive confirmation")
         return record["source"]
-    return row["chat"]
+    from provider_hub import source_of
+    return source_of(db,row["chat"],row["message"])
 
 
 def dashboard(db, actor):
@@ -383,6 +400,29 @@ def problem(db, chat, reason, auth=False):
         db.execute("INSERT OR IGNORE INTO dealer_notices(chat,event,created) VALUES(?,?,?)",(chat,"review",now))
 
 
+def scan(db,now):
+    """Reconcile bounded windows, including sparse holes. This never downloads by itself."""
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        for sid,kind,cursor in db.execute("""SELECT sid,kind,cursor FROM dealer_scans
+                WHERE due<=? ORDER BY due,sid,kind LIMIT 4""",(now,)).fetchall():
+            first=db.execute("SELECT MIN(number) FROM dealer_catalogue WHERE sid=? AND kind=? AND number>?",
+                             (sid,kind,cursor)).fetchone()[0]
+            if first is None:
+                db.execute("DELETE FROM dealer_scans WHERE sid=? AND kind=?",(sid,kind))
+                continue
+            last=min(first+249,999999)
+            table="episodes" if kind=="audio" else "video_assets"
+            stored=dict(db.execute(f"SELECT number,digest FROM {table} WHERE story_id=? AND number BETWEEN ? AND ?",
+                                   (sid,first,last)))
+            states=[select(rows,stored.get(n))[0] for n,rows in choices(db,sid,kind,first,last).items()]
+            more=db.execute("SELECT 1 FROM dealer_catalogue WHERE sid=? AND kind=? AND number>? LIMIT 1",
+                            (sid,kind,last)).fetchone()
+            db.execute("""UPDATE dealer_scans SET cursor=?,due=?,first=?,last=?,gaps=?,held=?,checked=?
+              WHERE sid=? AND kind=?""",(last if more else 0,now+(60 if more else 900),first,last,
+              states.count("missing"),sum(state not in ("missing","stored") for state in states),now,sid,kind))
+
+
 def tick(db):
     """Optional read-only per-source drop. No bot polling or fetching channel history."""
     import os
@@ -397,6 +437,7 @@ def tick(db):
             if expires<=now:
                 db.execute("UPDATE dealer_sources SET state='expired' WHERE chat=?", (chat,))
                 history(db,chat,event)
+    scan(db,now)
     wake(db,now)
     if os.getenv("DEALER_SYNC_ENABLED") != "true":
         return

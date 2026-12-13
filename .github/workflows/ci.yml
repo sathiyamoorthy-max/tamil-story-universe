@@ -41,6 +41,7 @@ jobs:
   oracle-deploy:
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      vars.TSU_LEGACY_DEPLOY_ENABLED == 'true' &&
       vars.TSU_PRODUCTION_ENABLED == 'true' &&
       vars.TSU_STAGED_SHA == github.sha && vars.TSU_APPROVED_SHA == github.sha
     environment: approved-production

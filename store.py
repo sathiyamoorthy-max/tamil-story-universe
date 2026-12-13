@@ -148,6 +148,10 @@ def refund(db,charge,user):
             reconcile(db,user,existing[1])
 
 def claim_daily(db,user,day):
+    from telegram_panels import enabled
+    if not enabled(db,"daily"):
+        from rewards import balance
+        return balance(db,user)
     with db:
         db.execute("INSERT OR IGNORE INTO checkins VALUES(?,?,?)",(user,day,5))
         from rewards import balance

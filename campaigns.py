@@ -156,7 +156,8 @@ def expiry_warnings(db, env, now):
 
 def tick(db,env=None,dispatch=publish,now=None):
     env=os.environ if env is None else env
-    if env.get("CAMPAIGNS_ENABLED")!="true":return
+    from telegram_panels import enabled
+    if env.get("CAMPAIGNS_ENABLED")!="true" or not enabled(db,"marketing"):return
     now=int(time.time()) if now is None else now
     verified=set(env.get("CAMPAIGN_TESTED","").split(","))-expiry_warnings(db,env,now)
     with db:

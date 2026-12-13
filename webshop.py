@@ -1,4 +1,5 @@
 """Separate hosted INR checkout. No browser assertion or callback grants access."""
+from business_controls import duration as term_days, DURATIONS
 import base64
 import hashlib
 import hmac
@@ -64,7 +65,7 @@ def reserve(db,uid,sid,plan,rupees,now,state):
         raise ValueError("Check your existing order first")
     key=secrets.token_hex(16)
     db.execute("INSERT INTO web_orders(id,user_id,story,days,amount,created,state) VALUES(?,?,?,?,?,?,?)",
-               (key,uid,sid,PLANS[period],rupees*100,now,state))
+               (key,uid,sid,term_days(db,period),rupees*100,now,state))
     media_passes.remember(db,key,"web",sid,scope,period)
     return key
 
@@ -134,7 +135,7 @@ def activate(db,row,charge,now):
     """Called only after both reviews, inside the locked order transaction."""
     uid,sid,days=row["user_id"],row["story"],row["days"]
     if (not db.in_transaction or row["state"] not in ("verified","bank_checked")
-            or days not in PLANS.values() or not active(db,uid,sid)):
+            or days not in DURATIONS or not active(db,uid,sid)):
         raise ValueError("Unavailable scope")
     from media_passes import purchased
     sid=purchased(db,row["id"],"web",sid)

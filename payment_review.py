@@ -1,6 +1,7 @@
 """Owner + independent admin review of genuine Telegram Stars receipts.
 User-provided screenshots and transaction numbers cannot grant access.
 """
+from business_controls import duration as term_days, DURATIONS
 import os,time,uuid
 from business_controls import PLANS
 def init_review(db):
@@ -107,7 +108,7 @@ def create(db,uid,sid,plan,calendar=False,expected_stars=None):
         if expected_stars is not None and amount!=expected_stars:raise ValueError("Price changed. Reopen the story to review the current price.")
         if db.execute("SELECT 1 FROM payment_review WHERE user_id=? AND state='pending' AND order_id IN (SELECT id FROM orders WHERE story_id=?)",(uid,sid)).fetchone():raise ValueError("Payment already under review")
         order=uuid.uuid4().hex
-        days=PLANS[period]
+        days=term_days(db,period)
         db.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,sid,amount,days))
         media_passes.remember(db,order,"stars",sid,scope,period)
         return order,amount,days
@@ -134,7 +135,7 @@ def claim_checkout(db,order,query):
             current=valid_checkout(db,order)
             if current is False:return False
             if current is None and row(db,scope)["managed_packages"]:
-                offer=db.execute("SELECT 1 FROM series_packages s JOIN orders o ON o.story_id=s.story_id WHERE o.id=? AND s.enabled=1 AND s.stars=o.stars AND s.plan=CASE o.days WHEN 7 THEN 'weekly' WHEN 30 THEN 'monthly' WHEN -1 THEN 'monthly' WHEN 365 THEN 'yearly' WHEN 0 THEN 'lifetime' END",(order,)).fetchone()
+                offer=db.execute("SELECT 1 FROM series_packages s JOIN orders o ON o.story_id=s.story_id WHERE o.id=? AND s.enabled=1 AND s.stars=o.stars AND s.plan=CASE o.days WHEN 7 THEN 'weekly' WHEN 28 THEN 'monthly' WHEN 29 THEN 'monthly' WHEN 30 THEN 'monthly' WHEN 31 THEN 'monthly' WHEN -1 THEN 'monthly' WHEN 365 THEN 'yearly' WHEN 0 THEN 'lifetime' END",(order,)).fetchone()
                 if not offer:return False
         if db.execute("SELECT 1 FROM orders o JOIN checkout_claims c ON c.order_id=o.id LEFT JOIN payment_review p ON p.order_id=o.id WHERE o.user_id=? AND o.story_id=? AND o.id<>? AND o.paid=0 AND (p.state IS NULL OR p.state IN ('pending','held'))",(target["user_id"],target["story_id"],order)).fetchone():return False
         db.execute("INSERT INTO checkout_claims VALUES(?,?)",(order,query))
@@ -186,11 +187,13 @@ def approve(db,actor,order,now=None):
         from media_passes import purchased
         sid=purchased(db,order,"stars",sid)
         duration=30 if row["days"]==-1 else row["days"]
-        if duration not in PLANS.values():raise ValueError("Unsupported purchase duration")
+        if duration not in DURATIONS:raise ValueError("Unsupported purchase duration")
         # Each purchase gets its full duration. An existing same-scope pass extends from its current expiry.
         previous=predecessors(db,row["user_id"],sid,now) if duration else []
         expiry=None if duration==0 else max([now]+[r[1] for r in previous])+duration*86400
         db.execute("INSERT INTO grants(user_id,story_id,expires,charge) VALUES(?,?,?,?)",(row["user_id"],sid,expiry,row["charge"]))
+        from rewards import reviewed_bonus
+        reviewed_bonus(db,row["user_id"],sid,row["charge"])
         if duration:add(db,row["charge"],row["user_id"],sid,now,duration,previous)
         db.executemany("INSERT INTO combo_grant_items VALUES(?,?)",((row["charge"],x[0]) for x in items))
         db.execute("UPDATE orders SET paid=1 WHERE id=?",(order,))

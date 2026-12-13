@@ -136,7 +136,14 @@ def deliver(db, uid, sid, fmt, n, query, call):
         mid = response["message_id"]
         if type(mid) is not int or mid<1 or response["chat"]["id"]!=uid:
             raise ValueError()
-    except Exception:
+    except Exception as exc:
+        from urllib.error import HTTPError
+        if isinstance(exc,HTTPError) and exc.code==400:
+            finish("rejected")
+            with db:
+                db.execute("INSERT OR IGNORE INTO dealer_notices(chat,event,created) VALUES(?,?,?)",
+                           (sid,f"Check {kind} episode {n} file reference or format",int(time.time())))
+            raise ValueError("Delivery rejected. Contact support for an archive check.") from None
         finish("uncertain")
         raise ValueError("பரிமாற்றத்தை உறுதிப்படுத்த முடியவில்லை. முதலில் உரையாடலைப் பார்க்கவும். /support") from None
     finish("sent",mid)

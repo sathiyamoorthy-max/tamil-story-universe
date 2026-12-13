@@ -101,7 +101,7 @@ def handle(u,c):
     text=m["text"].split()
     if text and text[0]=="/start" and len(text)==2 and text[1].startswith("ref_"):
         raw=text[1][4:]
-        if raw.isdecimal() and len(raw)<=16 and int(raw)!=uid and not c.execute("SELECT 1 FROM orders WHERE user_id=?",(uid,)).fetchone():
+        if native_menu.telegram_panels.enabled(c,"referrals") and raw.isdecimal() and len(raw)<=16 and 0<int(raw)<2**52 and int(raw)!=uid and not c.execute("SELECT 1 FROM orders WHERE user_id=?",(uid,)).fetchone():
             with c: c.execute("INSERT OR IGNORE INTO referrals VALUES(?,?)",(uid,int(raw)))
     if text and text[0]=="/whoami":
         role=review.role(uid,c) or "customer"
@@ -149,8 +149,8 @@ def handle(u,c):
         if CALENDAR and plan=="monthly" and c.execute("SELECT 1 FROM grants WHERE user_id=? AND story_id='*' AND revoked=0 AND (expires IS NULL OR expires>?)",(uid,int(time.time()))).fetchone():
             call("sendMessage",chat_id=chat,text="You already have an active all-story pass.");return
         order=uuid.uuid4().hex
-        with c: c.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,"*",stars,PLAN_DAYS[plan]))
-        call("sendInvoice",chat_id=chat,title="All Stories "+plan,description="Access to eligible licensed stories; "+plan_label(PLAN_DAYS[plan]),payload=order,currency="XTR",provider_token="",prices=[{"label":"All-story access","amount":stars}])
+        with c: c.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,"*",stars,business.duration(c,plan)))
+        call("sendInvoice",chat_id=chat,title="All Stories "+plan,description="Access to eligible licensed stories; "+plan_label(business.duration(c,plan)),payload=order,currency="XTR",provider_token="",prices=[{"label":"All-story access","amount":stars}])
     elif text and text[0]=="/combos":
         active={k:v for k,v in business.offers(c,"combo").items() if v["enabled"]}
         call("sendMessage",chat_id=chat,text=("Combo offers:\n"+"\n".join("/combo "+k+" — "+str(v["stars"])+" Stars" for k,v in active.items()))[:4000] if controls.payments_open(c,LIVE and bool(miniapp_url())) and active else "No combo offers enabled.")
@@ -161,7 +161,7 @@ def handle(u,c):
         try: order,stars,plan=create_order(c,uid,text[1],offer if offer.get("enabled") else None,MONTH_DAYS)
         except ValueError:
             call("sendMessage",chat_id=chat,text="Combo unavailable.");return
-        call("sendInvoice",chat_id=chat,title=("Combo "+text[1])[:32],description="Selected licensed stories; "+plan_label(PLAN_DAYS[plan]),payload=order,currency="XTR",provider_token="",prices=[{"label":"Combo access","amount":stars}])
+        call("sendInvoice",chat_id=chat,title=("Combo "+text[1])[:32],description="Selected licensed stories; "+plan_label(business.duration(c,plan)),payload=order,currency="XTR",provider_token="",prices=[{"label":"Combo access","amount":stars}])
     elif text and text[0]=="/buy" and len(text)==2:
         if bot_only():call("sendMessage",chat_id=chat,text="Payments disabled. /myplan");return
         offers=review.packages(c,text[1])
@@ -176,8 +176,8 @@ def handle(u,c):
         if CALENDAR and s["plan"]=="monthly" and allowed(c,uid,s["id"]):
             call("sendMessage",chat_id=chat,text="You already have access to this story.");return
         order=uuid.uuid4().hex
-        with c:c.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,s["id"],stars,PLAN_DAYS[s["plan"]]))
-        call("sendInvoice",chat_id=chat,title=s["title"][:32],description="Story access; "+plan_label(PLAN_DAYS[s["plan"]]),payload=order,currency="XTR",provider_token="",prices=[{"label":"Story access","amount":stars}])
+        with c:c.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,s["id"],stars,business.duration(c,s["plan"])))
+        call("sendInvoice",chat_id=chat,title=s["title"][:32],description="Story access; "+plan_label(business.duration(c,s["plan"])),payload=order,currency="XTR",provider_token="",prices=[{"label":"Story access","amount":stars}])
     elif text and text[0]=="/subscribe":
         if not RECURRING:
             call("sendMessage",chat_id=chat,text="Recurring subscriptions are not enabled.");return

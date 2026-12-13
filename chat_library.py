@@ -31,11 +31,11 @@ def send(call,chat,text,buttons=None):
 def catalogue(db,uid,chat,call,page=0,search=None):
     from native_menu import clear
     clear(db,uid)
-    rows=db.execute("SELECT id,title FROM stories WHERE licensed=1 AND (EXISTS(SELECT 1 FROM visible_audio e WHERE e.story_id=stories.id) OR EXISTS(SELECT 1 FROM visible_video v WHERE v.story_id=stories.id)) ORDER BY title,id").fetchall()
-    rows=[r for r in rows if not control_row(db,r["id"])["archived"] or allowed(db,uid,r["id"])]
+    rows=db.execute("SELECT id,title,genre FROM stories WHERE licensed=1 AND (EXISTS(SELECT 1 FROM visible_audio e WHERE e.story_id=stories.id) OR EXISTS(SELECT 1 FROM visible_video v WHERE v.story_id=stories.id)) ORDER BY title,id").fetchall()
+    rows=[r for r in rows if (not control_row(db,r["id"])["archived"] or allowed(db,uid,r["id"]))]
     if search:
         from customer_experience import matches
-        rows=[r for r in rows if matches(search,r["title"],*[a[0] for a in db.execute("SELECT alias FROM story_title_aliases WHERE story_id=?",(r["id"],))])]
+        rows=[r for r in rows if matches(search,r["title"],r["genre"],*[a[0] for a in db.execute("SELECT alias FROM story_title_aliases WHERE story_id=?",(r["id"],))])]
     page=max(0,min(page,max(0,(len(rows)-1)//PAGE)))
     buttons=compact_rows([{"text":("🔓 " if allowed(db,uid,r["id"]) else "🔒 ")+r["title"][:36],"callback_data":"story:"+r["id"]} for r in rows[page*PAGE:(page+1)*PAGE]])
     prefix="libq:" if search else "lib:"
@@ -59,12 +59,18 @@ def card(db,uid,chat,sid,call):
     unlocked=allowed(db,uid,sid)
     prev=db.execute("SELECT episode FROM progress WHERE user_id=? AND story_id=? ORDER BY updated DESC LIMIT 1",(uid,sid)).fetchone() if unlocked else None
     text="📖 "+row["title"]+"\n\nமொழி: தமிழ்\n🎧 Audio episodes: "+str(stats[0])
+    from customer_experience import profile
+    meta=profile(db,sid)
     if stats[0]: text+=" (Ep "+str(stats[1])+" – "+str(stats[2])+")"
     text+="\n🎬 Video episodes: "+str(vstats[0])
     if vstats[0]:text+=" (Ep "+str(vstats[1])+" – "+str(vstats[2])+")"
     text+="\n"+("🔓 Access active" if unlocked else "🔒 Access required")
+    if meta["status"]!="unknown":text+="\n"+meta["status"]
+    if meta.get("description"):text+="\n"+meta["description"][:280]
     buttons=[]
     if bot_only():
+        from rewards import eligible_trials
+        if not unlocked and sid in eligible_trials(db,uid):buttons.append([{"text":"Free trial","callback_data":"nav:trial:"+sid}])
         buttons.extend(native_delivery.options(db,uid,sid,unlocked,stats[0],vstats[0]))
         if unlocked:
             text+="\nAudio / Video தேர்வு செய்யவும் அல்லது 1-10, 505 போல எண் அனுப்பவும்."
@@ -77,7 +83,8 @@ def card(db,uid,chat,sid,call):
         if not unlocked and miniapp_url():text+="\nஉங்களுக்கு ஏற்ற package-ஐ தேர்வு செய்யுங்கள்."
     if not bot_only() and (not unlocked or not db.execute("SELECT 1 FROM grants WHERE user_id=? AND story_id=? AND revoked=0 AND expires IS NULL",(uid,sid)).fetchone()):
         from payment_review import packages
-        labels={"weekly":"7 நாட்கள்","monthly":"30 நாட்கள்","yearly":"365 நாட்கள்","lifetime":"Lifetime"}
+        from business_controls import duration
+        labels={"weekly":"7 நாட்கள்","monthly":str(duration(db,"monthly"))+" நாட்கள்","yearly":"365 நாட்கள்","lifetime":"Lifetime"}
         for offer in sorted(packages(db,sid),key=lambda x:("weekly","monthly","yearly","lifetime").index(x["plan"])):
             payload="offer:"+sid+":"+offer["plan"]+":"+str(offer["stars"])
             if len(payload.encode())<=64:buttons.append([{"text":labels[offer["plan"]]+" — "+str(offer["stars"])+" ⭐","callback_data":payload}])

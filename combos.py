@@ -1,4 +1,5 @@
 """Fixed-membership combo purchases, using server-configured Stars prices."""
+from business_controls import duration as term_days
 import re,uuid
 from rewards import available
 from business_controls import PLANS
@@ -15,7 +16,7 @@ def create_order(db,uid,key,offer,monthly_days):
     with db:
         db.execute("BEGIN IMMEDIATE")
         if not all(available(db,s) for s in ids): raise ValueError("One or more stories unavailable")
-        db.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,scope,stars,PLANS[plan]))
+        db.execute("INSERT INTO orders VALUES(?,?,?,?,?,0)",(order,uid,scope,stars,term_days(db,plan)))
         db.executemany("INSERT INTO combo_order_items VALUES(?,?)",((order,s) for s in ids))
     return order,stars,plan
 def checkout_ready(db,order):

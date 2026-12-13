@@ -118,6 +118,10 @@ def tick():
             import delivery
             delivery.tick(db)
         except Exception:logging.warning("Bridge configuration held")
+        try:
+            import provider_hub
+            provider_hub.repair_next(db)
+        except Exception:logging.warning("Reference repair held")
         try: vault_tick(db)
         except Exception: logging.warning("Telegram vault configuration held")
         try:

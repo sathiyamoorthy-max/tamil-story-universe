@@ -1,4 +1,5 @@
 """Mini App checkout, customer support and owner action inbox. No client-side grant."""
+from business_controls import duration as term_days
 import os,time,uuid,re
 from urllib.parse import urlsplit
 import payment_review as review
@@ -34,7 +35,7 @@ def public_offers(db,uid):
             ids=o["stories"] if kind=="combo" else [x[0] for x in db.execute("SELECT id FROM stories WHERE licensed=1")]
             eligible=[sid for sid in ids if review.ready(db,sid) and sale_open(db,sid) and playback_open(db,uid,sid)]
             if not eligible or (kind=="combo" and len(eligible)!=len(ids)):continue
-            out.append({"kind":kind,"key":key,"plan":o["plan"],"stars":o["stars"],"days":PLANS[o["plan"]],"title":"All Stories" if kind=="all" else key,"story_titles":[db.execute("SELECT title FROM stories WHERE id=?",(sid,)).fetchone()[0] for sid in eligible] if kind=="combo" else []})
+            out.append({"kind":kind,"key":key,"plan":o["plan"],"stars":o["stars"],"days":term_days(db,o["plan"]),"title":"All Stories" if kind=="all" else key,"story_titles":[db.execute("SELECT title FROM stories WHERE id=?",(sid,)).fetchone()[0] for sid in eligible] if kind=="combo" else []})
     return out
 def global_invoice(db,uid,kind,key,stars,call,now=None):
     from business_controls import offers,PLANS
@@ -49,7 +50,7 @@ def global_invoice(db,uid,kind,key,stars,call,now=None):
     scope="*" if kind=="all" else "combo:"+key+":"+hashlib.sha256("\0".join(sorted(offer["stories"])).encode()).hexdigest()[:24]
     if db.execute("SELECT 1 FROM grants WHERE user_id=? AND story_id IN (?, '*') AND revoked=0 AND expires IS NULL",(uid,scope)).fetchone():raise ValueError("You already own lifetime access")
     if db.execute("""SELECT 1 FROM orders o LEFT JOIN payment_review p ON p.order_id=o.id LEFT JOIN checkout_claims c ON c.order_id=o.id LEFT JOIN miniapp_invoices i ON i.order_id=o.id WHERE o.user_id=? AND o.story_id=? AND o.paid=0 AND (p.state IN ('pending','held') OR (p.order_id IS NULL AND (c.order_id IS NOT NULL OR i.created>?)))""",(uid,scope,now-900)).fetchone():raise ValueError("Existing payment needs confirmation")
-    days=PLANS[offer["plan"]]
+    days=term_days(db,offer["plan"])
     if kind=="combo":order,amount,_=create_order(db,uid,key,offer,30)
     else:
         order=uuid.uuid4().hex;amount=stars

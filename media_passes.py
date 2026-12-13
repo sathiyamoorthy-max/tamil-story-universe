@@ -1,7 +1,7 @@
 """Format-specific and early-access passes using the existing order and grant ledgers."""
 import secrets
 import time
-from business_controls import PLANS
+from business_controls import PLANS, MONTHLY_DAYS
 from dealers import integer, label
 from owner_controls import owner, audit, ensure
 
@@ -152,7 +152,7 @@ def valid_checkout(db,order):
         return None
     try:
         offer = quote(db,row["user_id"],row["sid"],row["kind"]+"-"+row["plan"])
-        return offer[3]==row["stars"] and PLANS[row["plan"]]==row["days"]
+        return offer[3]==row["stars"] and (row["days"] in MONTHLY_DAYS if row["plan"]=="monthly" else PLANS[row["plan"]]==row["days"])
     except ValueError:
         return False
 

@@ -2,7 +2,7 @@
 def create_tables(db):
     db.execute("""CREATE TABLE IF NOT EXISTS renewal_ledger(
         charge TEXT PRIMARY KEY REFERENCES grants(charge),user_id INTEGER NOT NULL,
-        scope TEXT NOT NULL,approved_at INTEGER NOT NULL,duration_days INTEGER NOT NULL CHECK(duration_days IN (7,30,365)))""")
+        scope TEXT NOT NULL,approved_at INTEGER NOT NULL,duration_days INTEGER NOT NULL CHECK(duration_days IN (7,28,29,30,31,365)))""")
     db.execute("""CREATE TABLE IF NOT EXISTS renewal_dependencies(
         charge TEXT REFERENCES renewal_ledger(charge),predecessor TEXT REFERENCES grants(charge),
         PRIMARY KEY(charge,predecessor))""")
@@ -13,7 +13,7 @@ def init_ledger(db):
     with db:
         db.execute("BEGIN IMMEDIATE")
         old=db.execute("SELECT sql FROM sqlite_master WHERE name='renewal_ledger'").fetchone()
-        if old and "365" not in old[0]:
+        if old and "28,29,30,31" not in old[0]:
             create_tables(db)
             db.execute("ALTER TABLE renewal_dependencies RENAME TO legacy_dependencies")
             db.execute("ALTER TABLE renewal_ledger RENAME TO legacy_ledger")

@@ -7,7 +7,9 @@ def balance(db,user):
     return db.execute("""SELECT
       (SELECT COALESCE(SUM(points),0) FROM checkins WHERE user_id=?)+
       (SELECT COALESCE(SUM(r.points),0) FROM referral_credits r JOIN grants g ON g.charge=r.charge WHERE r.referrer=? AND g.revoked=0)-
-      (SELECT COALESCE(SUM(points),0) FROM reward_spends WHERE user_id=?)""",(user,user,user)).fetchone()[0]
+      (SELECT COALESCE(SUM(points),0) FROM reward_spends WHERE user_id=?)+
+      (SELECT COALESCE(SUM(p.points),0) FROM loyalty_credits p JOIN grants g USING(charge)
+        WHERE p.user_id=? AND g.revoked=0)""",(user,user,user,user)).fetchone()[0]
 
 def available(db,story):
     from owner_controls import sale_open
@@ -41,6 +43,8 @@ def promo_digest(code):
     return hashlib.sha256(code.encode()).hexdigest()
 
 def claim_promo(db,user,code,now=None):
+    from telegram_panels import enabled
+    if not enabled(db,"promotions"):raise ValueError("Promotions disabled")
     now=int(time.time()) if now is None else now
     digest=promo_digest(code)
     with db:
@@ -57,6 +61,9 @@ def claim_promo(db,user,code,now=None):
 
 def init_promotions(db):
     db.executescript("""
+    CREATE TABLE IF NOT EXISTS loyalty_credits(charge TEXT PRIMARY KEY REFERENCES grants(charge),
+        user_id INTEGER,reason TEXT,points INTEGER NOT NULL CHECK(points BETWEEN 1 AND 10000));
+    CREATE UNIQUE INDEX IF NOT EXISTS first_credit ON loyalty_credits(user_id) WHERE reason='first';
     CREATE TABLE IF NOT EXISTS trial_offers(story_id TEXT PRIMARY KEY REFERENCES stories(id),
         days INTEGER NOT NULL CHECK(days BETWEEN 1 AND 7));
     CREATE TABLE IF NOT EXISTS trial_claims(user_id INTEGER,story_id TEXT REFERENCES stories(id),
@@ -67,7 +74,8 @@ def init_promotions(db):
 
 def eligible_trials(db,uid):
     import os
-    if os.getenv("TRIALS_ENABLED")!="true":return {}
+    from telegram_panels import enabled
+    if os.getenv("TRIALS_ENABLED")!="true" or not enabled(db,"promotions"):return {}
     return dict(db.execute("""SELECT t.story_id,t.days FROM trial_offers t
         LEFT JOIN story_controls c USING(story_id)
         WHERE COALESCE(c.sales,1)=1 AND COALESCE(c.playback,1)=1 AND COALESCE(c.archived,0)=0
@@ -121,3 +129,14 @@ def manage_promotion(db,actor,data):
             audit(db,actor,"gift_created",sid,{"id":key,"days":days})
             return {"id":key,"code":code}
         raise ValueError("Check server flags, story and duration")
+
+def reviewed_bonus(db,user,scope,charge):
+    """Only called within the second-review transaction. No cash or access is granted here."""
+    previous=db.execute("""SELECT count(*),coalesce(sum(g.story_id=? AND g.revoked=0),0)
+        FROM grants g JOIN payment_review p USING(charge) WHERE g.user_id=? AND g.charge<>?
+        AND p.activated IS NOT NULL""",(scope,user,charge)).fetchone()
+    if previous[0] and not previous[1]:return
+    kind="renewal" if previous[0] else "first"
+    setting=db.execute("SELECT value FROM owner_settings WHERE key=?",("bonus:"+kind,)).fetchone()
+    if setting and setting[0].isdigit() and 1<=int(setting[0])<=10000:
+        db.execute("INSERT OR IGNORE INTO loyalty_credits VALUES(?,?,?,?)",(charge,user,kind,int(setting[0])))
