@@ -25,7 +25,7 @@ PREVIOUS = "8a911a6e92a001fa4c38d9ded32b5727a5685b61"
 BASE = "357db3b2550a9834987d034855a5f6c84e690359"
 BASE_CONTROL = "3c8936d5bc1d7c45c6e929567dd2e0ac286d8b5c82ec0bce226b59ffda6d803b"
 BASE_WINDOW = "40c740407e304f3aa84e7f34b24b7f46e9ff9cc45fbc83f459aedb580e04d2ac"
-TARGET = "830368d6b728950ca52c4504d5b34ee6cc3b0866"
+TARGET = "a524946ad2b55a680a96bb6d2abeba2cabfef8a7"
 PROFILES = ("web","bot-only")
 OBSERVATIONS = {
     "web": {"signed-login","owner-panel","library","owner-reply"},

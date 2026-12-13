@@ -6,7 +6,7 @@ unset CDPATH PYTHONHOME PYTHONPATH VIRTUAL_ENV
 export PIP_CONFIG_FILE=/dev/null
 app=$1
 target=$2
-[[ $target == 830368d6b728950ca52c4504d5b34ee6cc3b0866 ]]
+[[ $target == a524946ad2b55a680a96bb6d2abeba2cabfef8a7 ]]
 [[ $(git -C "$app" rev-parse "$target^{commit}") == "$target" ]]
 dest="$HOME/.local/state/tsu-history"
 unit=tsu-history.service

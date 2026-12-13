@@ -21,7 +21,7 @@ jobs:
       - name: Check out the exact application separately from the controller
         uses: actions/checkout@v4
         with:
-          ref: 830368d6b728950ca52c4504d5b34ee6cc3b0866
+          ref: a524946ad2b55a680a96bb6d2abeba2cabfef8a7
           path: candidate
           fetch-depth: 0
           persist-credentials: false
