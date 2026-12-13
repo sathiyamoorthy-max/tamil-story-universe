@@ -1,0 +1,78 @@
+name: TSU same-bot maintenance
+on:
+  push:
+    branches: [ops/same-bot-release]
+    tags: ['tsu-promote-*']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  controls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: bash -n ops/oracle.sh && bash -n ops/ci-gate.sh
+      - run: python -m unittest discover -s ops -p 'test_*.py' -v
+
+      - name: Verify container isolation and WAL recovery with synthetic data
+        run: |
+          docker pull python:3.12-slim
+          python -m ops.docker_fixture
+
+  main-gate:
+    needs: controls
+    if: >-
+      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/tsu-promote-') &&
+      github.ref_protected && vars.TSU_CONTROLLER_SHA == github.sha &&
+      vars.TSU_MAINTENANCE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    outputs:
+      target: ${{ steps.main.outputs.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TSU_CONTROLLER_SHA: ${{ vars.TSU_CONTROLLER_SHA }}
+        run: bash ops/ci-gate.sh
+
+  approved-update:
+    needs: main-gate
+    if: needs.main-gate.result == 'success' && needs.main-gate.outputs.target != ''
+    runs-on: [self-hosted, Linux, ARM64, tsu-same-bot]
+    environment: approved-production
+    timeout-minutes: 35
+    concurrency:
+      group: tsu-oracle-production
+      cancel-in-progress: false
+    permissions: {}
+    steps:
+      - name: Verify local controller and activate only the approved image
+        shell: bash
+        env:
+          TSU_CONTROLLER_SHA: ${{ vars.TSU_CONTROLLER_SHA }}
+          TSU_VERIFIED_MAIN_SHA: ${{ needs.main-gate.outputs.target }}
+          TSU_STAGED_SHA: ${{ vars.TSU_STAGED_SHA }}
+          TSU_APPROVED_SHA: ${{ vars.TSU_APPROVED_SHA }}
+          TSU_PRODUCTION_ENABLED: ${{ vars.TSU_PRODUCTION_ENABLED }}
+          TSU_DEPLOY_ROOT: ${{ vars.TSU_DEPLOY_ROOT }}
+        run: |
+          set -euo pipefail
+          [[ $GITHUB_SHA =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$TSU_CONTROLLER_SHA" ]]
+          [[ "$TSU_DEPLOY_ROOT" == /* && "$TSU_PRODUCTION_ENABLED" == true ]]
+          [[ "$TSU_STAGED_SHA" == "$TSU_VERIFIED_MAIN_SHA" && "$TSU_APPROVED_SHA" == "$TSU_VERIFIED_MAIN_SHA" ]]
+          file="$HOME/.local/state/tsu-same-bot/tools/$GITHUB_SHA/ops/oracle.sh"
+          [[ -O "$file" && ! -L "$file" && -f "$file" ]]
+          expected=$(git -C "$TSU_DEPLOY_ROOT" rev-parse "$GITHUB_SHA:ops/oracle.sh")
+          [[ $(git -C "$TSU_DEPLOY_ROOT" hash-object --no-filters "$file") == "$expected" ]]
+          bash "$file" "$TSU_DEPLOY_ROOT" "$GITHUB_SHA" promote

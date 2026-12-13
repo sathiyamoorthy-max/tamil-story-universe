@@ -1,5 +1,9 @@
 name: Domain and integration tests
-on: [push, pull_request]
+on:
+  push:
+    branches-ignore: [ops/same-bot-release]
+    tags-ignore: ['tsu-promote-*']
+  pull_request:
 permissions:
   contents: read
 jobs:
@@ -37,26 +41,3 @@ jobs:
       - run: bash smoke_test.sh
       - run: docker build --file Dockerfile.staging --tag tsu-lite-ci:app .
       - run: bash tests/stage_smoke.sh tsu-lite-ci:app
-
-  oracle-deploy:
-    if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      vars.TSU_PRODUCTION_ENABLED == 'true' &&
-      vars.TSU_STAGED_SHA == github.sha && vars.TSU_APPROVED_SHA == github.sha
-    environment: approved-production
-    needs: [test, docker-smoke]
-    runs-on: [self-hosted, Linux, ARM64, tsu-oracle]
-    timeout-minutes: 40
-    concurrency:
-      group: tsu-oracle-production
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Deploy exact tested main revision
-        env:
-          TSU_STAGED_SHA: ${{ vars.TSU_STAGED_SHA }}
-          TSU_APPROVED_SHA: ${{ vars.TSU_APPROVED_SHA }}
-          TSU_DEPLOY_ROOT: /home/ubuntu/tamil-story-universe
-        run: bash "$GITHUB_WORKSPACE/update_all.sh" "$GITHUB_SHA"
