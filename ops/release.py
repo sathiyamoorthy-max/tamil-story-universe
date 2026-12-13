@@ -81,7 +81,7 @@ def run(*args, body=None, out=None, timeout=90, pass_fds=(), raw=False, stdin=No
         result = subprocess.run(args, env=HOST, stdout=out or subprocess.PIPE, input=body, stdin=stdin,
                                 stderr=subprocess.PIPE, timeout=timeout, pass_fds=pass_fds, check=True)
     except (OSError,subprocess.SubprocessError) as exc:
-        if args[-1]=="identity" and isinstance(exc,subprocess.CalledProcessError):
+        if args[-1] in ("identity","identity-quiet") and isinstance(exc,subprocess.CalledProcessError):
             parsed=protocol((exc.stdout or b"").decode("utf8","replace"))
             if parsed.get("exception"):
                 raise Hold("Identity check "+json.dumps(parsed,sort_keys=True)) from None
@@ -412,7 +412,7 @@ class Release:
             docker("tag",ident,tag)
         return self.verify_image(tag,self.target)["Id"]
 
-    def validate(self, promotion=False, prepare=False):
+    def validate(self, promotion=False, prepare=False, before_drain=False):
         require(not self.journal.exists(),"Incomplete release. Use recover first.")
         require(os.getuid()!=0 and os.uname().machine=="aarch64","Run as the Oracle ARM64 Docker owner")
         legacy_guard()
@@ -481,7 +481,6 @@ class Release:
         port=self.old["catalogue"]["NetworkSettings"]["Ports"]["8091/tcp"]
         require(port==[{"HostIp":"127.0.0.1","HostPort":"8091"}],"Unexpected NGINX upstream")
         quiet_pollers(self.number,set(self.ids.values()))
-        docker("exec",self.ids["bot"],"python","-c",WINDOW,"identity")
         docker("exec",self.ids["catalogue"],"python","-c",
                "import shutil; assert shutil.disk_usage('/data').free >= 8*1024**3")
         require(shutil.disk_usage(self.state).free>=2*1024**3,"Insufficient private backup space")
@@ -497,6 +496,9 @@ class Release:
         self.spec=dict(profile=self.profile,controller=controller,target=self.target,previous=self.previous,image=self.image,ids=self.ids,
                        images={k:r["Image"] for k,r in self.old.items()},volume=self.volume,
                        root=str(self.root),config=hashlib.sha256(material).hexdigest())
+        # Recheck the queue after the operator prompt, before stopping anything. The
+        # candidate checks it again after the drain. Recovery must be able to process it.
+        docker("exec",self.ids["bot"],"python","-c",WINDOW,"identity-quiet" if before_drain else "identity")
         print("Verified identity, no webhook, one known local poller, payments OFF, original storage and image sources.")
         print(self.previous,"->",self.target,self.image)
         return self.spec
@@ -737,6 +739,7 @@ class Release:
             events=set(re.findall(r"^TSU ([a-z-]+)$",log,re.M))
             if markers.get("conflict"):
                 j["conflict_seen"]=True
+                write(self.journal,j)
                 raise Hold("Telegram conflict. Resolve any competing poller before recover.")
             require(not markers.get("exception") and not markers.get("refused"),
                     "Trial refused at "+markers.get("stage","launch")+". See sanitized evidence.")
@@ -987,7 +990,7 @@ def main():
             print("Telegram owner test, selected release profile",r.profile)
             r.confirm("WINDOW "+r.target)
             before=r.spec
-            require(r.validate()==before, "Configuration, service or image changed during confirmation")
+            require(r.validate(before_drain=True)==before, "Configuration, service or image changed during confirmation")
             return r.rehearse()
         r.promote()
 

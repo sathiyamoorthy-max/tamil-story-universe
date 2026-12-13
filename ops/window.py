@@ -24,7 +24,7 @@ BOT = "tamilstoryuniversebot"
 STAGES = frozenset("""
 launch limits database-copy snapshot-input snapshot-digest sqlite-check imports
 owner-config app-start get-me account webhook pending-updates bot-only web-mode
-bind listener health open-db diagnostic-poll diagnostic-ready challenge poll-owner
+bind listener health open-db diagnostic-poll diagnostic-menu diagnostic-ready challenge poll-owner
 validate-owner owner-response acknowledge-owner poll-native native-step acknowledge-native
 miniapp-link complete timeout host-create host-start host-monitor host-stop host-recover
 host-snapshot host-validate
@@ -112,6 +112,7 @@ def owner_command(call, handle, db, owner, challenge, deadline):
         stage("validate-owner")
         require(len(updates) == 1)
         update, = updates
+        require(set(update)=={"update_id","message"})
         msg = update.get("message", {})
         uid = update["update_id"]
         require(type(uid) is int and uid >= 0)
@@ -352,14 +353,14 @@ def restrict_diagnostic(bot):
         return original(method)
 
     def transport(req, timeout):
-        require(req.full_url in urls)
+        require(req.full_url in urls and req.data == b"{}")
         return request(req, timeout=timeout)
 
     bot.call = read_only
     gateway.request = transport
 
 
-def probe_poll(db, owner):
+def probe_poll(bot, db, owner):
     # Exercise the identical first polling boundary using one empty local response.
     called = False
 
@@ -374,6 +375,21 @@ def probe_poll(db, owner):
     db.execute("SELECT 1 FROM stories LIMIT 1").fetchone()
     updates = first_poll(empty)
     require(called and updates == [])
+    # Exercise the same owner handler on tmpfs. No challenge, external send, offset or
+    # live event can result from this synthetic request, even with an active production bot.
+    stage("diagnostic-menu")
+    def offline(method, **data):
+        require(method=="sendMessage" and data["chat_id"]==owner)
+        return {"chat":{"id":owner},"message_id":1,"text":data["text"]}
+
+    update={"message":{"chat":{"type":"private","id":owner},"from":{"id":owner},
+                       "text":"/start diagnostic"}}
+    previous=bot.call
+    try:
+        bot.call=offline
+        owner_reply(bot,owner,update,db)
+    finally:
+        bot.call=previous
 
 
 def first_poll(call):
@@ -440,7 +456,7 @@ def trial(digest=None):
         identity(bot.call, quiet=True)
         require(listener.is_alive())
         if digest is not None:
-            probe_poll(db,owner)
+            probe_poll(bot,db,owner)
             stage("diagnostic-ready")
             emit("diagnostic-ready")
             return
@@ -500,7 +516,7 @@ def poll():
 
 def main(mode):
     global _stream
-    if mode in ("trial","diagnose","identity"):
+    if mode in ("trial","diagnose","identity","identity-quiet"):
         # Only the controller protocol can reach Docker logs. Suppress library traces too.
         _stream=sys.stdout
         sys.stdout=sys.stderr=open(os.devnull,"w")
@@ -516,9 +532,10 @@ def main(mode):
         elif mode == "diagnose":
             require(len(sys.argv)==3)
             trial(sys.argv[2])
-        elif mode == "identity":
+        elif mode in ("identity","identity-quiet"):
+            stage("imports")
             import bot
-            identity(bot.call)
+            identity(bot.call,quiet=mode=="identity-quiet")
             emit("identity")
         else:
             raise ValueError()

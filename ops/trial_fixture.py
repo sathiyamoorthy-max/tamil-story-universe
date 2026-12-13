@@ -13,7 +13,7 @@ import store
 
 # Inject only in the disposable runtime. Fail closed even if a test attempts another URL.
 TRANSPORT = r'''
-import io, json, os, socket, sys, time
+import io, json, os, sys, time
 import gateway
 def local_only(event,args):
     if event=="socket.connect" and args[1][0]!="127.0.0.1":
@@ -101,6 +101,13 @@ def exercise(tmp):
             r.docker("start",cid)
             r.wait_for(lambda:r.healthy(cid,kind,False),kind,15)
         a.old={k:r.inspect(cid) for k,cid in a.ids.items()}
+        bot=a.ids["bot"]
+        assert "TSU identity" in r.docker("exec",bot,"python","-c",r.WINDOW,"identity-quiet")
+        try:
+            r.docker("exec","--env","FIXTURE_PENDING=1",bot,"python","-c",r.WINDOW,"identity-quiet")
+            raise AssertionError("Pre-drain queue guard failed open")
+        except r.Hold as exc:
+            assert "pending-updates" in str(exc)
         a.spec=dict(ids=a.ids,images={k:a.image for k in a.ids},image=a.image,profile=a.profile,
                     root=str(a.root),volume=a.volume,target=a.target,previous=a.previous)
         # Assert the actual created containers without replacing any Docker command.
@@ -145,6 +152,18 @@ def exercise(tmp):
         assert sorted(d["stage"] for d in reports)==["diagnostic-ready","pending-updates"]
         assert not a.journal.exists() and not a.trial.exists() and not a.approval.exists()
         assert starts=={k:r.inspect(cid)["State"]["StartedAt"] for k,cid in a.ids.items()}
+        assert all(r.healthy(cid,k,False) for k,cid in a.ids.items())
+        # Simulate a new update arriving while the old services are draining. It must
+        # stop the real trial before the challenge and leave all original services healthy.
+        try:
+            a.rehearse()
+            raise AssertionError("Pending update was accepted")
+        except r.Hold as exc:
+            assert "pending-updates" in str(exc)
+        reports=[r.read(p) for p in tmp.glob("*-window-evidence.json")]
+        assert sorted(d["stage"] for d in reports)==["pending-updates","validate-owner"]
+        assert all(d["exit_code"]==1 and d["oom_killed"] is False for d in reports)
+        assert not a.journal.exists() and not a.trial.exists() and not a.approval.exists()
         assert all(r.healthy(cid,k,False) for k,cid in a.ids.items())
         assert not r.docker("ps","-aq","--filter","label=tsu.session")
         assert dbfile.read_bytes()==original

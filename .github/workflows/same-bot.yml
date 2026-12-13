@@ -25,10 +25,8 @@ jobs:
       - name: Run the real trial command with synthetic Telegram, then restore and diagnose
         run: |
           docker pull python:3.12-slim
+          python -m ops.docker_fixture
           python -m ops.trial_fixture
-      - name: Verify the image overlay before protected promotion
-        if: startsWith(github.ref, 'refs/tags/tsu-promote-')
-        run: python -m ops.docker_fixture
 
   main-gate:
     needs: controls
