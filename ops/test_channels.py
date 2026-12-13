@@ -116,6 +116,35 @@ class GuardTests(unittest.TestCase):
             with self.assertRaises(r.Hold):self.a.history_setup()
             cmd.assert_called_once()
 
+    def test_idle_wal_read_only_and_concurrent_change(self):
+        parent=self.root/"data"
+        parent.mkdir()
+        dbfile=parent/"store.db"
+        with closing(sqlite3.connect(dbfile)) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("CREATE TABLE demo(t)")
+        self.assertEqual(list(parent.iterdir()),[dbfile])
+        original=dbfile.read_bytes()
+        dbfile.chmod(0o444)
+        parent.chmod(0o555)
+        self.addCleanup(parent.chmod,0o700)
+        def backup(path,inject=""):
+            code=r.ONLINE_BACKUP.replace('"/data/store.db"',repr(str(dbfile))).replace(
+                '"/tmp/online.db"',repr(str(path))).replace("assert os.statvfs(db.parent).f_flag & os.ST_RDONLY",
+                "assert not db.parent.stat().st_mode & 0o222")
+            if inject:
+                code=code.replace("    assert idle() and before==stamp()",inject+"\\n    assert idle() and before==stamp()",1)
+            return subprocess.run([sys.executable,"-I","-S","-c",code],capture_output=True)
+        out=backup(self.root/"test.db")
+        self.assertEqual(out.returncode,0,out.stderr)
+        self.assertEqual(out.stdout,(self.root/"test.db").read_bytes())
+        self.assertEqual(dbfile.read_bytes(),original)
+        self.assertEqual(list(parent.iterdir()),[dbfile])
+        for i,change in enumerate(("    before=()","    tmp.write_bytes(b'changed')","    idle=lambda:False")):
+            refused=backup(self.root/str(i),change)
+            self.assertNotEqual(refused.returncode,0)
+            self.assertFalse(refused.stdout)
+
     def test_online_snapshot_limits_and_cleanup(self):
         data=self.root/"test.db"
         with closing(store.connect(data)) as db:store.init(db)

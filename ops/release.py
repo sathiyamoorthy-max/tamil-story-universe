@@ -402,7 +402,7 @@ def verified_trace(state, session, spec, completed):
 
 ONLINE_BACKUP = """
 from contextlib import closing
-import os, pathlib, sqlite3, sys, shutil, time
+import hashlib, os, pathlib, sqlite3, sys, shutil, time
 db=pathlib.Path("/data/store.db")
 limit=320*1024**2
 assert os.statvfs(db.parent).f_flag & os.ST_RDONLY
@@ -414,14 +414,34 @@ def progress(status,remaining,total):
     if time.monotonic()>deadline or total*page>=limit:
         raise TimeoutError()
 tmp=pathlib.Path("/tmp/online.db")
-# A live WAL must be read under SQLite locks. Never use immutable or raw file copying.
-with closing(sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=5)) as source:
-    source.execute("PRAGMA query_only=ON")
-    page=source.execute("PRAGMA page_size").fetchone()[0]
-    with closing(sqlite3.connect(tmp)) as dst:
-        source.backup(dst,pages=256,progress=progress,sleep=0.05)
-        assert dst.execute("PRAGMA journal_mode=DELETE").fetchone()[0]=="delete"
-        assert dst.execute("PRAGMA quick_check").fetchall()==[("ok",)]
+def stamp():
+    st=db.lstat()
+    return (st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+def idle():
+    return not any(os.path.lexists(str(db)+suffix) for suffix in ("-wal","-shm","-journal"))
+before=stamp()
+with db.open("rb") as stream:
+    wal_format=stream.read(20)[18:20]==bytes([2,2])
+if wal_format and idle():
+    # A cleanly closed WAL database has no sidecars. SQLite would try to create
+    # them on the read-only mount. Require two identical reads, stable inode and
+    # no journal throughout. Only open this private tmpfs copy with SQLite.
+    with db.open("rb") as src,tmp.open("xb") as dst:
+        shutil.copyfileobj(src,dst,1024*1024)
+    assert idle() and before==stamp()
+    with db.open("rb") as src,tmp.open("rb") as dst:
+        assert hashlib.file_digest(src,"sha256").digest()==hashlib.file_digest(dst,"sha256").digest()
+    assert idle() and before==stamp()
+else:
+    # Live WAL needs SQLite locking and the real SHM. Never ignore either.
+    with closing(sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=5)) as source:
+        source.execute("PRAGMA query_only=ON")
+        page=source.execute("PRAGMA page_size").fetchone()[0]
+        with closing(sqlite3.connect(tmp)) as dst:
+            source.backup(dst,pages=256,progress=progress,sleep=0.05)
+with closing(sqlite3.connect(tmp)) as dst:
+    assert dst.execute("PRAGMA journal_mode=DELETE").fetchone()[0]=="delete"
+    assert dst.execute("PRAGMA quick_check").fetchall()==[("ok",)]
 assert 0<tmp.stat().st_size<limit
 with tmp.open("rb") as stream:
     shutil.copyfileobj(stream,sys.stdout.buffer,1024*1024)
