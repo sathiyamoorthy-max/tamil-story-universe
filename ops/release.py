@@ -31,6 +31,7 @@ WINDOW_OFF = ("STUDIO_ENABLED", "AUTO_MARKETING_ENABLED", "META_MARKETING_ENABLE
 WINDOW = Path(__file__).with_name("window.py").read_text()
 MIB = 1024**2
 HOST = {k:os.environ[k] for k in ("PATH","HOME","LANG","USER","SSH_AUTH_SOCK","TERM") if k in os.environ}
+HOST["XDG_RUNTIME_DIR"] = "/run/user/"+str(os.getuid())
 HOST["GIT_TERMINAL_PROMPT"] = "0"
 HOST["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes"
 DOCKER = ["docker","--host=unix:///var/run/docker.sock"]
@@ -82,6 +83,19 @@ def env_of(item):
 
 def owner(env):
     return env.get("OWNER_TELEGRAM_ID") or env.get("ADMIN_TELEGRAM_ID","")
+
+
+def legacy_guard():
+    base=Path.home()/".config/systemd/user"
+    name="tamil-story-update.timer"
+    require(not (base/"timers.target.wants"/name).is_symlink(),"Legacy TSU updater is enabled")
+    bus=Path(HOST["XDG_RUNTIME_DIR"])/"bus"
+    if bus.exists():
+        units=run("systemctl","--user","list-units","--state=active,activating,reloading",
+                  "--no-legend","--no-pager",name,"tamil-story-update.service")
+        require(not units,"Legacy TSU updater is running")
+    else:
+        require(not (base/name).exists(),"Cannot verify user timer. Check the TSU updater manually.")
 
 
 def payment_guard(env):
@@ -277,6 +291,7 @@ class Release:
     def validate(self, promotion=False):
         require(not self.journal.exists(),"Incomplete release. Use recover first.")
         require(os.getuid()!=0 and os.uname().machine=="aarch64","Run as the Oracle ARM64 Docker owner")
+        legacy_guard()
         remote=self.git("remote","get-url","origin")
         require(remote.removesuffix(".git") in ("https://github.com/"+REPO,"git@github.com:"+REPO),
                 "Unexpected repository")
@@ -306,6 +321,9 @@ class Release:
             check_env(e)
             declared=configured[kind]["environment"]
             payment_guard(declared)
+            require(owner(declared)==owner(e) and all(declared.get(k)==e.get(k)
+                    for k in ("TELEGRAM_BOT_TOKEN","MINIAPP_URL","APP_SECRET")),
+                    "Check existing identity and Mini App settings in .env")
             require(all(v is not None and e.get(key)==v for key,v in declared.items()
                         if not (self.previous!=PREVIOUS and key in OFF)),
                     "Existing .env differs from the running service. Review configuration first.")
@@ -510,6 +528,7 @@ class Release:
                 docker("start",cid)
             wait_for(lambda:healthy(cid,kind,spec["previous"]!=PREVIOUS),kind)
         self.confirm_cycles(old["bot"])
+        quiet_pollers(j["number"],set(old.values()))
         require(all(healthy(cid,k,spec["previous"]!=PREVIOUS) for k,cid in old.items()),
                 "Original service unhealthy after restoration")
         self.archive(j,"restored")
@@ -563,6 +582,7 @@ class Release:
         require(receipt["release"]==self.spec and 0<=time.time()-receipt["completed"]<86400,
                 "Require a fresh same-bot trial with this exact image and configuration")
         print("Only approve after checking all real evidence, off-host recovery, change approval and drain.")
+        self.confirm("OFFSITE RESTORE VERIFIED AND DRAIN APPROVED")
         self.confirm("APPROVE "+self.target)
         evidence=dict(session=receipt["session"],release=self.spec,time=int(time.time()),offsite=True,drained=True)
         check_evidence(receipt,evidence,self.spec,int(time.time()))
@@ -585,7 +605,9 @@ class Release:
         print("TSU healthy. Two polling heartbeats, DB read, identity and payment guards OK.",version)
 
     def promote(self):
-        check_evidence(read(self.trial),read(self.approval),self.spec,int(time.time()))
+        receipt=read(self.trial)
+        approval=read(self.approval)
+        check_evidence(receipt,approval,self.spec,int(time.time()))
         j=self.begin("production")
         try:
             os.replace(self.approval,self.state/(j["session"]+"-consumed.json"))
@@ -593,6 +615,9 @@ class Release:
             for kind in ACTORS:
                 self.create(j,kind)
             self.assert_fenced(j)
+            check_evidence(receipt,approval,self.spec,int(time.time()))
+            require(self.git("ls-remote","--exit-code","origin","refs/heads/main").split()[0]==self.target,
+                    "Main moved during the maintenance window")
             # From this point onward a public request, migration or job may write new data.
             self.mark(j,"exposed")
             for kind in reversed(ACTORS):
@@ -617,6 +642,11 @@ class Release:
     def halt(self,j):
         # No rollback over externally observable writes. Reconcile against a NEW snapshot.
         self.mark(j,"reconcile")
+        for kind,cid in j["pending"].items():
+            item=inspect(cid)
+            require(item["Config"]["Labels"].get("tsu.session")==j["session"] and
+                    item["Config"]["Labels"].get("tsu.role")==kind and item["Image"]==j["release"]["image"],
+                    "Cannot identify release container for reconciliation")
         for cid in j["pending"].values():
             docker("update","--restart=no",cid)
         self.stop(j["pending"])
@@ -654,6 +684,8 @@ class Release:
 
 def automation_gate(target,env):
     require(env.get("GITHUB_ACTIONS")=="true" and env.get("GITHUB_REPOSITORY")==REPO
+            and env.get("GITHUB_REF_PROTECTED")=="true" and env.get("GITHUB_EVENT_NAME")=="push"
+            and env.get("TSU_MAINTENANCE_ENABLED")=="true"
             and env.get("GITHUB_REF")=="refs/tags/tsu-promote-"+target
             and env.get("GITHUB_SHA")==env.get("TSU_CONTROLLER_SHA")==Path(__file__).resolve().parents[1].name
             and env.get("TSU_PRODUCTION_ENABLED")=="true" and env.get("TSU_STAGED_SHA")==target
@@ -681,8 +713,10 @@ def main():
         if args.mode=="window":
             print("Existing production will be offline for up to 8 minutes plus drain, backup and recovery.")
             print("Require approved downtime, external writers stopped, current verified offsite backup and no other poller.")
+            print("The owner will receive the real Telegram menu, dashboard and Mini App link.")
             r.confirm("WINDOW "+r.target)
-            r.validate()
+            before=r.spec
+            require(r.validate()==before, "Configuration, service or image changed during confirmation")
             return r.rehearse()
         r.promote()
 

@@ -61,6 +61,7 @@ jobs:
         shell: bash
         env:
           TSU_CONTROLLER_SHA: ${{ vars.TSU_CONTROLLER_SHA }}
+          TSU_MAINTENANCE_ENABLED: ${{ vars.TSU_MAINTENANCE_ENABLED }}
           TSU_VERIFIED_MAIN_SHA: ${{ needs.main-gate.outputs.target }}
           TSU_STAGED_SHA: ${{ vars.TSU_STAGED_SHA }}
           TSU_APPROVED_SHA: ${{ vars.TSU_APPROVED_SHA }}

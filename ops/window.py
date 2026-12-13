@@ -167,6 +167,7 @@ def trial():
     import bot
     from business_controls import bootstrap
 
+    signal.signal(signal.SIGALRM, lambda *_: sys.exit(1))
     signal.alarm(480)
     owner = bootstrap()[0]
     require(owner and os.environ["STORY_DB"] == "/tmp/window.db")
@@ -190,6 +191,12 @@ def trial():
     emit("challenge "+challenge)
     with closing(bot.connect(os.environ["STORY_DB"])) as db:
         owner_command(bot.call, lambda u,c: owner_reply(bot, owner, u, c), db, owner, challenge, time.monotonic()+180)
+    # Existing HTTPS origin, no BotFather or persistent menu configuration changes.
+    require(bot.URL and bot.URL.startswith("https://"))
+    result = bot.call("sendMessage", chat_id=owner, text="TSU · தற்காலிக உரிமையாளர் சோதனை",
+                      reply_markup={"inline_keyboard":[[{"text":"Mini App திறக்கவும்",
+                                                         "web_app":{"url":bot.URL}}]]})
+    require(result["chat"]["id"] == owner and result["message_id"] > 0)
     emit("owner-reply")
     while True:
         time.sleep(2)

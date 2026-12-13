@@ -50,6 +50,14 @@ class ControlTests(unittest.TestCase):
             with self.assertRaises(r.Hold):
                 r.quiet_pollers("123456",{"old"})
 
+    def test_legacy_timer_refuses_handoff(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(r.Path,"home",return_value=Path(tmp)), \
+                patch.dict(r.HOST,XDG_RUNTIME_DIR=tmp):
+            r.legacy_guard()
+            (Path(tmp)/"bus").touch()
+            with patch.object(r,"run",return_value="tamil-story-update.timer"):
+                with self.assertRaises(r.Hold):r.legacy_guard()
+
     def test_409_stops_retry(self):
         suspend=Mock()
         for code in (409,502):
@@ -144,7 +152,8 @@ class ControlTests(unittest.TestCase):
 
     def test_ci_exact_approval(self):
         ctl=Path(r.__file__).resolve().parents[1].name
-        values=dict(GITHUB_ACTIONS="true",GITHUB_REPOSITORY=r.REPO,GITHUB_SHA=ctl,TSU_CONTROLLER_SHA=ctl,
+        values=dict(GITHUB_ACTIONS="true",GITHUB_REF_PROTECTED="true",GITHUB_EVENT_NAME="push",
+                    TSU_MAINTENANCE_ENABLED="true",GITHUB_REPOSITORY=r.REPO,GITHUB_SHA=ctl,TSU_CONTROLLER_SHA=ctl,
                     GITHUB_REF="refs/tags/tsu-promote-"+r.TARGET,TSU_PRODUCTION_ENABLED="true",
                     TSU_STAGED_SHA=r.TARGET,TSU_APPROVED_SHA=r.TARGET,TSU_VERIFIED_MAIN_SHA=r.TARGET)
         r.automation_gate(r.TARGET,values)
@@ -161,7 +170,8 @@ class TransitionTests(unittest.TestCase):
         self.release=a=r.Release(root,root)
         a.ids={k:k for k in r.ACTORS}
         a.number="123456"
-        a.spec=dict(target=r.TARGET,previous=r.PREVIOUS,ids=a.ids,images=a.ids,root=str(root))
+        a.git=Mock(return_value=r.TARGET+" refs/heads/main")
+        a.spec=dict(target=r.TARGET,previous=r.PREVIOUS,image="demo",ids=a.ids,images=a.ids,root=str(root))
         self.receipt=dict(session="drill",release=a.spec,completed=int(time.time()),
                           events=["owner-reply","signed-login","library","owner-panel","restored"])
         self.approval=dict(session="drill",release=a.spec,time=int(time.time()),offsite=True,drained=True)
@@ -223,6 +233,20 @@ class TransitionTests(unittest.TestCase):
         with self.assertRaises(r.Hold):a.promote()
         a.quiesce.assert_called_once()
 
+    def test_changed_main_restores_before_exposure(self):
+        a=self.release
+        r.write(a.trial,self.receipt)
+        r.write(a.approval,self.approval)
+        a.quiesce=Mock()
+        a.git=Mock(return_value=r.PREVIOUS+" refs/heads/main")
+        a.assert_fenced=Mock()
+        a.create=Mock()
+        a.resume_old=Mock()
+        with patch.object(r,"docker") as request:
+            with self.assertRaises(r.Hold):a.promote()
+        a.resume_old.assert_called_once()
+        request.assert_not_called()
+
     def test_error_after_exposure_quarantines(self):
         a=self.release
         r.write(a.trial,self.receipt)
@@ -233,7 +257,11 @@ class TransitionTests(unittest.TestCase):
         a.resume_old=Mock()
         a.stop=Mock()
         a.snapshot=Mock(return_value="newest.db")
-        with patch.object(r,"docker"),patch.object(r,"wait_for",side_effect=r.Hold("health failed")):
+        def inspect(cid):
+            return dict(Image="demo",Config={"Labels":{"tsu.session":r.read(a.journal)["session"],
+                                                        "tsu.role":cid.removesuffix("-new")}})
+        with patch.object(r,"docker"),patch.object(r,"inspect",side_effect=inspect), \
+                patch.object(r,"wait_for",side_effect=r.Hold("health failed")):
             with self.assertRaises(r.Hold):a.promote()
         a.stop.assert_called_once()
         a.resume_old.assert_not_called()
