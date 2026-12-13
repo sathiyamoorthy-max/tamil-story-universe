@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import secrets
 import shutil
 import signal
@@ -36,7 +37,9 @@ OFF = ("LIVE_PAYMENTS_ENABLED", "STARS_REFUNDS_ENABLED", "MANUAL_UPI_ENABLED", "
 WINDOW_OFF = ("STUDIO_ENABLED", "AUTO_MARKETING_ENABLED", "META_MARKETING_ENABLED",
               "CAMPAIGNS_ENABLED", "BRIDGE_ENABLED", "AUTHORIZED_SOURCE_ENABLED",
               "DEALER_SYNC_ENABLED", "UPSTREAM_WATCH_ENABLED", "STUDIO_PUBLISH_ENABLED")
-WINDOW = Path(__file__).with_name("window.py").read_text()
+WINDOW_PATH = Path(__file__).with_name("window.py")
+WINDOW = WINDOW_PATH.read_text()
+PROTOCOL = runpy.run_path(str(WINDOW_PATH))
 MIB = 1024**2
 HOST = {k:os.environ[k] for k in ("PATH","HOME","LANG","USER","SSH_AUTH_SOCK","TERM") if k in os.environ}
 HOST["XDG_RUNTIME_DIR"] = "/run/user/"+str(os.getuid())
@@ -62,16 +65,26 @@ class Hold(RuntimeError):
     pass
 
 
+def progress(*args):
+    # A broken SSH output stream must never interrupt fencing or recovery.
+    with contextlib.suppress(OSError):
+        print(*args,flush=True)
+
+
 def require(condition, detail):
     if not condition:
         raise Hold(detail)
 
 
-def run(*args, body=None, out=None, timeout=90, pass_fds=(), raw=False):
+def run(*args, body=None, out=None, timeout=90, pass_fds=(), raw=False, stdin=None):
     try:
-        result = subprocess.run(args, env=HOST, stdout=out or subprocess.PIPE, input=body,
+        result = subprocess.run(args, env=HOST, stdout=out or subprocess.PIPE, input=body, stdin=stdin,
                                 stderr=subprocess.PIPE, timeout=timeout, pass_fds=pass_fds, check=True)
-    except (OSError,subprocess.SubprocessError):
+    except (OSError,subprocess.SubprocessError) as exc:
+        if args[-1]=="identity" and isinstance(exc,subprocess.CalledProcessError):
+            parsed=protocol((exc.stdout or b"").decode("utf8","replace"))
+            if parsed.get("exception"):
+                raise Hold("Identity check "+json.dumps(parsed,sort_keys=True)) from None
         raise Hold("Command failed or timed out at "+str(args[0])+" "+str(args[2] if args[0]=="docker" else "check")) from None
     if not out:
         return result.stdout if raw else result.stdout.decode().strip()
@@ -267,6 +280,47 @@ def check_evidence(receipt, approval, release, now):
     require(approval["offsite"] and approval["drained"],"Backup and drain approval required")
 
 
+def protocol(log):
+    """Parse only a finite vocabulary and bounded numbers. Never persist arbitrary log text."""
+    result={}
+    for line in log.splitlines():
+        parts=line.split()
+        if len(parts)==3 and parts[:2]==["TSU","stage"] and parts[2] in PROTOCOL["STAGES"]:
+            if "exception" not in result:
+                result["stage"]=parts[2]
+        elif len(parts)==8 and parts[:2]==["TSU","failure"]:
+            stage,kind,source,number,status,errno=parts[2:]
+            if (stage in PROTOCOL["STAGES"] and kind in PROTOCOL["EXCEPTIONS"]
+                    and source in PROTOCOL["SOURCES"] and re.fullmatch("[0-9]{1,6}",number)
+                    and re.fullmatch("0|[1-5][0-9]{2}",status) and re.fullmatch("[0-9]{1,4}",errno)):
+                result.update(stage=stage,exception=kind,source=source,line=int(number),
+                              http=int(status) or None,errno=int(errno) or None)
+        elif line=="TSU conflict":
+            result["conflict"]=True
+        elif line=="TSU refused":
+            result["refused"]=True
+        elif line=="TSU diagnostic-ready":
+            result["diagnostic_ready"]=True
+    if result.get("http")==409:
+        result["conflict"]=True
+    return result
+
+
+def failure_fields(exc):
+    name,source,number,_,_=PROTOCOL["error_fields"](exc)
+    return dict(exception=name,source=source,line=number)
+
+
+def transcript(cid):
+    return docker("logs","--tail","300",cid,raw=True,timeout=10).decode("utf8","replace")
+
+
+def snapshot_private(path):
+    st=path.lstat()
+    require(path.is_file() and not path.is_symlink() and st.st_uid==os.getuid()
+            and st.st_nlink==1 and st.st_mode & 0o077==0,"Unsafe private snapshot or receipt")
+
+
 class Release:
     def __init__(self,root,state,target=TARGET,profile="web"):
         require(profile in PROFILES,"Unknown release profile")
@@ -459,13 +513,13 @@ class Release:
             os.fsync(dest.fileno())
         digest=verify_backup(path)
         write(path.with_suffix(".json"),dict(sha256=digest,sha=j["release"]["previous"],phase=j["phase"]))
-        print("Verified private SQLite snapshot",path.name,digest)
+        progress("Verified private SQLite snapshot",path.name,digest)
         return path.name
 
     def mark(self,j,phase):
         j["phase"]=phase
         write(self.journal,j)
-        print("TSU",phase,flush=True)
+        progress("TSU",phase)
 
     def stop(self,ids):
         for kind in ACTORS:
@@ -483,7 +537,8 @@ class Release:
         quiet_pollers(j["number"],set(allowed))
 
     def create(self,j,kind):
-        trial=kind=="window"
+        diagnostic=kind=="diagnostic"
+        trial=kind=="window" or diagnostic
         original="catalogue" if trial else kind
         old=self.old[original]
         settings={k:v for k,v in self.env[original].items()
@@ -506,13 +561,16 @@ class Release:
                  "--network",networks[0],"--restart=no","--user=10001","--read-only","--cap-drop=ALL",
                  "--security-opt=no-new-privileges","--pids-limit=128","--log-driver=json-file",
                  "--log-opt=max-size=5m","--log-opt=max-file=3","--entrypoint=python",
-                 "--tmpfs=/tmp:size="+("640m" if trial else "128m")+",mode=1777,nosuid,nodev",
-                 "--volumes-from",self.ids[original]+(":ro" if trial else ":rw")]
+                 "--tmpfs=/tmp:size="+("640m" if trial else "128m")+",mode=1777,nosuid,nodev"]
+        if diagnostic:
+            options.append("--interactive")
+        else:
+            options.extend(["--volumes-from",self.ids[original]+(":ro" if trial else ":rw")])
         for host in old["HostConfig"].get("ExtraHosts") or []:
             options.extend(["--add-host",host])
         if trial:
             options.extend(["--cpus=0.75","--memory=1024m"])
-            cmd=["-c",WINDOW,"trial"]
+            cmd=["-c",WINDOW,"diagnose",j["digest"]] if diagnostic else ["-c",WINDOW,"trial"]
         elif kind=="bot":
             cmd=["-c",WINDOW,"poll"]
         elif kind=="catalogue":
@@ -520,7 +578,7 @@ class Release:
                  "--timeout","120","app:app"]
         else:
             cmd=["worker.py"]
-        if original=="catalogue":
+        if original=="catalogue" and not diagnostic:
             options.extend(["-p","127.0.0.1:8091:8091"])
         if not trial:
             probe={"bot":"python bot_heartbeat.py",
@@ -532,34 +590,158 @@ class Release:
             cid=docker("create",*options,"--env-file",file,self.image,*cmd,pass_fds=descriptors)
         require(re.fullmatch("[0-9a-f]{64}",cid),"Container not created")
         j["pending"][kind]=cid
-        write(self.journal,j)
+        if not diagnostic:
+            write(self.journal,j)
         item=inspect(cid)
         e=env_of(item)
         require(item["Image"]==self.image and all(e.get(k)==v for k,v in settings.items()),
                 "Runtime environment or image changed")
-        mount,=[m for m in item["Mounts"] if m["Destination"]=="/data"]
-        require(mount["Source"]==self.volume and mount["RW"]== (not trial),"Volume mismatch")
+        if diagnostic:
+            require(not item["HostConfig"].get("PortBindings") and not item["HostConfig"].get("VolumesFrom")
+                    and not any(m["Destination"].startswith("/data") for m in item["Mounts"]),
+                    "Diagnostic must have no production data mount or published port")
+        else:
+            mount,=[m for m in item["Mounts"] if m["Destination"]=="/data"]
+            require(mount["Source"]==self.volume and mount["RW"]== (not trial),"Volume mismatch")
         payment_guard(e)
         return cid
 
+    def last_snapshot(self):
+        """Reuse the last matching cold trial snapshot, never copy live SQLite files."""
+        keys=("root","volume","previous","target","profile","image")
+        receipts=sorted(self.state.glob("*-restored.json"),key=lambda p:p.lstat().st_mtime_ns,reverse=True)
+        for receipt in receipts:
+            if not re.fullmatch("[0-9a-f]{16}-restored.json",receipt.name):
+                continue
+            snapshot_private(receipt)
+            j=read(receipt)
+            if (j.get("mode")!="trial" or j.get("phase")!="restored" or not j.get("snapshot")
+                    or any(j["release"].get(k)!=self.spec[k] for k in keys)):
+                continue
+            session=receipt.name[:16]
+            name=j["snapshot"]
+            require(j["session"]==session and re.fullmatch(session+r"-[0-9a-f]{8}\.db",name),
+                    "Invalid snapshot reference")
+            path=self.state/name
+            meta=path.with_suffix(".json")
+            snapshot_private(path)
+            snapshot_private(meta)
+            info=read(meta)
+            require(info["sha"]==self.previous and info["phase"]=="stopped"
+                    and 0<path.stat().st_size<320*MIB and verify_backup(path)==info["sha256"],
+                    "Snapshot integrity or version mismatch")
+            return path,info["sha256"]
+        raise Hold("No matching verified restored-trial snapshot. Production unchanged.")
+
+    def preserve(self,j,role,cause=None):
+        """Run after fencing, before rm. Unknowns stay null, not invented exit codes."""
+        cid=j["pending"].get(role)
+        session=j["session"]
+        require(re.fullmatch("[0-9a-f]{16}",session),"Invalid evidence session")
+        controller=j.get("release",{}).get("controller")
+        stage=j.get("host_stage","host-create")
+        report=dict(kind=role,at=int(time.time()),application=self.target,
+                    controller=controller if isinstance(controller,str) and re.fullmatch("[a-f0-9]{64}",controller) else None,
+                    stage=stage if stage in PROTOCOL["STAGES"] else "host-recover",exit_code=None,oom_killed=None,
+                    exception=None,source=None,line=None)
+        if cause:
+            report["controller_error"]=failure_fields(cause)
+        if cid:
+            try:
+                state=inspect(cid)["State"]
+                if state.get("Status")=="exited" and type(state.get("ExitCode")) is int:
+                    report["exit_code"]=state["ExitCode"]
+                if type(state.get("OOMKilled")) is bool:
+                    report["oom_killed"]=state["OOMKilled"]
+            except Exception:
+                report["inspect_unavailable"]=True
+            try:
+                report.update(protocol(transcript(cid)))
+            except Exception:
+                report["logs_unavailable"]=True
+        # A controller exception is not a Python traceback from a killed process.
+        if not cid and cause:
+            report.update(failure_fields(cause))
+        path=self.state/(session+"-"+role+"-evidence.json")
+        if path.exists():
+            # Recovery must not erase an earlier, more informative report.
+            path=self.state/(session+"-"+role+"-"+secrets.token_hex(4)+"-evidence.json")
+        try:
+            write(path,report)
+        except OSError:
+            report["write_failed"]=True
+            progress("Evidence write failed. Retaining any trial container.")
+        progress("TSU evidence",path.name,json.dumps(report,sort_keys=True))
+        return report
+
+    @staticmethod
+    def removable(report):
+        return not any(report.get(k) for k in ("inspect_unavailable","logs_unavailable","write_failed"))
+
+    def diagnose(self):
+        require(self.profile=="bot-only" and not self.journal.exists(),"Diagnostic requires idle Bot-only mode")
+        j=dict(session=secrets.token_hex(8),mode="diagnose",pending={},release=self.spec,host_stage="host-snapshot")
+        try:
+            source,j["digest"]=self.last_snapshot()
+            print("Verified previous cold snapshot. Production stays online.",flush=True)
+            j["host_stage"]="host-create"
+            cid=self.create(j,"diagnostic")
+            j["host_stage"]="host-start"
+            # No terminal, no host port and no production mount. The only stdin is the
+            # exact SQLite stream. Docker output is never forwarded to the console.
+            with source.open("rb") as db:
+                try:
+                    docker("start","--attach","--interactive",cid,stdin=db,raw=True,timeout=155)
+                except Hold:
+                    raise Hold("Diagnostic stopped. See sanitized evidence. Production unchanged.") from None
+        finally:
+            error=sys.exc_info()[1]
+            cid=j["pending"].get("diagnostic")
+            try:
+                if cid:
+                    item=inspect(cid)
+                    labels=item["Config"]["Labels"]
+                    require(labels.get("tsu.session")==j["session"] and labels.get("tsu.role")=="diagnostic",
+                            "Refusing to touch unknown diagnostic container")
+                    self.stop({"catalogue":cid})
+            finally:
+                report=self.preserve(j,"diagnostic",sys.exc_info()[1] or error)
+            if cid and self.removable(report):
+                docker("rm",cid)
+        require(self.removable(report) and report.get("diagnostic_ready") and report["exit_code"]==0
+                and report["oom_killed"] is False and not report.get("exception")
+                and not report.get("conflict") and not report.get("refused"),
+                "Startup diagnostic failed. Production unchanged.")
+        quiet_pollers(self.number,set(self.ids.values()))
+        require(all(healthy(cid,kind,self.previous!=PREVIOUS) for kind,cid in self.ids.items()),
+                "Original service unhealthy after diagnosis")
+        print("Diagnostic passed. No real polling, no Telegram writes, no acceptance receipt.",flush=True)
+
     def observe(self,j):
+        j["host_stage"]="host-create"
         cid=self.create(j,"window")
         self.assert_fenced(j)
+        j["host_stage"]="host-start"
         self.mark(j,"trial")
         docker("start",cid)
+        j["host_stage"]="host-monitor"
         end=time.monotonic()+460
         found=set()
         prompted=False
         required=OBSERVATIONS[self.profile]
         while time.monotonic()<end:
-            log=docker("logs","--tail","200",cid)
+            # Inspect first. An exited process can no longer append a late conflict.
+            running=inspect(cid)["State"]["Running"]
+            log=transcript(cid)
+            markers=protocol(log)
             events=set(re.findall(r"^TSU ([a-z-]+)$",log,re.M))
-            if "conflict" in events:
-                self.mark(j,"conflict")
-                raise Hold("Telegram 409. Identify and stop the competing TSU poller before recover.")
-            require(inspect(cid)["State"]["Running"],"Trial ended early. Check pending updates or health.")
+            if markers.get("conflict"):
+                j["conflict_seen"]=True
+                raise Hold("Telegram conflict. Resolve any competing poller before recover.")
+            require(not markers.get("exception") and not markers.get("refused"),
+                    "Trial refused at "+markers.get("stage","launch")+". See sanitized evidence.")
+            require(running,"Trial exited at "+markers.get("stage","launch")+". See sanitized evidence.")
             self.assert_fenced(j,[cid])
-            require("refused" not in events,"Unrecognized Telegram update or failed owner test")
             found.update(events)
             challenge=re.search(r"^TSU challenge (tsu_[a-f0-9]{12})$",log,re.M)
             if challenge and not prompted and web_ready():
@@ -580,14 +762,22 @@ class Release:
 
     def resume_old(self,j):
         # Never start an old poller until every replacement has been proved stopped.
-        for role,cid in j["pending"].items():
-            item=inspect(cid)
-            require(item["Config"]["Labels"].get("tsu.session")==j["session"] and
-                    item["Config"]["Labels"].get("tsu.role")==role,"Unknown replacement container")
-            if item["HostConfig"]["RestartPolicy"]["Name"]!="no":
-                docker("update","--restart=no",cid)
-        self.stop({("catalogue" if k=="window" else k):v for k,v in j["pending"].items()})
+        capture="window" in j["pending"] or (j.get("mode")=="trial" and j.get("host_stage")=="host-create")
+        try:
+            for role,cid in j["pending"].items():
+                item=inspect(cid)
+                require(item["Config"]["Labels"].get("tsu.session")==j["session"] and
+                        item["Config"]["Labels"].get("tsu.role")==role,"Unknown replacement container")
+                if item["HostConfig"]["RestartPolicy"]["Name"]!="no":
+                    docker("update","--restart=no",cid)
+            self.stop({("catalogue" if k=="window" else k):v for k,v in j["pending"].items()})
+        finally:
+            if capture:
+                report=self.preserve(j,"window",sys.exc_info()[1])
         if "window" in j["pending"]:
+            if (report.get("conflict") or j.get("conflict_seen")) and j["phase"]!="conflict":
+                self.mark(j,"conflict")
+                raise Hold("Telegram 409. Resolve competing poller before recover.")
             time.sleep(6)
         spec=j["release"]
         old=spec["ids"]
@@ -606,7 +796,12 @@ class Release:
                 "Original service unhealthy after restoration")
         self.archive(j,"restored")
         if "window" in j["pending"]:
+            require(self.removable(report),"Original services restored. Retained trial container for evidence.")
             docker("rm",j["pending"]["window"])
+            if j.get("observed_live"):
+                require(report["exit_code"]==0 and report["oom_killed"] is False
+                        and not report.get("exception") and not report.get("refused"),
+                        "Trial ended abnormally. No live receipt issued.")
 
     def confirm_cycles(self,cid):
         first=pulse(cid)
@@ -640,12 +835,10 @@ class Release:
         try:
             self.quiesce(j)
             events=self.observe(j)
+            j["observed_live"]=True
         finally:
             # No writable mount of the real DB was ever given to the trial.
-            if j["phase"]=="conflict":
-                self.stop({"catalogue":j["pending"]["window"]})
-            else:
-                self.resume_old(j)
+            self.resume_old(j)
         record=dict(release=self.spec,session=j["session"],events=events+["restored"],completed=int(time.time()))
         write(self.trial,record)
         print("Verified",self.profile,"events:",", ".join(events))
@@ -770,7 +963,7 @@ def automation_gate(target,env):
 def main():
     os.umask(0o077)
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode",choices=("check","prepare","window","approve","promote","recover","rollback","status"))
+    parser.add_argument("mode",choices=("check","prepare","diagnose","window","approve","promote","recover","rollback","status"))
     parser.add_argument("root",type=Path)
     parser.add_argument("--target",default=TARGET)
     parser.add_argument("--profile",choices=PROFILES,default="web")
@@ -782,10 +975,13 @@ def main():
         r=Release(args.root,state,args.target,args.profile)
         if args.mode in ("recover","rollback","status"):
             return getattr(r,args.mode)()
-        r.validate(args.mode=="promote",prepare=args.mode in ("prepare","window"))
+        r.validate(args.mode=="promote",prepare=args.mode=="prepare")
         if args.mode in ("check","prepare"):return
         if args.mode=="approve":return r.approve()
+        if args.mode=="diagnose":return r.diagnose()
         if args.mode=="window":
+            if args.profile=="bot-only":
+                r.diagnose()
             print("Existing production will be offline for up to 8 minutes plus drain, backup and recovery.")
             print("Require approved downtime, external writers stopped, current verified offsite backup and no other poller.")
             print("Telegram owner test, selected release profile",r.profile)
@@ -804,6 +1000,6 @@ if __name__=="__main__":
     try:
         main()
     except (Exception,KeyboardInterrupt) as exc:
-        print("HOLD",str(exc) if isinstance(exc,Hold) else type(exc).__name__,
+        print("HOLD",str(exc) if isinstance(exc,Hold) else json.dumps(failure_fields(exc)),
               "Check the local transition journal before retrying.",file=sys.stderr)
         sys.exit(1)
