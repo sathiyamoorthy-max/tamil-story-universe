@@ -77,6 +77,7 @@ with tempfile.TemporaryDirectory() as tmp:
     ident=r.docker("build","--quiet","--pull=false","--network=none","-",body=content).splitlines()[-1]
     candidate=json.loads(r.docker("image","inspect",ident))[0]
     layers=json.loads(r.docker("image","inspect",base))[0]["RootFS"]["Layers"]
+    print("Base layer count",len(layers),"new layer count",len(candidate["RootFS"]["Layers"]))
     assert layers and candidate["RootFS"]["Layers"][:-1]==layers
     runtime=json.loads(r.docker("run","--rm","--pull=never","--read-only","--network=none",
                                "--cap-drop=ALL","--user=10001","--entrypoint=python",

@@ -328,7 +328,7 @@ class Release:
         for name in ("Dockerfile","Dockerfile.staging","requirements.txt"):
             require(self.git("rev-parse",BASE+":"+name)==self.git("rev-parse",self.target+":"+name),
                     "Runtime dependencies changed. A new reviewed build is required.")
-        recipe=("FROM tsu-candidate:"+BASE[:7]+"\nWORKDIR /app\nCOPY --chmod=0644 "+
+        recipe=("FROM tsu-candidate:"+BASE[:7]+"\nCOPY --chmod=0644 "+
                 json.dumps(changed+["/app/"])+"\nLABEL org.opencontainers.image.revision="+self.target+"\n")
         data=io.BytesIO()
         with tarfile.open(fileobj=data,mode="w") as tar:
