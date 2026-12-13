@@ -18,17 +18,36 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r requirements.txt
+      - name: Check out the exact application separately from the controller
+        uses: actions/checkout@v4
+        with:
+          ref: 357db3b2550a9834987d034855a5f6c84e690359
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Bind the tests to the reviewed application revision
+        run: |
+          target=$(python -c 'from ops.release import TARGET; print(TARGET)')
+          test "$(git -C candidate rev-parse HEAD)" = "$target"
+          test ! -e candidate/ops
+          cp -R ops candidate/
+          cd candidate
+          python -m pip install -r requirements.txt
       - run: bash -n ops/oracle.sh && bash -n ops/ci-gate.sh
-      - run: python -m unittest discover -s ops -p 'test_*.py' -v
+      - run: cd candidate && python -m unittest discover -s ops -p 'test_*.py' -v
 
       - name: Run the real trial command with synthetic Telegram, then restore and diagnose
         run: |
+          cd candidate
           docker pull python:3.12-slim
           python -m ops.docker_fixture
           python -m ops.trial_fixture
 
   main-gate:
+    permissions:
+      contents: read
+      actions: read
+      deployments: read
     needs: controls
     if: >-
       github.event_name == 'push' && startsWith(github.ref, 'refs/tags/tsu-promote-') &&

@@ -53,7 +53,7 @@ class NativeGate(unittest.TestCase):
         with tarfile.open(fileobj=io.BytesIO(a.overlay())) as tar:
             self.assertEqual(set(tar.getnames()),{"Dockerfile"}|{n for n in after if before.get(n)!=after[n]})
             dockerfile=tar.extractfile("Dockerfile").read().decode()
-            self.assertIn("FROM tsu-candidate:1e8a08b",dockerfile)
+            self.assertIn("FROM tsu-candidate:c7dff70",dockerfile)
             self.assertNotIn("RUN ",dockerfile)
             for name in tar.getnames()[1:]:
                 self.assertEqual(tar.extractfile(name).read(),Path(name).read_bytes())
@@ -96,6 +96,7 @@ class NativeGate(unittest.TestCase):
             marked=set()
             w.owner_reply(bot,OWNER,message("/start test"),db)
             self.assertEqual(w.native_step(bot,db,OWNER,message("/finish"),marked),set())
+            self.assertEqual(w.native_step(bot,db,OWNER,message("📚 Stories"),marked),{"native-stories"})
             for command in w.NATIVE_COMMANDS:
                 marked.update(w.native_step(bot,db,OWNER,message(command),marked))
             marked.update(w.native_step(bot,db,OWNER,message("/finish"),marked))

@@ -49,10 +49,6 @@ with tempfile.TemporaryDirectory() as tmp:
             r.docker("rm",obj)
 print("Fixture passed. No live bot, credentials or staging data used.")
 
-# The already-verified layer is untouched by the trial controller. Keep the promotion gate.
-if not os.environ.get("GITHUB_REF","").startswith("refs/tags/tsu-promote-"):
-    raise SystemExit(0)
-
 # Real Docker layer test on this disposable x86 runner. No ARM64 claim or production tag.
 with tempfile.TemporaryDirectory() as tmp:
     root=Path(tmp)

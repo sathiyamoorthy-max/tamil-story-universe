@@ -1,4 +1,4 @@
-> **Domain இல்லாத நிறுவலுக்கு [Bot-only நடைமுறை](BOT_ONLY_RELEASE_TA.md) மட்டும் பயன்படுத்தவும்.** கீழே Mini App சார்ந்த பயிற்சி web profile-க்கு உரியது. 1e8a08b பழைய base image ஆகும். புதிய application image c7dff70.
+> **Domain இல்லாத நிறுவலுக்கு [Bot-only நடைமுறை](BOT_ONLY_RELEASE_TA.md) மட்டும் பயன்படுத்தவும்.** கீழே Mini App சார்ந்த பயிற்சி web profile-க்கு உரியது. கீழே உள்ள web எடுத்துக்காட்டு பழையது. Bot-only application 357db3b, base c7dff70. PR #2 தொடக்கக் கட்டளையை மட்டும் பயன்படுத்தவும்.
 
 # Tamil Story Universe · விருப்பத்திற்கான web profile மற்றும் பொதுவான release gates
 

@@ -138,6 +138,11 @@ def owner_reply(bot, owner, update, db):
 
     def checked(method, **data):
         require(method == "sendMessage" and data["chat_id"] == owner)
+        if not sent and os.getenv("TSU_RELEASE_MODE")=="bot-only":
+            kb=data.get("reply_markup",{})
+            require(kb.get("keyboard") and kb.get("resize_keyboard") is True
+                    and kb.get("one_time_keyboard") is True and kb.get("is_persistent") is False
+                    and kb.get("input_field_placeholder"))
         result = original(method, **data)
         require(result["chat"]["id"] == owner and result["message_id"] > 0)
         sent.append(result.get("text", ""))
@@ -239,6 +244,7 @@ def snapshot():
 
 
 NATIVE_COMMANDS = {
+    "/integrations": ("Integration Centre", "native-integrations"),
     "/dealers": ("Dealer centre", "native-dealers"),
     "/myplan": ("My Plan", "native-plan"),
     "/my_library": ("My Library", "native-library"),
@@ -263,6 +269,8 @@ def native_step(bot, db, owner, update, marked):
         require(not any(k in msg for k in ("successful_payment","refunded_payment","audio","video",
                                           "document","photo","forward_origin","web_app_data")))
         command=msg.get("text")
+        if command=="📚 Stories":
+            command="/stories"
         require(command in NATIVE_COMMANDS or command=="/finish")
     original=bot.call
     if command=="/finish":

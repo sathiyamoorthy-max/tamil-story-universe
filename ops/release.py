@@ -22,12 +22,13 @@ import urllib.request
 from urllib.parse import urlsplit
 
 PREVIOUS = "8a911a6e92a001fa4c38d9ded32b5727a5685b61"
-BASE = "1e8a08b9d4ad233a0799d3927c44bfc40e982a00"
-TARGET = "c7dff708f3ffa7df96d39965fe08d1bb6ea49f77"
+BASE = "c7dff708f3ffa7df96d39965fe08d1bb6ea49f77"
+BASE_CONTROL = "69ae9cd73e8081e75c27781dc591bdb82778394492aeafb7e554a0b2c404dd43"
+TARGET = "357db3b2550a9834987d034855a5f6c84e690359"
 PROFILES = ("web","bot-only")
 OBSERVATIONS = {
     "web": {"signed-login","owner-panel","library","owner-reply"},
-    "bot-only": {"owner-reply","native-dealers","native-stories","native-plan","native-library","native-finish"},
+    "bot-only": {"owner-reply","native-integrations","native-dealers","native-stories","native-plan","native-library","native-finish"},
 }
 REPO = "sathiyamoorthy-max/tamil-story-universe"
 BRANCH = "owner-auto-route-intake"
@@ -316,9 +317,80 @@ def transcript(cid):
 
 
 def snapshot_private(path):
+    require(os.path.lexists(path),"Missing private snapshot or receipt")
     st=path.lstat()
     require(path.is_file() and not path.is_symlink() and st.st_uid==os.getuid()
             and st.st_nlink==1 and st.st_mode & 0o077==0,"Unsafe private snapshot or receipt")
+
+
+# The production process keeps polling. Only reads of the bot's own channel permissions
+# run in this separate process. No token or channel ID on argv, disk or stdout.
+CHANNEL_CHECK = r"""
+import json,os,re,sys,urllib.request
+class Deny(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):return None
+opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),Deny())
+token=os.environ["TELEGRAM_BOT_TOKEN"]
+def call(method,**kw):
+    if method not in ("getChat","getChatMember"):raise ValueError()
+    url="https://api.telegram.org/bot"+token+"/"+method
+    req=urllib.request.Request(url,data=json.dumps(kw).encode(),headers={"Content-Type":"application/json"})
+    with opener.open(req,timeout=8) as response:
+        reply=json.loads(response.read(1048576))
+    if reply.get("ok") is not True:raise ValueError()
+    return reply["result"]
+try:
+    chats=json.load(sys.stdin)
+    if not 1<=len(chats)<=25:raise ValueError()
+    uid=int(token.partition(":")[0])
+    for item in chats:
+        if not re.fullmatch("-100[0-9]+",item):raise ValueError()
+        chat=call("getChat",chat_id=item)
+        if (str(chat["id"])!=item or chat["type"]!="channel" or chat.get("username")
+                or chat.get("active_usernames") or chat.get("linked_chat_id")):raise ValueError()
+        m=call("getChatMember",chat_id=item,user_id=uid)
+        if m["user"]["id"]!=uid or m["status"]!="administrator" or m.get("can_post_messages") is not True:
+            raise ValueError()
+except Exception:
+    sys.exit(1)
+print("verified")
+"""
+
+
+def operating_settings(env, vault):
+    """No path, token, executable or arbitrary environment override from private state."""
+    if vault:
+        require(type(vault) is str and re.fullmatch("-100[0-9]{1,16}",vault),"Invalid private channel ID")
+    out={"TELEGRAM_ONLY_STORAGE":"true","STUDIO_ENABLED":"false","STUDIO_PUBLISH_ENABLED":"false",
+         "BRIDGE_ENABLED":"false","PUBLISHER_SYNC_ENABLED":"false","AUTHORIZED_SOURCE_ENABLED":"false",
+         "MEDIA_CACHE_DIR":env.get("MEDIA_CACHE_DIR") or "/data/tsu-playback",
+         "TELEGRAM_VAULT_ENABLED":"true" if vault else "false"}
+    if vault:
+        out["TELEGRAM_VAULT_CHAT_ID"]=vault
+    path=Path(out["MEDIA_CACHE_DIR"])
+    require(path.is_relative_to("/data") and len(path.parts)>=3 and ".." not in path.parts
+            and path.parts[2] not in ("media","backups","inbox","store.db","studio"),
+            "Review dedicated cache directory under /data")
+    for key,limit in (("MEDIA_CACHE_MAX_MB",256),("MEDIA_CACHE_MAX_FILES",16),
+                      ("MEDIA_CACHE_TTL_SECONDS",1800),("MEDIA_MIN_FREE_MB",2048),("DATA_MIN_FREE_MB",2048)):
+        value=int(env.get(key) or limit)
+        lower=key in ("MEDIA_MIN_FREE_MB","DATA_MIN_FREE_MB")
+        require(value>=0 if lower else value>0,"Invalid cache policy")
+        out[key]=str(max(limit,value) if lower else min(limit,value))
+    return out
+
+
+def verified_trace(state, session, spec, completed):
+    path=state/(session+"-window-evidence.json")
+    snapshot_private(path)
+    trace=read(path)
+    require(trace.get("kind")=="window" and trace.get("application")==spec["target"]
+            and trace.get("controller")==spec["controller"] and trace.get("stage")=="complete"
+            and type(trace.get("exit_code")) is int and trace["exit_code"]==0 and trace.get("oom_killed") is False
+            and type(trace.get("at")) is int and 0<trace["at"]<=completed
+            and not any(trace.get(k) for k in ("exception","controller_error","refused","conflict",
+                                              "inspect_unavailable","logs_unavailable","write_failed")),
+            "Missing or inconsistent completion evidence")
 
 
 class Release:
@@ -401,7 +473,7 @@ class Release:
             require(prepare,"Candidate not prepared. Run the approved prepare step before maintenance.")
             base=self.verify_image("tsu-candidate:"+BASE[:7],BASE)
             content=self.overlay()
-            print("Creating a local Python-only layer on the verified 1e8a08b image.",flush=True)
+            print("Creating a local Python-only layer on the verified c7dff70 image.",flush=True)
             result=docker("build","--quiet","--pull=false","--network=none","-",body=content,timeout=300)
             ident=result.splitlines()[-1]
             require(re.fullmatch(r"sha256:[0-9a-f]{64}",ident),"Docker did not return an image ID")
@@ -412,7 +484,49 @@ class Release:
             docker("tag",ident,tag)
         return self.verify_image(tag,self.target)["Id"]
 
-    def validate(self, promotion=False, prepare=False, before_drain=False):
+    def validate_vault(self,channel):
+        require(re.fullmatch(r"-100[0-9]{1,16}",channel),"Invalid private vault ID")
+        try:
+            reply=docker("exec","-i",self.ids["bot"],"python","-I","-B","-c",CHANNEL_CHECK,
+                         body=json.dumps([channel]).encode(),timeout=25)
+        except Hold:
+            raise Hold("Cannot verify private channel, existing bot admin and posting permission") from None
+        require(reply=="verified","Unverified private destination")
+
+    def storage_policy(self,setup=False):
+        env=self.env["bot"]
+        keys=("TELEGRAM_VAULT_ENABLED","TELEGRAM_VAULT_CHAT_ID","TELEGRAM_STORY_CHANNELS_JSON",
+              "TELEGRAM_VAULT_SOURCES_JSON","TELEGRAM_ONLY_STORAGE","MEDIA_CACHE_DIR",
+              "MEDIA_CACHE_MAX_MB","MEDIA_CACHE_TTL_SECONDS","MEDIA_MIN_FREE_MB","MEDIA_CACHE_MAX_FILES","DATA_MIN_FREE_MB")
+        require(all(e.get(k)==env.get(k) for k in keys for e in self.env.values()),
+                "Storage policy differs across services")
+        path=self.state/"vault.json"
+        channel=env.get("TELEGRAM_VAULT_CHAT_ID","") if env.get("TELEGRAM_VAULT_ENABLED")=="true" else ""
+        save=False
+        if os.path.lexists(path):
+            snapshot_private(path)
+            record=read(path)
+            require(record.get("root")==str(self.root) and record.get("number")==self.number
+                    and record.get("chat") and (not channel or channel==record["chat"]),
+                    "Private vault configuration conflicts with current deployment")
+            channel=record["chat"]
+        elif not channel and setup:
+            require(sys.stdin.isatty(),"Interactive setup only")
+            channel=input("Optional authorized private vault -100… (Enter = trial without media) > ").strip()
+            save=bool(channel)
+        policy=operating_settings(env,channel)
+        if channel:
+            require(channel not in json.loads(env.get("TELEGRAM_STORY_CHANNELS_JSON") or "{}").values(),
+                    "Common channel already used as a dedicated vault")
+            self.validate_vault(channel)
+            if save:
+                write(path,dict(root=str(self.root),number=self.number,chat=channel))
+            progress("Private vault and bot posting permission verified. No message sent.")
+        else:
+            progress("Vault OFF. Menus only. Production approval blocked.")
+        return policy
+
+    def validate(self, promotion=False, prepare=False, before_drain=False, setup=False):
         require(not self.journal.exists(),"Incomplete release. Use recover first.")
         require(os.getuid()!=0 and os.uname().machine=="aarch64","Run as the Oracle ARM64 Docker owner")
         legacy_guard()
@@ -481,16 +595,19 @@ class Release:
         port=self.old["catalogue"]["NetworkSettings"]["Ports"]["8091/tcp"]
         require(port==[{"HostIp":"127.0.0.1","HostPort":"8091"}],"Unexpected NGINX upstream")
         quiet_pollers(self.number,set(self.ids.values()))
-        docker("exec",self.ids["catalogue"],"python","-c",
-               "import shutil; assert shutil.disk_usage('/data').free >= 8*1024**3")
-        require(shutil.disk_usage(self.state).free>=2*1024**3,"Insufficient private backup space")
-        require(int(re.search(r"MemAvailable:\s+(\d+)",Path("/proc/meminfo").read_text())[1])>=2048*1024,
-                "Need at least 2 GiB available for a controlled cutover")
+        disk=int(docker("exec",self.ids["catalogue"],"python","-c",
+                        "import shutil; print(shutil.disk_usage('/data').free)"))
+        free=shutil.disk_usage(self.state).free
+        mem=Path("/proc/meminfo").read_text()
+        available=int(re.search(r"MemAvailable:\s+(\d+)",mem)[1])//1024
+        swap=int(re.search(r"SwapTotal:\s+(\d+)",mem)[1])//1024
+        progress("Logical CPUs",os.cpu_count(),"available RAM MiB",available,"swap MiB",swap,
+                 "/data free MiB",disk//MIB,"backup free MiB",free//MIB)
+        require(disk>=8192*MIB and free>=2048*MIB,"Insufficient data or backup space")
+        require(available>=2048,"Need at least 2 GiB available for a controlled cutover")
         self.image=self.candidate(prepare)
         if self.profile=="bot-only":
             print("Bot-only. Private Telegram menus, no web origin, /health only.")
-            if self.env["bot"].get("TELEGRAM_VAULT_ENABLED")!="true":
-                print("Vault OFF. Media intake and delivery unavailable until an authorized private vault is configured.")
         material=json.dumps(self.env,sort_keys=True).encode()+config.read_bytes()
         controller=hashlib.sha256(Path(__file__).read_bytes()+WINDOW.encode()).hexdigest()
         self.spec=dict(profile=self.profile,controller=controller,target=self.target,previous=self.previous,image=self.image,ids=self.ids,
@@ -499,6 +616,8 @@ class Release:
         # Recheck the queue after the operator prompt, before stopping anything. The
         # candidate checks it again after the drain. Recovery must be able to process it.
         docker("exec",self.ids["bot"],"python","-c",WINDOW,"identity-quiet" if before_drain else "identity")
+        if self.profile=="bot-only":
+            self.spec["operating"]=self.storage_policy(setup)
         print("Verified identity, no webhook, one known local poller, payments OFF, original storage and image sources.")
         print(self.previous,"->",self.target,self.image)
         return self.spec
@@ -546,8 +665,11 @@ class Release:
         settings={k:v for k,v in self.env[original].items()
                   if k not in ("PATH","GPG_KEY","PYTHON_VERSION","PYTHON_SHA256","PYTHON_PIP_VERSION",
                                "PYTHON_SETUPTOOLS_VERSION","PYTHON_GET_PIP_URL","PYTHON_GET_PIP_SHA256")}
+        if self.profile=="bot-only":
+            settings.update(j.get("release",{}).get("operating",{}))
         settings.update({k:"false" for k in OFF})
         settings["TSU_RELEASE_MODE"]=self.profile
+        settings["TSU_TESTED_SHA"]=self.target
         if self.profile=="bot-only":
             settings.update(MINIAPP_URL="",WEBSITE_HOST="")
         settings["PYTHONDONTWRITEBYTECODE"]="1"
@@ -586,6 +708,8 @@ class Release:
             probe={"bot":"python bot_heartbeat.py",
                    "worker":"python -c \"import bot_heartbeat as b; assert b.healthy(max_age=150,service='worker')\"",
                    "catalogue":"python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/health',timeout=3)\""}
+            options.extend(["--memory="+{"bot":"768m","catalogue":"1024m","worker":"1280m"}[kind],
+                            "--cpus="+{"bot":"0.50","catalogue":"0.50","worker":"0.75"}[kind]])
             options.extend(["--health-cmd",probe[kind],"--health-interval=30s","--health-retries=3",
                             "--health-timeout=5s","--health-start-period=60s"])
         with env_file(settings) as (file,descriptors):
@@ -608,32 +732,124 @@ class Release:
         payment_guard(e)
         return cid
 
+    def cold_copy(self,j,session):
+        name=j.get("snapshot","")
+        require(j.get("session")==session and re.fullmatch(session+r"-[0-9a-f]{8}\.db",name),
+                "Invalid snapshot reference")
+        path=self.state/name
+        meta=path.with_suffix(".json")
+        snapshot_private(path)
+        snapshot_private(meta)
+        info=read(meta)
+        require(info["sha"]==self.previous and info["phase"]=="stopped"
+                and 0<path.stat().st_size<320*MIB and verify_backup(path)==info["sha256"],
+                "Snapshot integrity or version mismatch")
+        return path,info["sha256"]
+
+    def baseline(self,prior):
+        keys=("root","volume","previous","profile","ids","images","config")
+        return (self.target==TARGET and self.profile=="bot-only" and prior.get("target")==BASE
+                and prior.get("controller")==BASE_CONTROL and self.previous==PREVIOUS
+                and all(k in prior and prior[k]==self.spec[k] for k in keys))
+
     def last_snapshot(self):
-        """Reuse the last matching cold trial snapshot, never copy live SQLite files."""
-        keys=("root","volume","previous","target","profile","image")
+        """The old image's verified data can bootstrap diagnostics, never acceptance."""
+        keys=("root","volume","previous","target","profile","image","ids","images","config")
         receipts=sorted(self.state.glob("*-restored.json"),key=lambda p:p.lstat().st_mtime_ns,reverse=True)
         for receipt in receipts:
-            if not re.fullmatch("[0-9a-f]{16}-restored.json",receipt.name):
+            if not re.fullmatch(r"[0-9a-f]{16}-restored\.json",receipt.name):
                 continue
             snapshot_private(receipt)
             j=read(receipt)
-            if (j.get("mode")!="trial" or j.get("phase")!="restored" or not j.get("snapshot")
-                    or any(j["release"].get(k)!=self.spec[k] for k in keys)):
+            if j.get("mode")!="trial" or j.get("phase")!="restored" or not j.get("snapshot"):
                 continue
             session=receipt.name[:16]
-            name=j["snapshot"]
-            require(j["session"]==session and re.fullmatch(session+r"-[0-9a-f]{8}\.db",name),
-                    "Invalid snapshot reference")
-            path=self.state/name
-            meta=path.with_suffix(".json")
-            snapshot_private(path)
-            snapshot_private(meta)
-            info=read(meta)
-            require(info["sha"]==self.previous and info["phase"]=="stopped"
-                    and 0<path.stat().st_size<320*MIB and verify_backup(path)==info["sha256"],
-                    "Snapshot integrity or version mismatch")
-            return path,info["sha256"]
+            prior=j["release"]
+            if self.baseline(prior):
+                if j.get("observed_live") is not True or j.get("conflict_seen") or j.get("number")!=self.number:
+                    continue
+                verified_trace(self.state,session,prior,int(time.time()))
+            elif any(prior.get(k)!=self.spec.get(k) for k in keys):
+                continue
+            return self.cold_copy(j,session)
         raise Hold("No matching verified restored-trial snapshot. Production unchanged.")
+
+    def verify_observation(self,proof,historical=False):
+        spec=proof["release"]
+        session=proof.get("session")
+        require(not self.journal.exists() and isinstance(session,str) and re.fullmatch("[a-f0-9]{16}",session),
+                "Invalid session or incomplete transition")
+        require(self.baseline(spec) if historical else spec==self.spec,"Different image or configuration")
+        needed=OBSERVATIONS["bot-only"]|{"restored"}
+        if historical:
+            needed.discard("native-integrations")
+        events=proof.get("events")
+        require(type(events) is list and all(type(e) is str for e in events) and len(events)==len(set(events))
+                and needed<=set(events)<=needed|{"protected-media"} and events[-1]=="restored",
+                "Incomplete or unexpected native evidence")
+        completed=proof.get("completed")
+        now=int(time.time())
+        require(type(completed) is int and 0<completed<=now and (historical or now-completed<86400),
+                "Clock invalid or acceptance expired. Never extend a receipt.")
+        path=self.state/(session+"-restored.json")
+        snapshot_private(path)
+        j=read(path)
+        require(j.get("mode")=="trial" and j.get("phase")=="restored" and j.get("observed_live") is True
+                and not j.get("conflict_seen") and j.get("release")==spec and j.get("number")==self.number,
+                "No matching successful restoration")
+        verified_trace(self.state,session,spec,completed)
+        snapshot,_=self.cold_copy(j,session)
+        if historical:
+            progress("Historical c7dff70 evidence verified. No transfer of acceptance or validity.")
+        else:
+            progress("Verified restored journal, exit 0, no OOM and snapshot. Trial valid until",
+                     time.strftime("%Y-%m-%d %H:%M:%S UTC",time.gmtime(completed+86400)))
+        return snapshot
+
+    def require_storage(self,dbfile,offline=False):
+        cfg=self.spec.get("operating",{})
+        common=cfg.get("TELEGRAM_VAULT_CHAT_ID")
+        require(common and cfg.get("TELEGRAM_VAULT_ENABLED")=="true" and cfg.get("TELEGRAM_ONLY_STORAGE")=="true",
+                "A verified authorized private vault is required before approval")
+        routes=json.loads(self.env["worker"].get("TELEGRAM_STORY_CHANNELS_JSON") or "{}")
+        with contextlib.closing(sqlite3.connect(dbfile.as_uri()+"?mode=ro&immutable=1",uri=True)) as db:
+            names={row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if "managed_vault_routes" in names:
+                for sid,channel in db.execute("SELECT story_id,chat FROM managed_vault_routes"):
+                    if channel:routes[sid]=channel
+                    else:routes.pop(sid,None)
+            dest={common,*routes.values()}
+            require(len(dest)==1+len(routes),"Overlapping private channels")
+            for table in ("managed_publisher_sources","dealer_sources"):
+                if table in names:
+                    require(not any(c in dest for c, in db.execute("SELECT chat FROM "+table)),
+                            "A dealer or publisher cannot be the destination")
+        if not offline:
+            destinations=sorted(set(routes.values()))
+            for i in range(0,len(destinations),25):
+                reply=docker("exec","-i",self.ids["bot"],"python","-I","-B","-c",CHANNEL_CHECK,
+                             body=json.dumps(destinations[i:i+25]).encode(),timeout=420)
+                require(reply=="verified","Unverified dedicated vault")
+            self.verified_routes=dest
+        else:
+            require(dest==self.verified_routes,"Storage changed after preflight")
+
+    def current_trial(self):
+        """Read-only. An expired or unrelated proof can never unlock approval."""
+        self.confirm_cycles(self.ids["bot"])
+        if not os.path.lexists(self.trial):
+            return False
+        snapshot_private(self.trial)
+        receipt=read(self.trial)
+        if self.baseline(receipt["release"]):
+            self.verify_observation(receipt,historical=True)
+        elif receipt["release"]==self.spec and int(time.time())-receipt["completed"]<86400:
+            self.verify_observation(receipt)
+            progress("No repeat trial needed. No approval or promotion performed.")
+            return True
+        else:
+            progress("New trial needed. Previous receipt expired or configuration differs.")
+        return False
 
     def preserve(self,j,role,cause=None):
         """Run after fencing, before rm. Unknowns stay null, not invented exit codes."""
@@ -751,12 +967,12 @@ class Release:
                 print("இப்போது @TamilStoryUniversebot தனிப்பட்ட உரையாடலில் 3 நிமிடத்திற்குள் அனுப்பவும்",flush=True)
                 print("/start "+challenge[1],flush=True)
                 if self.profile=="bot-only":
-                    print("Owner chat-இல் /dealers, /myplan, /my_library, /stories தனித்தனியாக அனுப்பவும்.",flush=True)
+                    print("Owner chat-இல் /integrations, /dealers, /myplan, /my_library, /stories தனித்தனியாக அனுப்பவும்.",flush=True)
                     print("அனுமதியுள்ள பகுதியைச் சோதித்த பின் /finish அனுப்பவும்.",flush=True)
                 else:
                     print("பின் Mini App-ஐ புதிதாகத் திறந்து Account → Owner Control Centre → Dealer centre செல்லவும்.",flush=True)
                 prompted=True
-            if required <= found and prompted:
+            if required <= found and prompted and (self.profile!="bot-only" or markers.get("stage")=="complete"):
                 self.assert_fenced(j,[cid])
                 require(web_ready(),"Maintenance health failed")
                 return sorted(found & (required|{"range-response","protected-media"}))
@@ -832,8 +1048,10 @@ class Release:
         self.assert_fenced(j)
 
     def rehearse(self):
-        self.trial.unlink(missing_ok=True)
-        self.approval.unlink(missing_ok=True)
+        for old in (self.trial,self.approval):
+            if os.path.lexists(old):
+                snapshot_private(old)
+                os.replace(old,self.state/("prior-"+secrets.token_hex(8)+"-"+old.name))
         j=self.begin("trial")
         try:
             self.quiesce(j)
@@ -843,12 +1061,17 @@ class Release:
             # No writable mount of the real DB was ever given to the trial.
             self.resume_old(j)
         record=dict(release=self.spec,session=j["session"],events=events+["restored"],completed=int(time.time()))
+        if self.profile=="bot-only":
+            self.verify_observation(record)
         write(self.trial,record)
         print("Verified",self.profile,"events:",", ".join(events))
         print("Original production restored. Promotion remains disabled.")
 
     def approve(self):
+        snapshot_private(self.trial)
         receipt=read(self.trial)
+        if self.profile=="bot-only":
+            self.require_storage(self.verify_observation(receipt))
         require(receipt["release"]==self.spec and 0<=time.time()-receipt["completed"]<86400,
                 "Require a fresh same-bot trial with this exact image and configuration")
         print("Only approve after checking all real evidence, off-host recovery, change approval and drain.")
@@ -875,16 +1098,32 @@ class Release:
         print("TSU healthy. Two polling heartbeats, DB read, identity and payment guards OK.",version)
 
     def promote(self):
+        snapshot_private(self.trial)
+        snapshot_private(self.approval)
         receipt=read(self.trial)
+        if self.profile=="bot-only":
+            self.require_storage(self.verify_observation(receipt))
         approval=read(self.approval)
         check_evidence(receipt,approval,self.spec,int(time.time()))
         j=self.begin("production")
         try:
             os.replace(self.approval,self.state/(j["session"]+"-consumed.json"))
             self.quiesce(j)
+            if self.profile=="bot-only":
+                # Validate route separation again on the actual cold cutover DB.
+                self.require_storage(self.state/j["snapshot"],offline=True)
             for kind in ACTORS:
                 self.create(j,kind)
             self.assert_fenced(j)
+            if self.profile=="bot-only":
+                # Recheck after draining, before any migration, listener, worker or poll.
+                with env_file({"TELEGRAM_BOT_TOKEN":self.token,"TSU_RELEASE_MODE":"bot-only",
+                               "PYTHONDONTWRITEBYTECODE":"1"}) as (file,fds):
+                    docker("run","--rm","--pull=never","--read-only","--cap-drop=ALL","--user=10001",
+                           "--network",next(iter(self.old["bot"]["NetworkSettings"]["Networks"])),
+                           "--env-file",file,"--entrypoint=python",self.image,"-c",WINDOW,"identity-quiet",
+                           pass_fds=fds,timeout=40)
+                self.assert_fenced(j)
             check_evidence(receipt,approval,self.spec,int(time.time()))
             require(self.git("ls-remote","--exit-code","origin","refs/heads/main").split()[0]==self.target,
                     "Main moved during the maintenance window")
@@ -897,6 +1136,18 @@ class Release:
                 wait_for(lambda:healthy(cid,kind,True),kind)
             self.confirm_cycles(j["pending"]["bot"])
             self.assert_fenced(j,j["pending"].values())
+            # No old bot is running. Prove the same replacement survives a restart,
+            # then re-check its exclusive poller lease, service health and identity.
+            if self.profile=="bot-only":
+                bot=j["pending"]["bot"]
+                self.stop({"bot":bot})
+                time.sleep(30)
+                self.assert_fenced(j,j["pending"].values())
+                docker("start",bot)
+                wait_for(lambda:healthy(bot,"bot",True),"bot restart")
+                self.confirm_cycles(bot)
+                self.assert_fenced(j,j["pending"].values())
+                docker("exec",bot,"python","-c",WINDOW,"identity")
             for kind,cid in j["pending"].items():
                 require(healthy(cid,kind,True),"Post-cutover health failed")
                 docker("update","--restart=unless-stopped",cid)
@@ -966,7 +1217,7 @@ def automation_gate(target,env):
 def main():
     os.umask(0o077)
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode",choices=("check","prepare","diagnose","window","approve","promote","recover","rollback","status"))
+    parser.add_argument("mode",choices=("next","check","prepare","diagnose","window","approve","promote","recover","rollback","status"))
     parser.add_argument("root",type=Path)
     parser.add_argument("--target",default=TARGET)
     parser.add_argument("--profile",choices=PROFILES,default="web")
@@ -978,11 +1229,18 @@ def main():
         r=Release(args.root,state,args.target,args.profile)
         if args.mode in ("recover","rollback","status"):
             return getattr(r,args.mode)()
-        r.validate(args.mode=="promote",prepare=args.mode=="prepare")
+        if args.mode=="next":
+            require(args.profile=="bot-only","Consolidated setup requires Bot-only mode")
+            r.validate(prepare=True,setup=True)
+            if r.current_trial():return
+        elif args.mode=="promote":
+            r.validate(True,before_drain=True)
+        else:
+            r.validate(False,prepare=args.mode=="prepare")
         if args.mode in ("check","prepare"):return
         if args.mode=="approve":return r.approve()
         if args.mode=="diagnose":return r.diagnose()
-        if args.mode=="window":
+        if args.mode in ("window","next"):
             if args.profile=="bot-only":
                 r.diagnose()
             print("Existing production will be offline for up to 8 minutes plus drain, backup and recovery.")
@@ -992,6 +1250,7 @@ def main():
             before=r.spec
             require(r.validate(before_drain=True)==before, "Configuration, service or image changed during confirmation")
             return r.rehearse()
+        require(args.mode=="promote","Unknown promotion request")
         r.promote()
 
 

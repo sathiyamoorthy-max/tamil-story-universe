@@ -139,6 +139,133 @@ class Diagnostic(unittest.TestCase):
         path.symlink_to(other)
         with self.assertRaises(r.Hold):self.a.last_snapshot()
 
+    def fixture_record(self,prior=False):
+        self.a.spec["config"]="f"*64
+        path,digest=self.backup()
+        spec=dict(self.a.spec)
+        events=r.OBSERVATIONS["bot-only"].copy()
+        if prior:
+            spec.update(controller=r.BASE_CONTROL,target=r.BASE,image="prior")
+            events.discard("native-integrations")
+        completed=int(r.time.time())-(90000 if prior else 0)
+        r.write(self.root/(self.session+"-restored.json"),
+                dict(self.j,snapshot=path.name,phase="restored",observed_live=True,release=spec))
+        r.write(self.path,dict(application=spec["target"],controller=spec["controller"],kind="window",
+                               stage="complete",exit_code=0,oom_killed=False,at=completed))
+        r.write(self.a.trial,dict(release=spec,session=self.session,events=sorted(events)+["restored"],completed=completed))
+        self.a.confirm_cycles=Mock()
+        return path,digest
+
+    def test_historical_data_only_never_authorizes(self):
+        obj=self.fixture_record(True)
+        self.assertFalse(self.a.current_trial())
+        self.assertEqual(self.a.last_snapshot(),obj)
+        with self.assertRaises(r.Hold):self.a.approve()
+        with patch.dict(self.a.spec,config="mismatch"),self.assertRaises(r.Hold):self.a.last_snapshot()
+        r.write(self.path,dict(r.read(self.path),oom_killed=True))
+        with self.assertRaises(r.Hold):self.a.last_snapshot()
+        self.assertFalse(self.a.approval.exists())
+
+    def test_current_receipt_requires_exact_trace(self):
+        self.fixture_record()
+        self.assertTrue(self.a.current_trial())
+        original=r.read(self.path)
+        for bad in (dict(exit_code=1),dict(oom_killed=True),dict(conflict=True),dict(refused=True),
+                    dict(stage="challenge"),dict(application=r.BASE),dict(controller="other"),dict(kind="diagnostic")):
+            r.write(self.path,dict(original,**bad))
+            with self.assertRaises(r.Hold):self.a.current_trial()
+        r.write(self.path,original)
+        old=r.read(self.a.trial)
+        r.write(self.a.trial,dict(old,events=[x for x in old["events"] if x!="native-integrations"]))
+        with self.assertRaises(r.Hold):self.a.current_trial()
+        r.write(self.a.trial,dict(old,completed=old["completed"]-86401))
+        self.assertFalse(self.a.current_trial())
+        with self.assertRaises(r.Hold):self.a.approve()
+        self.assertFalse(self.a.approval.exists())
+
+    def test_setup_is_idempotent_and_does_not_write_env(self):
+        a=self.a
+        a.env={k:{} for k in r.ACTORS}
+        with patch.object(r.sys.stdin,"isatty",return_value=True),patch("builtins.input",return_value="-1001234") as ask,\
+             patch.object(r,"docker",return_value="verified") as channel:
+            saved=a.storage_policy(True)
+            self.assertEqual(saved,a.storage_policy(True))
+            ask.assert_called_once()
+            self.assertNotIn("-1001234",repr(channel.call_args.args))
+            self.assertEqual(channel.call_args.kwargs["body"],b'["-1001234"]')
+        self.assertEqual(a.env["bot"],{})
+        self.assertFalse((a.root/".env").exists())
+        self.assertEqual(saved["TELEGRAM_ONLY_STORAGE"],"true")
+        self.assertEqual(saved["MEDIA_CACHE_MAX_MB"],"256")
+        self.assertEqual(saved["STUDIO_ENABLED"],"false")
+        limited=r.operating_settings(dict(MEDIA_CACHE_MAX_MB="64",MEDIA_MIN_FREE_MB="3072"),"")
+        self.assertEqual((limited["MEDIA_CACHE_MAX_MB"],limited["MEDIA_MIN_FREE_MB"]),("64","3072"))
+        for bad in ("/data/media","/data/../secret","/data","/"):
+            with self.assertRaises(r.Hold):r.operating_settings({"MEDIA_CACHE_DIR":bad},"")
+        a.number="123457"
+        with self.assertRaises(r.Hold):a.storage_policy()
+
+    def test_private_vault_is_required_before_approval_and_cannot_be_a_dealer(self):
+        a=self.a
+        a.env={k:{} for k in r.ACTORS}
+        with patch.object(r.sys.stdin,"isatty",return_value=True),patch("builtins.input",return_value="-10012"),\
+             patch.object(r,"docker",return_value="denied"),self.assertRaises(r.Hold):
+            a.storage_policy(True)
+        self.assertFalse((self.root/"vault.json").exists())
+        path,_=self.fixture_record()
+        with self.assertRaises(r.Hold):a.approve()
+        a.spec["operating"]=r.operating_settings({},"-10012")
+        a.require_storage(path)
+        with closing(sqlite3.connect(path)) as db,db:
+            db.execute("CREATE TABLE dealer_sources(chat TEXT)")
+            db.execute("INSERT INTO dealer_sources VALUES('-10012')")
+        with self.assertRaises(r.Hold):a.require_storage(path,offline=True)
+
+    def test_next_never_auto_approves_or_repeats_fresh_trial(self):
+        old_mask=os.umask(0o077)
+        self.addCleanup(os.umask,old_mask)
+        for fresh in (True,False):
+            service=Mock(target=r.TARGET,profile="bot-only")
+            service.spec=self.a.spec
+            service.validate.return_value=service.spec
+            service.current_trial.return_value=fresh
+            with patch.object(r,"Release",return_value=service),patch.object(r.Path,"home",return_value=self.root),\
+                 patch.object(r.sys,"argv",["release.py","next",str(self.root),"--profile","bot-only"]):
+                r.main()
+            service.validate.assert_any_call(prepare=True,setup=True)
+            service.approve.assert_not_called()
+            service.promote.assert_not_called()
+            self.assertEqual(service.rehearse.call_count,int(not fresh))
+            self.assertEqual(service.diagnose.call_count,int(not fresh))
+            if not fresh:
+                service.confirm.assert_called_once_with("WINDOW "+r.TARGET)
+                service.validate.assert_called_with(before_drain=True)
+
+    def test_approved_transition_checks_pending_and_restarts_before_active(self):
+        a=self.a
+        a.env={"worker":{}}
+        a.token=ENV["TELEGRAM_BOT_TOKEN"]
+        a.image=a.spec["image"]
+        a.old={"bot":{"NetworkSettings":{"Networks":{"tsu":{}}}}}
+        a.spec["operating"]=r.operating_settings(ENV,"-1002")
+        path,_=self.fixture_record()
+        a.git=Mock(return_value=r.TARGET+" refs/heads/main")
+        a.stop=Mock()
+        a.quiesce=lambda j:j.update(snapshot=path.name)
+        a.assert_fenced=Mock()
+        a.create=lambda j,k:j["pending"].update({k:k+"-new"})
+        a.resume_old=Mock()
+        r.write(a.approval,dict(session=self.session,release=a.spec,time=int(r.time.time()),offsite=True,drained=True))
+        with patch.object(r,"docker") as request,patch.object(r,"healthy",return_value=True),patch.object(r.time,"sleep"):
+            a.promote()
+        a.stop.assert_called_once_with({"bot":"bot-new"})
+        self.assertEqual(a.confirm_cycles.call_count,2)
+        calls=[item.args for item in request.call_args_list]
+        self.assertEqual(calls[0][-1],"identity-quiet")
+        self.assertEqual([act[1] for act in calls if act[0]=="start"],["catalogue-new","worker-new","bot-new","bot-new"])
+        self.assertEqual(r.read(a.active)["sha"],r.TARGET)
+        self.assertFalse(a.approval.exists() or a.journal.exists())
+
     def test_operator_gates_before_downtime(self):
         old_mask=os.umask(0o077)
         self.addCleanup(os.umask,old_mask)

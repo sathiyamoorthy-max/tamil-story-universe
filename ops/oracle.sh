@@ -45,7 +45,7 @@ if [[ -z "$mode" ]]; then
   mode=${mode:-check}
 fi
 case "$mode" in
-  check|prepare|diagnose|window|approve|recover|rollback|status) ;;
+  next|check|prepare|diagnose|window|approve|recover|rollback|status) ;;
   promote) [[ $GITHUB_SHA == "$ctl" && $GITHUB_ACTIONS == true ]] ;;
   *) echo 'அறியப்படாத கட்டளை.' >&2; exit 1 ;;
 esac

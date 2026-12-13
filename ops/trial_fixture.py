@@ -108,7 +108,7 @@ def exercise(tmp):
             raise AssertionError("Pre-drain queue guard failed open")
         except r.Hold as exc:
             assert "pending-updates" in str(exc)
-        a.spec=dict(ids=a.ids,images={k:a.image for k in a.ids},image=a.image,profile=a.profile,
+        a.spec=dict(operating=r.operating_settings(ENV,ENV["TELEGRAM_VAULT_CHAT_ID"]),ids=a.ids,images={k:a.image for k in a.ids},image=a.image,profile=a.profile,
                     root=str(a.root),volume=a.volume,target=a.target,previous=a.previous)
         # Assert the actual created containers without replacing any Docker command.
         create=a.create
@@ -122,6 +122,7 @@ def exercise(tmp):
             assert flags["PidsLimit"]==128 and "640m" in flags["Tmpfs"]["/tmp"]
             assert flags["RestartPolicy"]["Name"]=="no" and "ALL" in flags["CapDrop"]
             assert env["STORY_DB"]=="/tmp/window.db" and env["OPAQUE"]=="x = $ word"
+            assert env["TELEGRAM_ONLY_STORAGE"]=="true" and env["MEDIA_CACHE_DIR"]=="/tmp/cache"
             assert env["TSU_RELEASE_MODE"]=="bot-only" and not env["MINIAPP_URL"]
             assert all(env[k]=="false" for k in (*r.OFF,*r.WINDOW_OFF))
             if kind=="window":
