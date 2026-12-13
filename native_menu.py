@@ -303,6 +303,7 @@ def onoff(s):
     return s=="on"
 def input_value(db,uid,call,state,text):
     a,sid=state["action"],state["story_id"]
+    if a=="pickcopy":return channel_ui.pickcopy(db,uid,call,sid,text)
     if a=="giftto":
         return channel_ui.gift(db,uid,call,sid,text)
     if a in ("connect","bulkconnect"):
@@ -411,4 +412,4 @@ def register_commands(call):
     call("setMyCommands",commands=commands,scope={"type":"all_private_chats"})
     from business_controls import bootstrap
     owner,_=bootstrap()
-    if owner:call("setMyCommands",commands=commands+[{"command":"integrations","description":"File Copy and SavePro"},{"command":"dealers","description":"Dealer centre"},{"command":"passes","description":"Courtesy passes"},{"command":"storage","description":"Storage and intake"},{"command":"owner","description":"Owner dashboard"},{"command":"manage","description":"Manage series"},{"command":"payments","description":"Payment reviews"}],scope={"type":"chat","chat_id":owner})
+    if owner:call("setMyCommands",commands=commands+[{"command":"channels","description":"சேனல்கள் மற்றும் வரலாறு"},{"command":"integrations","description":"File Copy and SavePro"},{"command":"dealers","description":"Dealer centre"},{"command":"passes","description":"Courtesy passes"},{"command":"storage","description":"Storage and intake"},{"command":"owner","description":"Owner dashboard"},{"command":"manage","description":"Manage series"},{"command":"payments","description":"Payment reviews"}],scope={"type":"chat","chat_id":owner})

@@ -7,7 +7,8 @@ from types import SimpleNamespace
 
 from telethon.tl import types
 from telethon.tl.custom.file import File
-from telethon import TelegramClient
+from telethon import TelegramClient,functions
+from telethon.tl.types.messages import MessagesSlice
 from telethon.sessions import MemorySession
 
 
@@ -40,3 +41,35 @@ async def test():
 
 
 asyncio.run(test())
+
+# A clipped reverse offset may return part of the preceding page. Exercise the
+# library iterator, mocking only the MTProto request rather than the iterator.
+now=datetime.now(timezone.utc)
+source=types.Channel(id=123,title="Test",photo=types.ChatPhotoEmpty(),date=now,broadcast=True,access_hash=444)
+def make_msg(mid):
+    doc=types.Document(id=mid,access_hash=1,file_reference=b"",date=now,mime_type="audio/mpeg",size=1024,dc_id=1,
+        attributes=[types.DocumentAttributeAudio(duration=30,title=f"Episode {mid}"),types.DocumentAttributeFilename(f"test_{mid}.mp3")])
+    return types.Message(id=mid,peer_id=types.PeerChannel(123),date=now,message=f"Ep {mid}",media=types.MessageMediaDocument(document=doc))
+class Local(TelegramClient):
+    async def __call__(self,request,*args,**kw):
+        assert isinstance(request,functions.messages.GetHistoryRequest),type(request)
+        ids=[i for i in range(1,308) if i not in (3,6,14,111,201)]
+        ids.reverse()
+        start=0 if not request.offset_id else sum(x>=request.offset_id for x in ids)
+        start=max(0,start+request.add_offset)
+        return MessagesSlice(count=len(ids),messages=[make_msg(mid) for mid in ids[start:start+request.limit]],topics=[],chats=[source],users=[])
+async def pagination():
+    client=Local(MemorySession(),1,"0"*32,receive_updates=False,flood_sleep_threshold=0)
+    job=dict(chat="-100123",cursor=0,ceiling=0,generation=1)
+    numbers=[]
+    for index in range(10):
+        page=await scan(client,source,job)
+        numbers.extend([metadata(item)['number'] for item in page['posts']])
+        print('page',index+1,len(page['posts']),page['ids'][:1],page['ids'][-1:])
+        if page["done"]:break
+        job.update(cursor=page["ids"][-1],ceiling=page["ceiling"])
+    assert numbers==[i for i in range(1,308) if i not in (3,6,14,111,201)]
+    reverse=[m.id async for m in client.iter_messages(source,limit=None,max_id=308,reverse=False,wait_time=0)]
+    assert numbers==reverse[::-1]
+    print("PASS actual Telethon forward and reverse pagination, 302 simulated records with gaps. No network.")
+asyncio.run(pagination())

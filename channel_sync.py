@@ -157,7 +157,7 @@ def resolve(db,actor,source,batch,call):
             title=excluded.title,photo=excluded.photo,state=excluded.state,batch=excluded.batch,
             reference=excluded.reference,sid=excluded.sid,actor=excluded.actor,issue=NULL,due=0""",
             (chat,title,photo,sid,actor,"ready" if known else "permission",batch,ref))
-        if known:
+        if known and target==vault.config()[0]:
             db.execute("INSERT OR IGNORE INTO managed_vault_routes VALUES(?,?,?)",(sid,"",ref))
         controls.audit(db,actor,"connect_channel",chat,{"sid":sid,"known":bool(known)})
     return chat
@@ -223,7 +223,8 @@ def authorize(db,actor,batch,expected):
                 raise ValueError("முந்தைய உரிமையை முதலில் ஆய்வு செய்யவும்.")
             db.execute("INSERT OR IGNORE INTO series_rights VALUES(?,?)",(sid,ref))
             db.execute("UPDATE stories SET licensed=1 WHERE id=?",(sid,))
-            db.execute("INSERT OR IGNORE INTO managed_vault_routes VALUES(?,?,?)",(sid,"",ref))
+            if destination(db,chat,sid)==vault.config()[0]:
+                db.execute("INSERT OR IGNORE INTO managed_vault_routes VALUES(?,?,?)",(sid,"",ref))
             db.execute("INSERT INTO managed_publisher_sources VALUES(?,?,?,1)",
                        (chat,ref,json.dumps({title:sid},ensure_ascii=False)))
             db.execute("UPDATE channel_links SET sid=?,state='ready',reference=?,due=0 WHERE chat=?",(sid,ref,chat))
@@ -290,6 +291,8 @@ def history_page(db,chat,generation,cursor,ceiling,ids,items,done):
         active(db,link)
         if (generation!=link["generation"] or cursor!=link["cursor"] or ids!=sorted(set(ids))
             or len(ids)>100 or (not ids and not done) or any(not cursor<n<=ceiling for n in ids)
+            or (cursor<link["ceiling"] and ceiling!=link["ceiling"])
+            or (done and (ids[-1] if ids else cursor)!=ceiling)
             or ceiling<cursor or len(items)>len(ids) or len({x["mid"] for x in items})!=len(items)):
             raise ValueError("Stale or invalid page")
         for item in items:
@@ -297,7 +300,7 @@ def history_page(db,chat,generation,cursor,ceiling,ids,items,done):
             put(db,link,item)
         now=int(time.time())
         if done:
-            db.execute("DELETE FROM channel_inventory WHERE chat=? AND generation<>? AND mid<=?",(chat,generation,ceiling))
+            db.execute("DELETE FROM channel_inventory WHERE chat=? AND generation<>?",(chat,generation))
         db.execute("""UPDATE channel_links SET cursor=?,ceiling=?,scanned=scanned+?,finished=?,checked=?,due=?,issue=NULL WHERE chat=?""",
                    (ceiling if done else ids[-1],ceiling,len(ids),now if done else 0,now,now+900 if done else now+1,chat))
 
@@ -406,10 +409,14 @@ def verify_slot(db,job):
     return row[0]
 
 
-def start(db,actor,chat,adapter,kind):
+def start(db,actor,chat,adapter,kind,*,interval=None):
     """Explicit small batches only. A metadata scan never schedules a file download."""
     import gateway
     controls.owner(actor)
+    low,high=interval if interval is not None else (1,1000000)
+    if (type(low)!=int or type(high)!=int or not 1<=low<=high<=1000000
+            or (interval is not None and high-low>=10)):
+        raise ValueError("ஒரு எண் அல்லது அதிகபட்சம் 10 பகுதிகள் வரை அனுப்பவும்.")
     if adapter not in ("file-copy","save-pro") or kind not in ("audio","video"):raise ValueError("Invalid adapter")
     with db:
         db.execute("BEGIN IMMEDIATE")
@@ -421,11 +428,11 @@ def start(db,actor,chat,adapter,kind):
         target=destination(db,chat,sid)
         table="episodes" if kind=="audio" else "video_assets"
         candidates=db.execute(f"""SELECT i.number,min(i.mid) FROM channel_inventory i
-            WHERE i.chat=? AND i.kind=? AND i.number IS NOT NULL
+            WHERE i.chat=? AND i.kind=? AND i.number BETWEEN ? AND ?
               AND NOT EXISTS(SELECT 1 FROM {table} x WHERE x.story_id=? AND x.number=i.number)
               AND NOT EXISTS(SELECT 1 FROM channel_jobs j WHERE j.chat=i.chat AND j.mid=i.mid AND j.state<>'cancelled')
             GROUP BY i.number HAVING count(*)=1 AND max(i.bytes) BETWEEN 1 AND ? ORDER BY i.number LIMIT 100""",
-            (chat,kind,sid,gateway.limit())).fetchall()
+            (chat,kind,low,high,sid,gateway.limit())).fetchall()
         count=0
         for n,mid in candidates:
             job=dict(chat=chat,actor=actor,sid=sid,kind=kind,number=n,mid=mid,destination=target)
@@ -530,7 +537,7 @@ def control(db,actor,chat,action):
         elif action=="sync":
             active(db,link)
             db.execute("""UPDATE channel_links SET cursor=0,ceiling=0,scanned=0,generation=generation+1,finished=0,due=0
-                        WHERE chat=? AND finished>0""",(chat,))
+                        WHERE chat=? AND (finished>0 OR issue IS NOT NULL)""",(chat,))
             db.execute("UPDATE channel_links SET due=0 WHERE chat=?",(chat,))
         else:raise ValueError("Unknown action")
         controls.audit(db,actor,"channel_"+action,chat,{})

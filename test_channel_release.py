@@ -229,6 +229,50 @@ class ChannelRelease(unittest.TestCase):
         self.click("nav:home",12)
         self.assertIsNone(self.db.execute("SELECT 1 FROM native_media_selection").fetchone())
 
+    def test_final_overlap_is_trimmed_and_empty_progress_is_refused(self):
+        class Overlap:
+            def __init__(self,ids):self.ids=ids
+            async def iter_messages(self,peer,**kw):
+                for mid in self.ids:yield SimpleNamespace(file=None,id=mid)
+        peer=SimpleNamespace(id=123,broadcast=True)
+        job=dict(chat=self.chat,cursor=205,generation=1,ceiling=207)
+        page=asyncio.run(history_reader.scan(Overlap([200,203,205,206,207]),peer,job))
+        self.assertEqual(page["ids"],[206,207])
+        self.assertTrue(page["done"])
+        for ids in ([],[200,205],[206,206],[208]):
+            with self.assertRaises(ValueError):asyncio.run(history_reader.scan(Overlap(ids),peer,job))
+        self.connect()
+        self.page([self.post(1,1)],False,10)
+        for ids,ceiling in (([],10),([5],10),([5],5)):
+            with self.assertRaises(ValueError):sync.history_page(self.db,self.chat,1,1,ceiling,ids,[],True)
+        self.assertEqual(sync.source(self.db,self.chat)["cursor"],1)
+
+    def test_dedicated_environment_storage_survives_authorization_and_reconnect(self):
+        self.connect()
+        with self.db:self.db.execute("DELETE FROM managed_vault_routes WHERE story_id=?",(self.sid,))
+        import json
+        with patch.dict(os.environ,{"TELEGRAM_STORY_CHANNELS_JSON":json.dumps({self.sid:"-100777"})}):
+            sync.resolve(self.db,10,self.chat,"demo",self.call)
+            self.assertEqual(sync.destination(self.db,self.chat,self.sid),"-100777")
+            self.assertFalse(self.db.execute("SELECT 1 FROM managed_vault_routes").fetchone())
+
+    def test_bounded_owner_import_selection(self):
+        self.connect()
+        self.page([self.post(i,i) for i in range(1,26)])
+        for adapter,span,expected in (("file-copy","11-20",list(range(11,21))),("save-pro","5",[5])):
+            self.click("nav:import:"+adapter+":"+self.chat)
+            pick=next(k for k in self.buttons() if "pickcopy" in k and k.endswith(":audio"))
+            self.click(pick,12)
+            self.assertFalse(self.db.execute("SELECT 1 FROM native_menu_state WHERE user_id=12").fetchone())
+            self.click(pick)
+            self.text("1-19")
+            self.assertFalse(self.db.execute("SELECT 1 FROM channel_jobs WHERE adapter=?",(adapter,)).fetchone())
+            self.text(span)
+            numbers=[r[0] for r in self.db.execute("SELECT number FROM channel_jobs WHERE adapter=? ORDER BY number",(adapter,))]
+            self.assertEqual(numbers,expected)
+            self.assertFalse(self.db.execute("SELECT 1 FROM native_menu_state").fetchone())
+        self.assertEqual(sync.start(self.db,10,self.chat,"file-copy","audio",interval=(5,5)),0)
+
     def test_read_only_metadata_reader(self):
         class Fixture:
             async def get_messages(self,*args,**kw):return [SimpleNamespace(id=5000)]

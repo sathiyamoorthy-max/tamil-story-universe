@@ -53,11 +53,19 @@ async def scan(client,entity,job):
     ceiling=job["ceiling"]
     if cursor>=ceiling:
         latest=await client.get_messages(entity,limit=1)
-        ceiling=max(cursor,latest[0].id if latest else 0)
+        if not latest or latest[0].id<cursor:
+            raise ValueError("History unavailable or source changed")
+        ceiling=latest[0].id
     rows=[]
     if ceiling>cursor:
         async for message in client.iter_messages(entity,reverse=True,min_id=cursor,max_id=ceiling+1,limit=100):
+            # A fresh reverse iterator can overlap the previous checkpoint, especially
+            # on a short final page. Never submit old IDs or advance on an empty page.
+            if message.id<=cursor:continue
+            if message.id>ceiling or (rows and message.id<=rows[-1].id):
+                raise ValueError("Unordered history")
             rows.append(message)
+        if not rows:raise ValueError("Incomplete history")
     ids=[m.id for m in rows]
     return dict(job,ceiling=ceiling,ids=ids,posts=[p for m in rows if (p:=post(m))],
                 done=not ids or ids[-1]==ceiling)

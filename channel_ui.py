@@ -1,5 +1,6 @@
 """Telegram-only channel management. No account login or credentials in chat."""
 import re
+import time
 
 import channel_sync as sync
 import owner_controls as controls
@@ -50,7 +51,10 @@ def detail(db,uid,call,chat,note=""):
               "படிக்கிறது" if link["checked"] else "வரலாற்று reader காத்திருக்கிறது")
     lines=[link["title"],link["state"]+" · "+progress,
            f"பார்த்த செய்திகள் {link['scanned']} · ID {link['cursor']} / {link['ceiling'] or '…'}"]
+    if link["checked"]:
+        lines.append("கடைசி சோதனை "+time.strftime("%Y-%m-%d %H:%M UTC",time.gmtime(link["checked"])))
     if link["issue"]:lines.append(link["issue"])
+    if not link["finished"] or link["issue"]:lines.append("கணக்கு இன்னும் உறுதியாகவில்லை.")
     for kind,label in (("audio","🎧 Audio"),("video","🎬 Video")):
         data=sync.inventory(db,uid,chat,kind)
         lines.append(f"\n{label} · கடைசி {data['latest'] or '—'}")
@@ -117,6 +121,12 @@ def panel(db,uid,call,code):
     elif m:=re.fullmatch(r"(channel|chpause|chresume|chcancel|chretry|chsync):(-100\d+)",code):
         if m[1]!="channel":sync.control(db,uid,m[2],m[1][2:])
         detail(db,uid,call,m[2])
+    elif m:=re.fullmatch(r"pickcopy:(file-copy|save-pro):(-100\d+):(audio|video)",code):
+        adapter,chat,kind=m.groups()
+        sync.active(db,sync.source(db,chat))
+        remember(db,uid,"pickcopy",code)
+        send(call,uid,f"{kind} · ஒரு எண் அல்லது 10 பகுதிகள் வரை அனுப்பவும். உதாரணம் 505 அல்லது 11-20. அனுப்பியதும் தகுதியானவை வரிசையில் சேரும்.",
+             [[btn("ரத்து செய்","channel:"+chat),btn("முகப்பு","home")]])
     elif m:=re.fullmatch(r"import:(file-copy|save-pro):(-100\d+)(?::(audio|video))?",code):
         adapter,chat,kind=m.groups()
         if kind:
@@ -130,6 +140,7 @@ def panel(db,uid,call,code):
             send(call,uid,("File Copy" if adapter=="file-copy" else "SavePro")+f" · {link['title']}\nசேமிப்பிடம் {target}\n"
                  "அடுத்த 10 சரிபார்க்கக்கூடிய பகுதிகள் மட்டும். பாதுகாக்கப்பட்ட பதிவுகளை ஏற்காது.",
                  [[btn("தொடங்கு · Audio",code+":audio"),btn("தொடங்கு · Video",code+":video")],
+                  [btn("தேர்வு · Audio",f"pickcopy:{adapter}:{chat}:audio"),btn("தேர்வு · Video",f"pickcopy:{adapter}:{chat}:video")],
                   [btn("சேமிப்பிடம் மாற்று","e:route:"+sid),btn("‹ திரும்பு","channel:"+chat)]]+back())
     elif m:=re.fullmatch(r"jobs(?::(-100\d+))?",code):
         chat=m[1]
@@ -145,6 +156,18 @@ def panel(db,uid,call,code):
         send(call,uid,"\n".join(lines),buttons+[[btn("↻ புதுப்பி",code),btn("புதிய பதிவுகள்","queue:0")]]+back())
     else:return False
     return True
+
+def pickcopy(db,uid,call,code,text):
+    from native_menu import clear
+    controls.owner(uid)
+    _,adapter,chat,kind=code.split(":")
+    interval=re.fullmatch(r"([1-9][0-9]{0,6})(?:\s*[-–]\s*([1-9][0-9]{0,6}))?",text.strip())
+    if not interval:raise ValueError("எண் அல்லது வரம்பை அனுப்பவும். உதாரணம் 505 அல்லது 11-20.")
+    low,high=int(interval[1]),int(interval[2] or interval[1])
+    count=sync.start(db,uid,chat,adapter,kind,interval=(low,high))
+    clear(db,uid)
+    detail(db,uid,call,chat,f"{kind} · {low}–{high} · புதிதாக வரிசையில் {count}")
+
 
 def gift(db,uid,call,sid,text):
     import time,secrets
