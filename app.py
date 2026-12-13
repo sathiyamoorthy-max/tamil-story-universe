@@ -22,6 +22,13 @@ from playback_access import access_state,guarded_stream
 from contextlib import closing
 
 app=Flask(__name__)
+from miniapp_mode import bot_only
+
+@app.before_request
+def native_health_only():
+    if bot_only() and request.path!="/health":
+        abort(404)
+
 app.secret_key=os.environ["APP_SECRET"]
 if len(app.secret_key)<32: raise RuntimeError("APP_SECRET must be at least 32 characters")
 app.config.update(SESSION_COOKIE_SECURE=True, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", MAX_CONTENT_LENGTH=16384)

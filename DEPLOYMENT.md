@@ -1,3 +1,5 @@
+> **For the same-bot Telegram release**, follow [BOT_ONLY_TA.md](BOT_ONLY_TA.md). Native delivery requires the explicit bot-only profile. Older sections cover the optional web player or legacy deployments.
+
 # Pre-deployment hold
 
 Use [the isolated ARM64 staging guide](ORACLE_STAGING.md) for PR #2. Its independent project, credentials, storage caps and disabled payment flags are required for the rehearsal. The older starter instructions below are background only. Do not use the production update path for staging.

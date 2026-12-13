@@ -157,6 +157,10 @@ def copy_into_vault(db,row,kind,route,digest,fingerprint,call):
         check(db,origin(db,row,sid,kind,n),sid,kind,n,digest)
         if resolve_import(db,row)!=route:
             raise ValueError("Source or storage changed; review required")
+    from miniapp_mode import bot_only
+    if bot_only() and row["chat"]!=vault:
+        from media_controls import verify_private
+        verify_private(vault,call)
     if not reserve_copy(db,row,kind,sid,n,digest,fingerprint,vault,revalidate):
         return None
     if row["chat"]==vault:

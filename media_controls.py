@@ -71,7 +71,8 @@ def set_route(db,actor,sid,chat,reference,call=None):
     if not common:raise ValueError("Configure common vault first")
     if not isinstance(chat,str) or (chat and not re.fullmatch(r"-100\d+",chat)) or chat==common:raise ValueError("Use dedicated private channel ID or empty to use common vault")
     if not isinstance(reference,str) or not 1<=len(reference.strip())<=240:raise ValueError("Ownership/rights reference required")
-    if chat:verify_private(chat,call or api)
+    from miniapp_mode import bot_only
+    if chat or bot_only():verify_private(chat or common,call or api)
     with db:
         db.execute("BEGIN IMMEDIATE");ensure(db,sid)
         routes=story_routes(common,db)
