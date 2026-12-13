@@ -13,6 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -76,4 +77,4 @@ jobs:
           [[ -O "$file" && ! -L "$file" && -f "$file" ]]
           expected=$(git -C "$TSU_DEPLOY_ROOT" rev-parse "$GITHUB_SHA:ops/oracle.sh")
           [[ $(git -C "$TSU_DEPLOY_ROOT" hash-object --no-filters "$file") == "$expected" ]]
-          bash "$file" "$TSU_DEPLOY_ROOT" "$GITHUB_SHA" promote
+          bash "$file" "$TSU_DEPLOY_ROOT" "$GITHUB_SHA" promote bot-only

@@ -29,7 +29,8 @@ def sale_open(db,sid):
 def playback_open(db,uid,sid):
     return bool(row(db,sid)["playback"] and not db.execute("SELECT 1 FROM story_user_blocks WHERE story_id=? AND user_id=?",(sid,uid)).fetchone())
 def payments_open(db,hard_enabled):
-    if not hard_enabled:return False
+    from miniapp_mode import bot_only
+    if bot_only() or not hard_enabled:return False
     r=db.execute("SELECT value FROM owner_settings WHERE key='payments'").fetchone()
     return not r or r[0]=="on"
 def set_payments(db,uid,enabled):

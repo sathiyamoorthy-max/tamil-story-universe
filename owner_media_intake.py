@@ -18,7 +18,11 @@ def series_target(db,sid):
         raise ValueError("Record and confirm distribution rights first.")
     if controls(db,sid)["archived"]:raise ValueError("Restore the series before importing.")
     target=story_routes(common,db).get(sid)
-    if not target:raise ValueError("Set a dedicated private storage channel first.")
+    from miniapp_mode import bot_only
+    if not target and bot_only() and db.execute(
+            "SELECT 1 FROM managed_vault_routes WHERE story_id=? AND chat=''",(sid,)).fetchone():
+        target=common
+    if not target:raise ValueError("Choose a private storage channel under Set storage first.")
     return story[0],target
 
 def resolve(db,queued):

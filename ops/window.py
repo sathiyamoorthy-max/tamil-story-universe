@@ -1,6 +1,7 @@
 """Executed in the exact candidate image, using the existing account. Never install into /app."""
 import fcntl
 import os
+import re
 from pathlib import Path
 import secrets
 import signal
@@ -160,6 +161,90 @@ def snapshot():
         shutil.copyfileobj(src, sys.stdout.buffer, 1024*1024)
 
 
+NATIVE_COMMANDS = {
+    "/dealers": ("Dealer centre", "native-dealers"),
+    "/myplan": ("My Plan", "native-plan"),
+    "/my_library": ("My Library", "native-library"),
+    "/stories": ("தமிழ் Story Universe", "native-stories"),
+}
+
+
+def native_step(bot, db, owner, update, marked):
+    """Only harmless owner reads. Use real return values, never count requested actions as proof."""
+    require(set(update) in ({"update_id","message"},{"update_id","callback_query"}))
+    callback = update.get("callback_query")
+    msg = callback["message"] if callback else update["message"]
+    actor = callback or msg
+    require(actor.get("from",{}).get("id")==owner and msg["chat"].get("type")=="private"
+            and msg["chat"]["id"]==owner)
+    command = None
+    if callback:
+        require(re.fullmatch(r"(?:story:[A-Za-z0-9_-]{1,40}|lib:[0-9]{1,6}|nav:library(?::[0-9]{1,4})?"
+                             r"|nav:(?:stories|dealers|plan|noop)|ep:[av]:[A-Za-z0-9_-]{1,40}:[0-9]{1,7}"
+                             r"|eps:[av]:[A-Za-z0-9_-]{1,40}:[0-9]{1,7}:[0-9]{1,7})",callback["data"]))
+    else:
+        require(not any(k in msg for k in ("successful_payment","refunded_payment","audio","video",
+                                          "document","photo","forward_origin","web_app_data")))
+        command=msg.get("text")
+        require(command in NATIVE_COMMANDS or command=="/finish")
+    original=bot.call
+    if command=="/finish":
+        missing=[cmd for cmd,(_,name) in NATIVE_COMMANDS.items() if name not in marked]
+        result=original("sendMessage",chat_id=owner,protect_content=True,
+                        text=("முதலில் அனுப்பவும் " + " ".join(missing) if missing else
+                              "நேரடிச் சோதனை முடிந்தது. அசல் சேவைகள் மீளும் வரை காத்திருக்கவும்."))
+        require(result["chat"]["id"]==owner and result["message_id"]>0)
+        return set() if missing else {"native-finish"}
+
+    events=set()
+    def checked(method, **data):
+        require(method in ("answerCallbackQuery","sendMessage","editMessageText","editMessageReplyMarkup",
+                           "sendPhoto","sendAudio","sendVideo"))
+        if method=="answerCallbackQuery":
+            require(callback and callback["id"]==data["callback_query_id"])
+        else:
+            require(data["chat_id"]==owner and "web_app" not in str(data.get("reply_markup",{})))
+        if method in ("sendAudio","sendVideo"):
+            require(data.get("protect_content") is True)
+        result=original(method,**data)
+        if method in ("sendMessage","editMessageText","sendAudio","sendVideo"):
+            require(result["chat"]["id"]==owner and result["message_id"]>0)
+            if command and NATIVE_COMMANDS[command][0] in result.get("text",""):
+                events.add(NATIVE_COMMANDS[command][1])
+            if method in ("sendAudio","sendVideo") and result.get("has_protected_content") is True:
+                events.add("protected-media")
+        return result
+
+    bot.call=checked
+    try:
+        bot.handle(update,db)
+    finally:
+        bot.call=original
+    if command:
+        require(NATIVE_COMMANDS[command][1] in events)
+    return events
+
+
+def native_checks(bot, db, owner, deadline):
+    marked=set()
+    while time.monotonic()<deadline:
+        updates=bot.call("getUpdates",limit=1,timeout=5)
+        if not updates:
+            continue
+        update,=updates
+        ident=update["update_id"]
+        require(type(ident) is int and ident>=0)
+        events=native_step(bot,db,owner,update,marked)
+        # Do not acknowledge any unrelated message, callback or transactional update.
+        bot.call("getUpdates",offset=ident+1,limit=1,timeout=0)
+        for event in sorted(events):
+            emit(event)
+        marked.update(events)
+        if "native-finish" in marked:
+            return
+    raise TimeoutError
+
+
 def trial():
     import logging
     import threading
@@ -174,7 +259,11 @@ def trial():
     copy_frozen(Path("/data/store.db"), Path(os.environ["STORY_DB"]))
     from app import app
     identity(bot.call, quiet=True)
-    restrict(app, owner, int(time.time()))
+    from miniapp_mode import bot_only
+    if bot_only():
+        require(not bot.URL and not bot.LIVE)
+    else:
+        restrict(app, owner, int(time.time()))
     logging.disable(logging.CRITICAL)
 
     class Quiet(WSGIRequestHandler):
@@ -191,6 +280,11 @@ def trial():
     emit("challenge "+challenge)
     with closing(bot.connect(os.environ["STORY_DB"])) as db:
         owner_command(bot.call, lambda u,c: owner_reply(bot, owner, u, c), db, owner, challenge, time.monotonic()+180)
+        if bot_only():
+            emit("owner-reply")
+            native_checks(bot,db,owner,time.monotonic()+440)
+            while True:
+                time.sleep(2)
     # Existing HTTPS origin, no BotFather or persistent menu configuration changes.
     require(bot.URL and bot.URL.startswith("https://"))
     result = bot.call("sendMessage", chat_id=owner, text="TSU · தற்காலிக உரிமையாளர் சோதனை",

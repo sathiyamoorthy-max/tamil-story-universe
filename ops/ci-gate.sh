@@ -6,7 +6,7 @@ set -euo pipefail
 [[ "$GITHUB_SHA" == "$TSU_CONTROLLER_SHA" && $GITHUB_SHA =~ ^[0-9a-f]{40}$ ]]
 target=${GITHUB_REF#refs/tags/tsu-promote-}
 [[ "$GITHUB_REF" == "refs/tags/tsu-promote-$target" && $target =~ ^[0-9a-f]{40}$ ]]
-[[ "$target" == 1e8a08b9d4ad233a0799d3927c44bfc40e982a00 ]]
+[[ "$target" == c7dff708f3ffa7df96d39965fe08d1bb6ea49f77 ]]
 api="repos/$GITHUB_REPOSITORY"
 [[ $(gh api "$api/commits/main" --jq .sha) == "$target" ]]
 [[ $(gh api "$api/commits/ops%2Fsame-bot-release" --jq .sha) == "$GITHUB_SHA" ]]

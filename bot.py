@@ -8,6 +8,7 @@ from subscriber_channel import invite,join
 import recurring
 import chat_library
 import native_menu
+import native_delivery
 import bot_heartbeat
 import payment_review as review
 import payment_cards
@@ -15,10 +16,10 @@ import owner_controls as controls
 import business_controls as business
 from telegram_vault import enqueue as vault_enqueue
 TOKEN=os.environ["TELEGRAM_BOT_TOKEN"]
-from miniapp_mode import miniapp_url
+from miniapp_mode import miniapp_url,bot_only
 URL=miniapp_url()
 DB=os.getenv("STORY_DB","data/store.db")
-LIVE=os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true"
+LIVE=not bot_only() and os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true"
 RECURRING=False # New automatic renewals disabled while two-person review is required.
 CALENDAR=False # Rolling passes, never calendar-month cutoff.
 MONTH_DAYS=30
@@ -31,6 +32,8 @@ COMBOS=json.loads(os.getenv("COMBO_OFFERS_JSON","{}"))
 from chat_protection import outgoing,protect_for
 
 def call(method,**data):
+    if bot_only() and method in ("sendInvoice","createInvoiceLink","refundStarPayment"):
+        raise ValueError("Native checkout disabled")
     data=outgoing(method,data)
     req=urllib.request.Request(gateway.base()+"/bot"+TOKEN+"/"+method,data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
     with gateway.request(req,timeout=40) as r: result=json.load(r)
@@ -52,6 +55,7 @@ def offer_callback(c,q):
     return True
 def handle(u,c):
     if "callback_query" in u:
+        if native_delivery.callback(c,u["callback_query"],call):return
         if native_menu.callback(c,u["callback_query"],call):return
         if offer_callback(c,u["callback_query"]):return
         if not payment_cards.callback(c,u["callback_query"],call):chat_library.callback(c,u["callback_query"],call)
@@ -74,6 +78,7 @@ def handle(u,c):
     m=u.get("message",{})
     if m.get("chat",{}).get("type")!="private": return
     uid=m["from"]["id"]; chat=m["chat"]["id"]
+    if type(uid)!=int or uid<=0 or uid!=chat:return
     if "refunded_payment" in m:
         p=m["refunded_payment"]
         if p["currency"]=="XTR":
@@ -158,6 +163,7 @@ def handle(u,c):
             call("sendMessage",chat_id=chat,text="Combo unavailable.");return
         call("sendInvoice",chat_id=chat,title=("Combo "+text[1])[:32],description="Selected licensed stories; "+plan_label(PLAN_DAYS[plan]),payload=order,currency="XTR",provider_token="",prices=[{"label":"Combo access","amount":stars}])
     elif text and text[0]=="/buy" and len(text)==2:
+        if bot_only():call("sendMessage",chat_id=chat,text="Payments disabled. /myplan");return
         offers=review.packages(c,text[1])
         if offers:
             call("sendMessage",chat_id=chat,text="\n".join(x["plan"]+" — "+str(x["stars"])+" Stars: /package "+text[1]+" "+x["plan"] for x in offers));return

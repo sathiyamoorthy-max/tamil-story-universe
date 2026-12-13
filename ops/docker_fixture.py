@@ -2,6 +2,7 @@
 from pathlib import Path
 from unittest.mock import patch
 import os
+import json
 import secrets
 import sqlite3
 import tempfile
@@ -28,7 +29,7 @@ with tempfile.TemporaryDirectory() as tmp:
     pending={}
     try:
         assert r.docker("inspect","--format",r.BOT_IDS,cid)=="123456"
-        a=r.Release(root,root)
+        a=r.Release(root,root,profile="bot-only")
         a.old={"catalogue":r.inspect(cid)}
         a.env={"catalogue":fixture_env}
         a.image=a.old["catalogue"]["Image"]
@@ -42,6 +43,8 @@ with tempfile.TemporaryDirectory() as tmp:
         offline="""import os
 assert os.statvfs('/data').f_flag & os.ST_RDONLY
 assert os.environ['LIVE_PAYMENTS_ENABLED']=='false'
+assert os.environ['TSU_RELEASE_MODE']=='bot-only'
+assert not os.environ['MINIAPP_URL'] and not os.environ['WEBSITE_HOST']
 assert os.environ['OPAQUE']=='x = $ word'
 assert os.environ['STORY_DB']=='/tmp/window.db'
 open('/tmp/test','xb').close()
@@ -58,3 +61,25 @@ print('offline ok')
         for obj in [*pending.values(),cid]:
             r.docker("rm",obj)
 print("Fixture passed. No live bot, credentials or staging data used.")
+
+# Real Docker layer test on this disposable x86 runner. No ARM64 claim or production tag.
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    release=r.Release(Path.cwd(),root,profile="bot-only")
+    ctx=root/"base"
+    ctx.mkdir()
+    for name,blob in release.manifest(r.BASE).items():
+        (ctx/name).write_bytes(r.run("git","cat-file","blob",blob,raw=True))
+    (ctx/"Dockerfile").write_text("FROM python:3.12-slim\nWORKDIR /app\nCOPY . /app/\n")
+    base="tsu-candidate:"+r.BASE[:7]
+    r.docker("build","--network=none","--pull=false","--quiet","-t",base,str(ctx))
+    content=release.overlay()
+    ident=r.docker("build","--quiet","--pull=false","--network=none","-",body=content).splitlines()[-1]
+    candidate=json.loads(r.docker("image","inspect",ident))[0]
+    layers=json.loads(r.docker("image","inspect",base))[0]["RootFS"]["Layers"]
+    assert layers and candidate["RootFS"]["Layers"][:-1]==layers
+    runtime=json.loads(r.docker("run","--rm","--pull=never","--read-only","--network=none",
+                               "--cap-drop=ALL","--user=10001","--entrypoint=python",
+                               ident,"-I","-S","-c",r.MANIFEST))
+    r.check_manifest(release.manifest(r.TARGET),runtime)
+print("Python-only overlay matches the complete pinned application manifest.")

@@ -1,4 +1,4 @@
-> **PR #2 · 2026-12-12 · Staging only.** Use the [38-section acceptance matrix](ACCEPTANCE.md), [test evidence](TEST_REPORT.md), [provider guide](DEALER_GUIDE.md), [update policy](UPSTREAM_AUDIT.md) and [shared Oracle procedure](ORACLE_STAGING.md) for current status. Earlier entries are historical. Keep main, production deployment and payments on hold. Next external gates are dedicated staging identities, licensed 100/200 MB media, Android/iOS HTTPS playback, encrypted recovery, independent payment verification and release approval.
+> **PR #2 · Same-bot release.** [Telegram Bot-only guide in Tamil](BOT_ONLY_TA.md) and [pinned Oracle procedure](https://github.com/sathiyamoorthy-max/tamil-story-universe/pull/2). Use the existing account with one poller. The separate staging instructions below are for the optional web setup. Production and payments remain on hold.
 
 # Tamil Story Universe
 

@@ -1,11 +1,13 @@
-# Tamil Story Universe · அதே bot-க்கான பராமரிப்பு வெளியீடு
+> **Domain இல்லாத நிறுவலுக்கு [Bot-only நடைமுறை](BOT_ONLY_RELEASE_TA.md) மட்டும் பயன்படுத்தவும்.** கீழே Mini App சார்ந்த பயிற்சி web profile-க்கு உரியது. 1e8a08b பழைய base image ஆகும். புதிய application image c7dff70.
+
+# Tamil Story Universe · விருப்பத்திற்கான web profile மற்றும் பொதுவான release gates
 
 **தற்போதைய நிலை — தயாரிப்பு மட்டும்.** @TamilStoryUniversebot, அதே token, owner ID, HTTPS முகவரி, database மற்றும் volume தொடரும். இரண்டாவது bot தேவையில்லை. கட்டணம், UPI, refund, recurring மற்றும் web checkout அனைத்தும் முடக்கப்பட்டிருக்க வேண்டும்.
 
 | பொருள் | அனுமதிக்கப்பட்ட மதிப்பு |
 |---|---|
 | தற்போதைய செயலி | `8a911a6e92a001fa4c38d9ded32b5727a5685b61` |
-| [PR #2](https://github.com/sathiyamoorthy-max/tamil-story-universe/pull/2) செயலி | `1e8a08b9d4ad233a0799d3927c44bfc40e982a00` |
+| [PR #2](https://github.com/sathiyamoorthy-max/tamil-story-universe/pull/2) செயலி | `c7dff708f3ffa7df96d39965fe08d1bb6ea49f77` |
 | Oracle-இல் உள்ள ARM64 image | `tsu-candidate:1e8a08b` |
 | பராமரிப்புக் கருவி | `ops/same-bot-release` கிளை. இதை application branch அல்லது main-இல் merge செய்ய வேண்டாம் |
 | வெளிப்புற இணைப்பு | தற்போதைய NGINX → `127.0.0.1:8091` |
@@ -18,7 +20,7 @@
 1. PR #2-இன் மேலே இருக்கும் ஒரே SSH கட்டளையை Oracle-இல் வழக்கமாக TSU-ஐ இயக்கும் Docker பயனராகப் பயன்படுத்தவும். முதலில் Enter அழுத்தினால் `check` மட்டுமே நடக்கும். அந்தக் கட்டளை pin செய்த Git commit-இலிருந்து கருவியை மட்டும் பயனரின் `~/.local/state/tsu-same-bot/tools/<controller-sha>/ops` பாதையில் வைக்கும். கோப்புகளை மீண்டும் பயன்படுத்தும் முன் Git blob hashes பரிசோதிக்கப்படும்.
 2. `TSU_DEPLOY_ROOT` தற்போதைய Compose அடைவைக் குறிக்கும். வழக்கமான இடம் `$HOME/tamil-story-universe`. தனியாக build செய்த candidate checkout-ஐத் தேர்வு செய்ய வேண்டாம். Origin இந்த private repository ஆகவே இருக்க வேண்டும். Git fetch செய்ய ஏற்கெனவே உள்ள read-only அணுகலும், SSH என்றால் சரிபார்க்கப்பட்ட host key-யும் தேவை. Shell-இல் .env-ஐ source செய்ய வேண்டாம். எந்த token அல்லது QR விவரத்தையும் GitHub-க்கு அனுப்ப வேண்டாம்.
 3. Oracle Ubuntu 24.04 aarch64, Python 3.12, Docker socket, Compose v2, private .env, ஒரே project-இல் `catalogue`, `worker`, `bot` தலா ஒன்று மற்றும் ஒரே /data mount தேவை. சோதனைக்கு குறைந்தது 2 GiB கிடைக்கும் RAM, /data-இல் 8 GiB மற்றும் காப்புநகல் இடத்தில் 2 GiB காலியிடம் தேவை. Database + WAL 320 MiB-க்குக் குறைவாக இருக்க வேண்டும். வேறு அமைப்பாக இருந்தால் தானாக மாற்றப்படாது. வரம்பை உயர்த்துவதற்கு முன் தனியாக ஆய்வு செய்யவும்.
-4. Server-இல் இயங்கும் பழைய app, புதிய image ஆகியவற்றின் root Python, HTML, JS, catalogue, requirements கோப்புகள் Git-உடன் ஒப்பிடப்படும். Image tag, ARM64 மற்றும் உள்ளடக்கச் சரிபார்ப்புடன், முந்தைய build-இல் பதிவு செய்த image ID-யையும் ஒப்பிடவும். இது OS அல்லது dependency supply chain-க்கான தனி கையொப்பச் சான்று அல்ல. Image rebuild அல்லது pull செய்யப்படாது.
+4. Server-இல் இயங்கும் பழைய app, புதிய image ஆகியவற்றின் root Python, HTML, JS, catalogue, requirements கோப்புகள் Git-உடன் ஒப்பிடப்படும். Image tag, ARM64 மற்றும் உள்ளடக்கச் சரிபார்ப்புடன், முந்தைய build-இல் பதிவு செய்த image ID-யையும் ஒப்பிடவும். இது OS அல்லது dependency supply chain-க்கான தனி கையொப்பச் சான்று அல்ல. தேவைப்பட்டால் Python கோப்புகளுக்கு மட்டும் ஒரு புதிய image layer சேர்க்கப்படும்.
 5. பழைய `tamil-story-update.timer`, systemd/cron poller, மற்றொரு Oracle host, பழைய GitHub runner, தானியங்கி Compose launcher போன்ற போட்டியிடும் வழிகள் செயலற்றவை என்பதை உறுதி செய்யவும். முந்தைய updater உடன் அதே file lock பயன்படுத்தப்படும். Docker சூழலில் bot ID-களும் அறியப்பட்ட மூன்று services-ம் சரிபார்க்கப்படும். வேறு server-இல் மறைந்திருக்கும் poller-ஐ Oracle-லிருந்து முழுமையாகக் கண்டறிய முடியாது. போட்டி இருந்தால் மேலே செல்ல வேண்டாம்.
 6. நேரத்தை ஒத்திசைக்கவும். ஏற்கெனவே உள்ள HTTPS மற்றும் Mini App முகவரி செயல்படுவதையும், Telegram `getMe`, webhook இல்லாமை, உரிமையாளர் private chat ஆகியவற்றையும் சரிபார்க்கவும். endpoint, webhook, NGINX, bot menu setting அல்லது Bot API transport மாற்றப்படாது. Telegram Cloud API-யின் தற்போதைய 20 MiB download வரம்பே பொருந்தும். பெரிய கோப்புகளுக்கான Local Bot API மாற்றம் தனி பராமரிப்புப் பணி.
 7. ஒப்புதல் பெற்ற நேரத்தில் பயனர்களுக்கு முன் அறிவிப்பு கொடுக்கவும். ஒளிபரப்பு, நீண்ட stream, import, backup, payment, delivery பணிகள் முடிந்திருக்க வேண்டும். சமீபத்திய மறைகுறியாக்கப்பட்ட off-host backup-ஐ தனி இடத்தில் மீட்டு சரிபார்த்திருக்க வேண்டும். அதில் database, .env, உள்ளூர் தனிப்பட்ட கோப்புகள் மற்றும் Telegram references இருக்க வேண்டும். Oracle-இல் முழு Telegram catalogue-ஐப் பதிவிறக்க வேண்டாம். உடனடி local snapshot இந்த off-host backup-க்கு மாற்றாகாது.

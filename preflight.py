@@ -7,6 +7,8 @@ def checks(env):
     try:url=urlsplit(env.get("MINIAPP_URL",""));https=url.scheme=="https" and bool(url.hostname) and not url.username and not url.password
     except ValueError:https=False
     owner=env.get("OWNER_TELEGRAM_ID") or env.get("ADMIN_TELEGRAM_ID","")
+    from miniapp_mode import bot_only
+    native=bot_only(env)
     import campaigns,manual_upi
     try:
         keys=json.loads(env.get("BRIDGE_KEYS_JSON","{}"))
@@ -48,7 +50,10 @@ def checks(env):
         "web_secret":length("APP_SECRET"),
         "telegram_token_present":bool(env.get("TELEGRAM_BOT_TOKEN")),
         "telegram_https_url":bool(https),
-        "chat_only_mode":not https,
+        "chat_only_mode":native or not https,
+        "bot_only_mode":native,
+        "native_vault_configured":native and yes("TELEGRAM_VAULT_ENABLED") and bool(env.get("TELEGRAM_VAULT_CHAT_ID")),
+        "native_checkout_enabled":False,
         "owner_id_present":owner.isdigit() and int(owner)>0,
         "admin_id_present":env.get("ADMIN_TELEGRAM_ID","").isdigit(),
         "payment_enabled":yes("LIVE_PAYMENTS_ENABLED"),

@@ -3,6 +3,8 @@ import argparse
 import contextlib
 import fcntl
 import hashlib
+import io
+import tarfile
 import json
 import os
 from pathlib import Path
@@ -19,7 +21,13 @@ import urllib.request
 from urllib.parse import urlsplit
 
 PREVIOUS = "8a911a6e92a001fa4c38d9ded32b5727a5685b61"
-TARGET = "1e8a08b9d4ad233a0799d3927c44bfc40e982a00"
+BASE = "1e8a08b9d4ad233a0799d3927c44bfc40e982a00"
+TARGET = "c7dff708f3ffa7df96d39965fe08d1bb6ea49f77"
+PROFILES = ("web","bot-only")
+OBSERVATIONS = {
+    "web": {"signed-login","owner-panel","library","owner-reply"},
+    "bot-only": {"owner-reply","native-dealers","native-stories","native-plan","native-library","native-finish"},
+}
 REPO = "sathiyamoorthy-max/tamil-story-universe"
 BRANCH = "owner-auto-route-intake"
 ACTORS = ("bot", "worker", "catalogue")
@@ -59,14 +67,14 @@ def require(condition, detail):
         raise Hold(detail)
 
 
-def run(*args, body=None, out=None, timeout=90, pass_fds=()):
+def run(*args, body=None, out=None, timeout=90, pass_fds=(), raw=False):
     try:
         result = subprocess.run(args, env=HOST, stdout=out or subprocess.PIPE, input=body,
                                 stderr=subprocess.PIPE, timeout=timeout, pass_fds=pass_fds, check=True)
     except (OSError,subprocess.SubprocessError):
         raise Hold("Command failed or timed out at "+str(args[0])+" "+str(args[2] if args[0]=="docker" else "check")) from None
     if not out:
-        return result.stdout.decode().strip()
+        return result.stdout if raw else result.stdout.decode().strip()
 
 
 def docker(*args, **kwargs):
@@ -103,16 +111,23 @@ def payment_guard(env):
             "Existing payment switches are not off. No intervention attempted.")
 
 
-def check_env(env):
+def check_env(env,profile="web"):
+    require(profile in PROFILES,"Explicit supported release profile required")
     payment_guard(env)
     require(re.fullmatch(r"[1-9]\d{4,15}:[A-Za-z0-9_-]{24,100}",env.get("TELEGRAM_BOT_TOKEN",""))
             and re.fullmatch(r"[1-9]\d{0,15}",owner(env)) and len(env.get("APP_SECRET",""))>=32,
             "Existing bot, owner or secret is missing")
     require(env.get("STORY_DB")=="/data/store.db" and env.get("MEDIA_ROOT")=="/data/media",
             "Nonstandard database layout. Review before release.")
-    u = urlsplit(env.get("MINIAPP_URL",""))
-    require(u.scheme=="https" and u.hostname and not u.username and not u.password and u.path in ("","/")
-            and not u.fragment and not u.query, "Check existing Mini App HTTPS origin")
+    if profile=="web":
+        u = urlsplit(env.get("MINIAPP_URL",""))
+        require(u.scheme=="https" and u.hostname and not u.username and not u.password and u.path in ("","/")
+                and not u.fragment and not u.query, "Check existing Mini App HTTPS origin")
+    else:
+        require(0<int(owner(env))<2**52,"Invalid private owner Telegram ID")
+        if env.get("TELEGRAM_VAULT_ENABLED")=="true":
+            require(re.fullmatch(r"-100[0-9]+",env.get("TELEGRAM_VAULT_CHAT_ID","")),
+                    "Invalid enabled Telegram vault")
     require(not env.get("LOCAL_BOT_API_URL"), "Do not switch Bot API transport during the handoff")
 
 
@@ -244,7 +259,8 @@ def env_file(values):
 def check_evidence(receipt, approval, release, now):
     require(receipt["release"]==approval["release"]==release and receipt["session"]==approval["session"],
             "Approval does not match the tested release, image, configuration or live services")
-    require(set(receipt["events"]) >= {"owner-reply","signed-login","library","owner-panel","restored"}
+    profile=release.get("profile","web")
+    require(profile in PROFILES and set(receipt["events"]) >= OBSERVATIONS[profile] | {"restored"}
             and 0 <= now-receipt["completed"] <= 86400, "Incomplete or stale same-bot evidence")
     require(receipt["completed"] <= approval["time"] <= now < approval["time"]+3600,
             "Maintenance approval expired")
@@ -252,7 +268,9 @@ def check_evidence(receipt, approval, release, now):
 
 
 class Release:
-    def __init__(self,root,state,target=TARGET):
+    def __init__(self,root,state,target=TARGET,profile="web"):
+        require(profile in PROFILES,"Unknown release profile")
+        self.profile=profile
         self.root=root.resolve()
         self.state=state
         self.target=sha(target)
@@ -288,7 +306,59 @@ class Release:
         require(set(ids)==set(ACTORS),"Expected running catalogue, worker and bot in this Compose directory")
         return ids,PREVIOUS
 
-    def validate(self, promotion=False):
+    def verify_image(self,tag,revision):
+        img=json.loads(docker("image","inspect",tag))[0]
+        require(img["Os"]=="linux" and img["Architecture"]=="arm64" and img["Config"]["WorkingDir"]=="/app"
+                and not img["Config"].get("Volumes") and not img["Config"].get("OnBuild"),
+                "Unverified candidate layout")
+        require(re.fullmatch("sha256:[a-f0-9]{64}",img["Id"]),"Invalid image id")
+        check_manifest(self.manifest(revision),json.loads(docker("run","--rm","--pull=never","--read-only",
+                     "--network=none","--cap-drop=ALL","--user=10001","--entrypoint=python",
+                     img["Id"],"-I","-S","-c",MANIFEST)))
+        return img
+
+    def overlay(self):
+        # Keep .env, working files and the Git directory out of the Docker context.
+        self.git("merge-base","--is-ancestor",BASE,self.target)
+        before,after=self.manifest(BASE),self.manifest(self.target)
+        changed=sorted(k for k in after if after[k]!=before.get(k))
+        require(changed and before.keys()<=after.keys() and
+                all(re.fullmatch(r"[A-Za-z0-9_]+\.py",k) for k in changed),
+                "A Python-only image update is not possible")
+        for name in ("Dockerfile","Dockerfile.staging","requirements.txt"):
+            require(self.git("rev-parse",BASE+":"+name)==self.git("rev-parse",self.target+":"+name),
+                    "Runtime dependencies changed. A new reviewed build is required.")
+        recipe=("FROM tsu-candidate:"+BASE[:7]+"\nWORKDIR /app\nCOPY --chmod=0644 "+
+                json.dumps(changed+["/app/"])+"\nLABEL org.opencontainers.image.revision="+self.target+"\n")
+        data=io.BytesIO()
+        with tarfile.open(fileobj=data,mode="w") as tar:
+            for name in ["Dockerfile",*changed]:
+                content=(recipe.encode() if name=="Dockerfile" else
+                         run("git","-C",str(self.root),"cat-file","blob",after[name],raw=True))
+                info=tarfile.TarInfo(name)
+                info.size=len(content)
+                info.mode=0o644
+                tar.addfile(info,io.BytesIO(content))
+        return data.getvalue()
+
+    def candidate(self,prepare):
+        tag="tsu-candidate:"+self.target[:7]
+        if not docker("image","ls","-q","--no-trunc",tag):
+            require(prepare,"Candidate not prepared. Run the approved prepare step before maintenance.")
+            base=self.verify_image("tsu-candidate:"+BASE[:7],BASE)
+            content=self.overlay()
+            print("Creating a local Python-only layer on the verified 1e8a08b image.",flush=True)
+            result=docker("build","--quiet","--pull=false","--network=none","-",body=content,timeout=300)
+            ident=result.splitlines()[-1]
+            require(re.fullmatch(r"sha256:[0-9a-f]{64}",ident),"Docker did not return an image ID")
+            new=self.verify_image(ident,self.target)
+            layers=base["RootFS"]["Layers"]
+            require(layers and new["RootFS"]["Layers"][:-1]==layers,"Unexpected base image layers")
+            require(not docker("image","ls","-q",tag),"Candidate appeared during build")
+            docker("tag",ident,tag)
+        return self.verify_image(tag,self.target)["Id"]
+
+    def validate(self, promotion=False, prepare=False):
         require(not self.journal.exists(),"Incomplete release. Use recover first.")
         require(os.getuid()!=0 and os.uname().machine=="aarch64","Run as the Oracle ARM64 Docker owner")
         legacy_guard()
@@ -318,7 +388,7 @@ class Release:
         volumes=set()
         for kind,item in self.old.items():
             e=self.env[kind]
-            check_env(e)
+            check_env(e,self.profile)
             declared=configured[kind]["environment"]
             payment_guard(declared)
             require(owner(declared)==owner(e) and all(declared.get(k)==e.get(k)
@@ -363,18 +433,14 @@ class Release:
         require(shutil.disk_usage(self.state).free>=2*1024**3,"Insufficient private backup space")
         require(int(re.search(r"MemAvailable:\s+(\d+)",Path("/proc/meminfo").read_text())[1])>=2048*1024,
                 "Need at least 2 GiB available for a controlled cutover")
-        tag="tsu-candidate:"+self.target[:7]
-        img=json.loads(docker("image","inspect",tag))[0]
-        require(img["Os"]=="linux" and img["Architecture"]=="arm64" and img["Config"]["WorkingDir"]=="/app"
-                and not img["Config"].get("Volumes"),"Unverified candidate layout")
-        self.image=img["Id"]
-        require(re.fullmatch("sha256:[a-f0-9]{64}",self.image),"Invalid image id")
-        check_manifest(self.manifest(self.target),json.loads(docker("run","--rm","--pull=never","--read-only",
-                     "--network=none","--cap-drop=ALL","--user=10001","--entrypoint=python",
-                     self.image,"-I","-S","-c",MANIFEST)))
+        self.image=self.candidate(prepare)
+        if self.profile=="bot-only":
+            print("Bot-only. Private Telegram menus, no web origin, /health only.")
+            if self.env["bot"].get("TELEGRAM_VAULT_ENABLED")!="true":
+                print("Vault OFF. Media intake and delivery unavailable until an authorized private vault is configured.")
         material=json.dumps(self.env,sort_keys=True).encode()+config.read_bytes()
         controller=hashlib.sha256(Path(__file__).read_bytes()+WINDOW.encode()).hexdigest()
-        self.spec=dict(controller=controller,target=self.target,previous=self.previous,image=self.image,ids=self.ids,
+        self.spec=dict(profile=self.profile,controller=controller,target=self.target,previous=self.previous,image=self.image,ids=self.ids,
                        images={k:r["Image"] for k,r in self.old.items()},volume=self.volume,
                        root=str(self.root),config=hashlib.sha256(material).hexdigest())
         print("Verified identity, no webhook, one known local poller, payments OFF, original storage and image sources.")
@@ -424,6 +490,9 @@ class Release:
                   if k not in ("PATH","GPG_KEY","PYTHON_VERSION","PYTHON_SHA256","PYTHON_PIP_VERSION",
                                "PYTHON_SETUPTOOLS_VERSION","PYTHON_GET_PIP_URL","PYTHON_GET_PIP_SHA256")}
         settings.update({k:"false" for k in OFF})
+        settings["TSU_RELEASE_MODE"]=self.profile
+        if self.profile=="bot-only":
+            settings.update(MINIAPP_URL="",WEBSITE_HOST="")
         settings["PYTHONDONTWRITEBYTECODE"]="1"
         settings["PYTHONUNBUFFERED"]="1"
         if trial:
@@ -481,7 +550,7 @@ class Release:
         end=time.monotonic()+460
         found=set()
         prompted=False
-        required={"signed-login","owner-panel","library","owner-reply"}
+        required=OBSERVATIONS[self.profile]
         while time.monotonic()<end:
             log=docker("logs","--tail","200",cid)
             events=set(re.findall(r"^TSU ([a-z-]+)$",log,re.M))
@@ -496,12 +565,16 @@ class Release:
             if challenge and not prompted and web_ready():
                 print("இப்போது @TamilStoryUniversebot தனிப்பட்ட உரையாடலில் 3 நிமிடத்திற்குள் அனுப்பவும்",flush=True)
                 print("/start "+challenge[1],flush=True)
-                print("பின் Mini App-ஐ புதிதாகத் திறந்து Account → Owner Control Centre → Dealer centre செல்லவும்.",flush=True)
+                if self.profile=="bot-only":
+                    print("Owner chat-இல் /dealers, /myplan, /my_library, /stories தனித்தனியாக அனுப்பவும்.",flush=True)
+                    print("அனுமதியுள்ள பகுதியைச் சோதித்த பின் /finish அனுப்பவும்.",flush=True)
+                else:
+                    print("பின் Mini App-ஐ புதிதாகத் திறந்து Account → Owner Control Centre → Dealer centre செல்லவும்.",flush=True)
                 prompted=True
             if required <= found and prompted:
                 self.assert_fenced(j,[cid])
                 require(web_ready(),"Maintenance health failed")
-                return sorted(found & (required|{"range-response"}))
+                return sorted(found & (required|{"range-response","protected-media"}))
             time.sleep(2)
         raise Hold("Owner acceptance timed out")
 
@@ -575,7 +648,8 @@ class Release:
                 self.resume_old(j)
         record=dict(release=self.spec,session=j["session"],events=events+["restored"],completed=int(time.time()))
         write(self.trial,record)
-        print("Signed owner flow observed. Original production restored. Promotion remains disabled.")
+        print("Verified",self.profile,"events:",", ".join(events))
+        print("Original production restored. Promotion remains disabled.")
 
     def approve(self):
         receipt=read(self.trial)
@@ -596,7 +670,7 @@ class Release:
         require(not self.journal.exists(),"Incomplete release. Inspect transition.json and recover.")
         ids,version=self.discover()
         for kind,cid in ids.items():
-            check_env(env_of(inspect(cid)))
+            check_env(env_of(inspect(cid)),self.profile)
             require(healthy(cid,kind,version!=PREVIOUS),kind+" health failed")
         bot=ids["bot"]
         quiet_pollers(env_of(inspect(bot))["TELEGRAM_BOT_TOKEN"].partition(":")[0], set(ids.values()))
@@ -696,24 +770,25 @@ def automation_gate(target,env):
 def main():
     os.umask(0o077)
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode",choices=("check","window","approve","promote","recover","rollback","status"))
+    parser.add_argument("mode",choices=("check","prepare","window","approve","promote","recover","rollback","status"))
     parser.add_argument("root",type=Path)
     parser.add_argument("--target",default=TARGET)
+    parser.add_argument("--profile",choices=PROFILES,default="web")
     args=parser.parse_args()
     if args.mode=="promote":automation_gate(sha(args.target),os.environ)
     state=Path.home()/".local"/"state"/"tsu-same-bot"
     private(state)
     with locked(Path.home()/".tsu-update.lock"):
-        r=Release(args.root,state,args.target)
+        r=Release(args.root,state,args.target,args.profile)
         if args.mode in ("recover","rollback","status"):
             return getattr(r,args.mode)()
-        r.validate(args.mode=="promote")
-        if args.mode=="check":return
+        r.validate(args.mode=="promote",prepare=args.mode in ("prepare","window"))
+        if args.mode in ("check","prepare"):return
         if args.mode=="approve":return r.approve()
         if args.mode=="window":
             print("Existing production will be offline for up to 8 minutes plus drain, backup and recovery.")
             print("Require approved downtime, external writers stopped, current verified offsite backup and no other poller.")
-            print("The owner will receive the real Telegram menu, dashboard and Mini App link.")
+            print("Telegram owner test, selected release profile",r.profile)
             r.confirm("WINDOW "+r.target)
             before=r.spec
             require(r.validate()==before, "Configuration, service or image changed during confirmation")

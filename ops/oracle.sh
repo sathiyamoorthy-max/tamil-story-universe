@@ -32,6 +32,11 @@ for file in release.py window.py oracle.sh; do
   fi
   [[ -O "$path" && -f "$path" && $(git -C "$app" hash-object --no-filters "$path") == "$hash" ]]
 done
+profile=${4:-web}
+case "$profile" in
+  bot-only|web) ;;
+  *) echo 'Unknown release profile' >&2; exit 1 ;;
+esac
 mode=${3:-}
 if [[ -z "$mode" ]]; then
   echo 'Enter அல்லது check = முன்சோதனை மட்டும். window = அனுமதிக்கப்பட்ட பராமரிப்புச் சோதனை.'
@@ -40,10 +45,10 @@ if [[ -z "$mode" ]]; then
   mode=${mode:-check}
 fi
 case "$mode" in
-  check|window|approve|recover|rollback|status) ;;
+  check|prepare|window|approve|recover|rollback|status) ;;
   promote) [[ $GITHUB_SHA == "$ctl" && $GITHUB_ACTIONS == true ]] ;;
   *) echo 'அறியப்படாத கட்டளை.' >&2; exit 1 ;;
 esac
-echo "Controller $ctl"
-echo "Offline recovery: bash '$base/oracle.sh' '$app' '$ctl' recover"
-exec /usr/bin/python3 -I -B "$base/release.py" "$mode" "$app"
+echo "Controller $ctl · $profile"
+echo "Offline recovery: bash '$base/oracle.sh' '$app' '$ctl' recover '$profile'"
+exec /usr/bin/python3 -I -B "$base/release.py" "$mode" "$app" --profile "$profile"

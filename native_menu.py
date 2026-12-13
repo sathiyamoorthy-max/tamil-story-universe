@@ -9,6 +9,8 @@ import payment_cards
 import payment_review as review
 import business_controls as business
 import release_services as support
+import native_office
+from miniapp_mode import bot_only
 
 CUSTOMER=[["📚 கதைகள்","🔎 தேடல்"],["🎧 என் நூலகம்","💳 சந்தா"],["🏠 முகப்பு","👤 கணக்கு"]]
 OWNER=[["⚙️ Owner Panel","📚 Stories"],["📂 Manage Series","🔎 Search"],["🏠 Home","💬 Support"]]
@@ -47,7 +49,7 @@ def dashboard(db,uid,call):
     count=db.execute("SELECT COUNT(*),COALESCE(SUM(licensed),0) FROM stories").fetchone()
     audio=db.execute("SELECT COUNT(*) FROM visible_audio").fetchone()[0]
     video=db.execute("SELECT COUNT(*) FROM visible_video").fetchone()[0]
-    send(call,uid,f"👑 OWNER CONTROL CENTRE\n━━━━━━━━━━━━━━━━\n📚 Catalogue records: {count[0]}\n✅ Rights enabled: {count[1]}\n🎧 Audio: {audio} | 🎬 Video: {video}\n💰 Pending Stars reviews: {d['payments']}\n🌐 Website reviews: {d['web']+d['upi']} | Price proposals: {d['prices']}\n⚠️ Held imports: {d['imports']}\n💬 Open tickets (first 100): {len(d['tickets'])}\n\nSelect an action:",[[btn("➕ New series","new"),btn("📂 Manage series","series:0")],[btn("📦 Storage","storage"),btn("💰 Payment reviews","payments")],[btn("👥 Staff","staff"),btn("📊 Reports","reports")],[btn("🎁 Global packages","global"),btn("💬 Support inbox","inbox")],[btn("⚙️ Sales settings","sales"),btn("🏠 Home","home")]])
+    send(call,uid,f"👑 OWNER CONTROL CENTRE\n━━━━━━━━━━━━━━━━\n📚 Catalogue records: {count[0]}\n✅ Rights enabled: {count[1]}\n🎧 Audio: {audio} | 🎬 Video: {video}\n💰 Pending Stars reviews: {d['payments']}\n🌐 Website reviews: {d['web']+d['upi']} | Price proposals: {d['prices']}\n⚠️ Held imports: {d['imports']}\n💬 Open tickets (first 100): {len(d['tickets'])}\n\nSelect an action:",[[btn("🤝 Dealer centre","dealers"),btn("🎫 Passes","passes")],[btn("📚 Browse","stories"),btn("🎧 My Library","library")],[btn("➕ New series","new"),btn("📂 Manage series","series:0")],[btn("📦 Storage","storage"),btn("💰 Payment reviews","payments")],[btn("👥 Staff","staff"),btn("📊 Reports","reports")],[btn("🎁 Global packages","global"),btn("💬 Support inbox","inbox")],[btn("⚙️ Sales settings","sales"),btn("🏠 Home","home")]])
 def series(db,uid,call,page=0,filtered=False):
     query=""
     if filtered:
@@ -105,6 +107,7 @@ PROMPTS={
 "staffedit":"Enter numeric user ID | review on/off | pricing on/off | reports on/off",
 "globaledit":"Enter all/combo | key | weekly/monthly/yearly/lifetime | Stars | comma-separated series IDs (blank for all) | on/off"
 }
+PROMPTS.update({"office:"+k:v for k,v in native_office.PROMPTS.items()})
 def prompt(db,uid,call,action,sid=""):
     remember(db,uid,action,sid)
     rows=[]
@@ -124,7 +127,7 @@ def action(db,uid,call,code):
         controls.owner(uid)
         match=re.fullmatch(r"value:([a-f0-9]{16}):(on|off)",code)
         st=db.execute("SELECT s.*,c.nonce FROM native_menu_state s JOIN native_menu_choice c ON c.user_id=s.user_id WHERE s.user_id=? AND s.expires>?",(uid,int(time.time()))).fetchone()
-        if not match or not st or st["nonce"]!=match[1] or st["action"] not in ("sales","playback","archived","salesglobal","license") or (st["action"]=="license" and match[2]!="off"):raise ValueError("Setting expired. Open the setting again.")
+        if not match or not st or st["nonce"]!=match[1] or st["action"] not in ("sales","playback","archived","salesglobal","license","intake") or (st["action"]=="license" and match[2]!="off"):raise ValueError("Setting expired. Open the setting again.")
         input_value(db,uid,call,st,match[2]);return
     clear(db,uid)
     if code=="stories":library.catalogue(db,uid,uid,call);return
@@ -185,6 +188,7 @@ def action(db,uid,call,code):
         if not any(x["order_id"]==order and x["user_id"]!=uid for x in review.pending(db,uid)):raise ValueError("Receipt unavailable")
         payment_cards.notify(db,order,call,recipient=uid);return
     controls.owner(uid)
+    if native_office.panel(db,uid,call,code):return
     if code=="owner":dashboard(db,uid,call)
     elif code=="new":prompt(db,uid,call,"new")
     elif code=="osearch":prompt(db,uid,call,"osearch")
@@ -194,7 +198,8 @@ def action(db,uid,call,code):
         from owner_media_intake import series_target
         sid=code.split(":")[1];title,target=series_target(db,sid)
         remember(db,uid,"ownerupload",sid)
-        send(call,uid,"📥 Import files — "+title+"\nSend your authorized, unprotected audio/video files here. Caption: Episode 1 (or matching story + Episode number). Matching audio title and performer metadata also accepted. 20 MB limit. Selection lasts 10 minutes. /cancel to finish.",[[btn("⬅ Series","s:"+sid)]])
+        import gateway
+        send(call,uid,"📥 Import files — "+title+"\nSend your authorized, unprotected audio/video files here. Caption: Episode 1 (or matching story + Episode number). Matching audio title and performer metadata also accepted. "+str(gateway.limit()//gateway.MIB)+" MiB limit. Selection lasts 10 minutes. /cancel to finish.",[[btn("⬅ Series","s:"+sid)]])
     elif re.fullmatch(r"gaps:[A-Za-z0-9_-]{1,40}",code):
         from intake_ops import series_summary
         sid=code.split(":",1)[1];controls.detail(db,uid,sid)
@@ -229,6 +234,8 @@ def action(db,uid,call,code):
     elif code=="inbox":
         tickets=support.inbox(db,uid)["tickets"]
         send(call,uid,"💬 Support inbox\n"+("\n\n".join(x["id"]+" • "+x["topic"]+"\n"+x["message"] for x in tickets[:8]) or "No open tickets"),[[btn("Reply to ticket","reply"),btn("⬅ Owner","owner")]])
+    elif code=="sales" and bot_only():
+        send(call,uid,"Telegram Bot-only · Live payments OFF · Native checkout disabled",[[btn("Owner","owner")]])
     elif code=="sales":
         from miniapp_mode import miniapp_url
         r=db.execute("SELECT value FROM owner_settings WHERE key='payments'").fetchone()
@@ -248,6 +255,7 @@ def input_value(db,uid,call,state,text):
         if len(parts)!=2:raise ValueError("Use topic | issue")
         ident=support.ticket(db,uid,*parts);clear(db,uid);send(call,uid,"Ticket created: "+ident);return
     controls.owner(uid)
+    if a.startswith("office:"):return native_office.submit(db,uid,call,a[7:],text)
     if a=="osearch":
         query=text[:120]
         with db:db.execute("INSERT INTO native_menu_filter VALUES(?,'owner',?) ON CONFLICT(user_id,scope) DO UPDATE SET query=excluded.query",(uid,query))
@@ -291,7 +299,9 @@ def input_value(db,uid,call,state,text):
         media.license_series(db,uid,sid,text=="CONFIRM RIGHTS")
     elif a in ("sales","playback","archived"):controls.update(db,uid,sid,a,onoff(text))
     elif a=="reply" and len(parts)==2:support.answer(db,uid,*parts)
-    elif a=="salesglobal":controls.set_payments(db,uid,onoff(text))
+    elif a=="salesglobal":
+        if bot_only() and onoff(text):raise ValueError("Native checkout is disabled")
+        controls.set_payments(db,uid,onoff(text))
     elif a=="staffedit" and len(parts)==4:business.set_staff(db,uid,int(parts[0]),dict(zip(("review","pricing","reports"),map(onoff,parts[1:]))))
     elif a=="globaledit" and len(parts)==6:business.set_offer(db,uid,parts[0],parts[1],parts[2],int(parts[3]),[x.strip() for x in parts[4].split(",") if x.strip()],onoff(parts[5]))
     else:raise ValueError("Invalid input. Follow the format above.")
@@ -299,6 +309,7 @@ def input_value(db,uid,call,state,text):
     if sid:detail(db,uid,call,sid)
     else:dashboard(db,uid,call)
 KEYS={"👤 Account":"account","/account":"account","🏠 Home":"home","📚 Stories":"stories","🔎 Search":"search","🎧 My Library":"library","💳 My Plan":"plan","🧾 My Payments":"orders","🎁 Packages":"packages","🔔 Alerts":"alerts","💬 Support":"support","⚙️ Owner Panel":"owner","➕ New Series":"new","📂 Manage Series":"series:0","📦 Storage":"storage","💰 Payments":"payments","📊 Reports":"reports","/menu":"home","/owner":"owner","/support":"support","/manage":"series:0","/payments":"payments","/home":"home","/cancel":"home"}
+KEYS.update({"/dealers":"dealers","/passes":"passes","/my_library":"library","/stories":"stories","/myplan":"plan","/storage":"storage"})
 KEYS.update({"📚 கதைகள்":"stories","🔎 தேடல்":"search","🎧 என் நூலகம்":"library",
              "💳 சந்தா":"plan","🏠 முகப்பு":"home","👤 கணக்கு":"account"})
 def message(db,uid,chat,text,call):
@@ -332,8 +343,8 @@ def callback(db,q,call):
     except (sqlite3.Error,urllib.error.URLError):send(call,uid,"Request could not be completed. Please reopen the menu.")
     return True
 def register_commands(call):
-    commands=[{"command":a,"description":b} for a,b in [("start","Main menu"),("menu","Show buttons"),("library","Browse stories"),("myplan","Subscription status"),("myorders","Payment history"),("support","Customer support"),("whoami","My Telegram ID and role"),("cancel","Cancel current action")]]
+    commands=[{"command":a,"description":b} for a,b in [("start","Main menu"),("menu","Show buttons"),("library","Browse stories"),("my_library","My active stories"),("myplan","Subscription status"),("myorders","Payment history"),("support","Customer support"),("whoami","My Telegram ID and role"),("cancel","Cancel current action")]]
     call("setMyCommands",commands=commands,scope={"type":"all_private_chats"})
     from business_controls import bootstrap
     owner,_=bootstrap()
-    if owner:call("setMyCommands",commands=commands+[{"command":"owner","description":"Owner dashboard"},{"command":"manage","description":"Manage series"},{"command":"payments","description":"Payment reviews"}],scope={"type":"chat","chat_id":owner})
+    if owner:call("setMyCommands",commands=commands+[{"command":"dealers","description":"Dealer centre"},{"command":"passes","description":"Courtesy passes"},{"command":"storage","description":"Storage and intake"},{"command":"owner","description":"Owner dashboard"},{"command":"manage","description":"Manage series"},{"command":"payments","description":"Payment reviews"}],scope={"type":"chat","chat_id":owner})

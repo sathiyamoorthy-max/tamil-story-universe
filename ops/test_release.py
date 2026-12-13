@@ -145,10 +145,10 @@ class ControlTests(unittest.TestCase):
     def test_manifest_completeness(self):
         actual=json.loads(r.run(sys.executable,"-I","-S","-c",r.MANIFEST.replace("'/app'","'.'")))
         release=r.Release(Path.cwd(),Path.cwd())
-        r.check_manifest(release.manifest(release.git("rev-parse","HEAD")),actual)
+        r.check_manifest(release.manifest(r.TARGET),actual)
         actual.pop("requirements.txt")
         with self.assertRaises(r.Hold):
-            r.check_manifest(release.manifest(release.git("rev-parse","HEAD")),actual)
+            r.check_manifest(release.manifest(r.TARGET),actual)
 
     def test_ci_exact_approval(self):
         ctl=Path(r.__file__).resolve().parents[1].name

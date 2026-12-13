@@ -1,15 +1,17 @@
-"""Tamil chat catalogue and episode selection; media stays in entitled Mini App."""
+"""Tamil chat catalogue and episode selection; optional web player or protected native delivery."""
 import re,time,json,os
 from urllib.parse import urlsplit,urlunsplit,parse_qsl,urlencode
 from store import allowed
 from owner_controls import row as control_row,sale_open
-from miniapp_mode import miniapp_url
+from miniapp_mode import miniapp_url,bot_only
+import native_delivery
 from chat_protection import protect_for
 from navigation_ui import compact_rows,edit_panel
 PAGE=6
 def init_chat(db):
     from native_menu import init_menu
     init_menu(db)
+    native_delivery.init(db)
     db.execute("CREATE TABLE IF NOT EXISTS chat_story_selection(user_id INTEGER PRIMARY KEY,story_id TEXT,expires INTEGER)")
 def range_value(text):
     m=re.fullmatch(r"([0-9]{1,7})(?:\s*[-–]\s*([0-9]{1,7}))?",text.strip())
@@ -62,13 +64,18 @@ def card(db,uid,chat,sid,call):
     if vstats[0]:text+=" (Ep "+str(vstats[1])+" – "+str(vstats[2])+")"
     text+="\n"+("🔓 Access active" if unlocked else "🔒 Access required")
     buttons=[]
-    if unlocked and miniapp_url():
-        text+="\nகடைசியாக கேட்டது: "+("Ep "+str(prev[0]) if prev else "இன்னும் தொடங்கவில்லை")+"\n\nஎபிசோடு எண்ணை அனுப்பவும்: 1-10 அல்லது 505 (அதிகபட்சம் 100)."
+    if bot_only():
+        buttons.extend(native_delivery.options(db,uid,sid,unlocked,stats[0],vstats[0]))
+        if unlocked:
+            text+="\nAudio / Video தேர்வு செய்யவும் அல்லது 1-10, 505 போல எண் அனுப்பவும்."
+        text+="\nபுதிதாகப் பெறும்போது சந்தா சரிபார்க்கப்படும். ஏற்கெனவே பெற்ற கோப்புகளைத் திரும்பப் பெற இயலாது."
+    if unlocked and (miniapp_url() or bot_only()):
+        if not bot_only():text+="\nகடைசியாக கேட்டது: "+("Ep "+str(prev[0]) if prev else "இன்னும் தொடங்கவில்லை")+"\n\nஎபிசோடு எண்ணை அனுப்பவும்: 1-10 அல்லது 505 (அதிகபட்சம் 100)."
         with db: db.execute("INSERT INTO chat_story_selection VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET story_id=excluded.story_id,expires=excluded.expires",(uid,sid,int(time.time())+3600))
     else:
         with db: db.execute("DELETE FROM chat_story_selection WHERE user_id=?",(uid,))
         if not unlocked and miniapp_url():text+="\nஉங்களுக்கு ஏற்ற package-ஐ தேர்வு செய்யுங்கள்."
-    if not unlocked or not db.execute("SELECT 1 FROM grants WHERE user_id=? AND story_id=? AND revoked=0 AND expires IS NULL",(uid,sid)).fetchone():
+    if not bot_only() and (not unlocked or not db.execute("SELECT 1 FROM grants WHERE user_id=? AND story_id=? AND revoked=0 AND expires IS NULL",(uid,sid)).fetchone()):
         from payment_review import packages
         labels={"weekly":"7 நாட்கள்","monthly":"30 நாட்கள்","yearly":"365 நாட்கள்","lifetime":"Lifetime"}
         for offer in sorted(packages(db,sid),key=lambda x:("weekly","monthly","yearly","lifetime").index(x["plan"])):
@@ -82,9 +89,9 @@ def card(db,uid,chat,sid,call):
     if not (miniapp_url() and payments_open(db,os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true") and configured(db)):
         buttons=[b for b in buttons if not any(x.get("callback_data","").startswith("offer:") for x in b)]
         text+="\nNew purchases are not enabled yet."
-    if not miniapp_url():text+="\nProtected player is not enabled yet."
+    if not bot_only() and not miniapp_url():text+="\nProtected player is not enabled yet."
     public_link=control_row(db,sid)["public_link"]
-    if public_link:buttons.append([{"text":"Series information","url":public_link}])
+    if public_link and not bot_only():buttons.append([{"text":"Series information","url":public_link}])
     buttons.append([{"text":"📚 Story list","callback_data":"lib:0"},{"text":"🏠 Home","callback_data":"nav:home"}])
     # Optional operator-supplied Telegram photo ID, no external cover harvesting.
     covers=json.loads(os.getenv("STORY_COVER_FILE_IDS_JSON","{}"))
@@ -116,6 +123,10 @@ def message(db,uid,chat,text,call):
         if not allowed(db,uid,sid):send(call,chat,"Access expired. Renew your story pass.");return True
         try:a,b=range_value(text)
         except ValueError:send(call,chat,"1-10 அல்லது 505 போல அனுப்புங்கள். அதிகபட்சம் 100.");return True
+        if bot_only():
+            if chat!=uid:return True
+            native_delivery.select_range(db,uid,sid,a,b,call)
+            return True
         count=db.execute("SELECT COUNT(*) FROM visible_audio WHERE story_id=? AND number BETWEEN ? AND ?",(sid,a,b)).fetchone()[0]
         if not count:send(call,chat,"இந்த range-ல் எபிசோடுகள் கிடைக்கவில்லை.");return True
         if not miniapp_url():
