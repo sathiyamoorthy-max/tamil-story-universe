@@ -27,11 +27,11 @@ Owner தனிப்பட்ட chat-இல் /start. உரிமையை �
 
 ## வழங்குநர் அளிக்கும் கையொப்பமிட்ட பட்டியல்
 
-தொடர்ச்சியான பட்டியல் மாற்றத்துக்கு இரண்டு வழிகள் உள்ளன. Owner கட்டுப்பாட்டில் முழுப் பட்டியலைப் புதுப்பிக்கலாம். அல்லது [தனியான signed feed adapter](tools/catalogue_adapters.py) பயன்படுத்தலாம். ஆவணப்படுத்தப்பட்ட channel அல்லது export ஆதரவு இல்லாமல் provider-இன் உள்ளடக்கத்தைப் பெற இயலாது.
+தொடர்ச்சியான பட்டியல் மாற்றத்துக்கு இரண்டு வழிகள் உள்ளன. Owner கட்டுப்பாட்டில் முழுப் பட்டியலைப் புதுப்பிக்கலாம். அல்லது [தனியான signed feed adapter](catalogue_adapters.py) பயன்படுத்தலாம். ஆவணப்படுத்தப்பட்ட channel அல்லது export ஆதரவு இல்லாமல் provider-இன் உள்ளடக்கத்தைப் பெற இயலாது.
 
 - தனியான owner OS account இல் private absolute அடைவு, அதன் incoming மற்றும் prepared துணை அடைவுகள் 0700. owner.json மற்றும் incoming/<channel>.json கோப்புகள் 0600. Token அல்லது Telegram session வேண்டாம். உதாரண contract-க்கு test_native_rollout.py இன் test_signed_export_to_scheduled_worker_and_replay பார்க்கவும். சோதனைச் சாவிகளை மீண்டும் பயன்படுத்த வேண்டாம்.
 - owner.json இல் owner_uid மற்றும் sources. ஒவ்வொரு channel-க்கும் interface, authorized, valid_from, expires, rights_reference, titles (provider ID-க்கு language, edition பட்டியல்), தனித்தனி 32-byte random hex input_key மற்றும் worker_key. Input என்பது source, interface, rights_reference, authorized=true, protected=false, sequence, created, items, signature. நேரங்கள் UTC epoch seconds. Items க்கு [dealer guide](DEALER_GUIDE.md) பொருந்தும். Signature என்பது signature நீக்கிய sorted compact UTF-8 JSON-ன் HMAC-SHA256, hex key உரையை UTF-8 ஆகப் பயன்படுத்தவும்.
-- Owner OS கணக்கில் python3 -I -B tools/catalogue_adapters.py ABSOLUTE_PRIVATE_DIRECTORY மூலம் மாற்றலாம். Unapproved, expired, duplicate JSON keys, stale sequence அல்லது மாற்றப்பட்ட signature மறுக்கப்படும். Worker-க்கு முன் செய்தியைத் தானாக வெளியிடாது. prepared கோப்புகள் உரிய இரண்டாவது சாவியால் கையொப்பமிடப்படும். ஆய்வு பெற்ற dedicated worker-க்கு மட்டுமே தனி read-only feed mount மற்றும் தனித்தனி keys. தற்போதைய production controller அந்த mount-ஐ தானாகச் சேர்க்காது. இந்த வசதி அமைக்காதபோதும் அங்கீகரிக்கப்பட்ட catalogue-க்கான புதிய channel media intake இயங்கும்.
+- Owner OS கணக்கில் python3 -I -B catalogue_adapters.py ABSOLUTE_PRIVATE_DIRECTORY மூலம் மாற்றலாம். Unapproved, expired, duplicate JSON keys, stale sequence அல்லது மாற்றப்பட்ட signature மறுக்கப்படும். Worker-க்கு முன் செய்தியைத் தானாக வெளியிடாது. prepared கோப்புகள் உரிய இரண்டாவது சாவியால் கையொப்பமிடப்படும். ஆய்வு பெற்ற dedicated worker-க்கு மட்டுமே தனி read-only feed mount மற்றும் தனித்தனி keys. தற்போதைய production controller அந்த mount-ஐ தானாகச் சேர்க்காது. இந்த வசதி அமைக்காதபோதும் அங்கீகரிக்கப்பட்ட catalogue-க்கான புதிய channel media intake இயங்கும்.
 - Telegram cloud getFile 20 MiB வரம்பை இந்தக் கட்டளை மாற்றாது. 100 மற்றும் 200 MB சோதனைகளுக்கு அதே token-ன் அதிகாரப்பூர்வ Local Bot API handoff, தனி பராமரிப்பு நேரம் மற்றும் disk guards முதலில் வேண்டும். [Oracle staging](ORACLE_STAGING.md) அகலமான வரம்புகளுக்கான முன்நிபந்தனைகள். பெரிய கோப்புகள் நேரடியாகக் கடந்ததாகக் கருத வேண்டாம்.
 
 ## நேரடிச் சோதனை
@@ -39,3 +39,8 @@ Owner தனிப்பட்ட chat-இல் /start. உரிமையை �
 Owner trial-இல் அனுமதிக்கப்பட்ட /start challenge, /integrations, /dealers, /myplan, /my_library, /stories மற்றும் /finish மட்டும். Trial காலத்தில் source மாற்றம், uploads, configuration edit, payment வேண்டாம். Android இல் Start → keyboard-இல் ஒரு விருப்பம் → மறைவு → keyboard icon மூலம் திறப்பு → inline பதிலில் மீண்டும் கட்டாயமாகத் திறக்கவில்லையா எனப் பார்க்கவும். iOS மற்றும் Desktop-இலும் இதே சோதனையைச் செய்யவும்.
 
 Production-க்கு முன் [பாதுகாப்புகள் மற்றும் நிலுவைச் சான்றுகள்](REQUIREMENTS_EVIDENCE.md) பார்க்கவும். பழைய receipt புதிய பதிப்புக்குப் பொருந்தாது. புதிய release-க்கு தனித்தனி backup, அனுமதி, protected tag தேவை. முன் எழுதுதலுக்கு முந்தைய பிழையில் அசல் services மீளும். வெளிப்புற விளைவு ஏற்பட்டிருக்கக்கூடிய வேளையில் புதிய snapshot மற்றும் reconciliation தேவை. Offline recovery வரியை SSH தொடக்கத்தில் சேமிக்கவும். பழைய database-ஐ live data மேல் மீட்டெடுக்க வேண்டாம்.
+
+
+## மென்பொருள் புதுப்பிப்பு
+
+Settings → Software updates இல் உள்ளூர் adapter version, முந்தைய மற்றும் புதிய reference SHA, தனிமைப்படுத்தப்பட்ட signed export சோதனையின் நிலை தெரியும். `UPSTREAM_WATCH_ENABLED` முன்கூட்டியே அனுமதித்திருந்தால் தினசரி version ஆய்வு நடக்கும். Private repository-க்கு தனியான read-only GitHub அனுமதி அவசியம். புதிய code, dependency அல்லது permission மாற்றம் தானாக இயக்கப்படாது. இந்தச் சோதனை TSU-இன் import விதிகளைச் சரிபார்க்கிறது. வெளிப்புற bot-ன் செயல்பாட்டுக்கு இது சான்று கிடையாது.

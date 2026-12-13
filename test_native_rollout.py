@@ -24,7 +24,7 @@ import provider_hub as hub
 import store
 import telegram_vault as vault
 import video_library
-from tools import catalogue_adapters as adapter
+import catalogue_adapters as adapter
 
 
 class Rollout(unittest.TestCase):
@@ -58,6 +58,18 @@ class Rollout(unittest.TestCase):
                 self.assertNotIn("web_app",b)
                 self.assertLessEqual(len(b.get("callback_data","").encode()),64)
         return {"chat":{"id":kw["chat_id"]},"message_id":len(self.calls),"text":kw.get("text","")}
+
+    def test_catalogue_does_not_sell_empty_licensed_series(self):
+        import importlib.util
+        spec=importlib.util.spec_from_file_location("catalogue_probe",Path(__file__).with_name("bot.py"))
+        bot=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bot)
+        bot.call=self.call
+        bot.handle({"update_id":1,"message":{"from":{"id":12},"chat":{"id":12,"type":"private"},
+                    "text":"/catalogue"}},self.db)
+        self.assertNotIn("/buy",str(self.calls))
+        self.assertNotIn("Original Test",str(self.calls))
+        self.assertIn("தமிழ் Story Universe",str(self.calls))
 
     def test_walk_generated_home_panels_and_authority(self):
         for uid in (10,12):

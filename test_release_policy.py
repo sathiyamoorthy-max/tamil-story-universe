@@ -64,6 +64,15 @@ class Policy(unittest.TestCase):
         self.assertTrue({"migration","dependencies","permissions","code-or-unknown"}<=set(json.loads(row["flags"])))
         with self.assertRaises(ValueError):watch.accept(self.db,self.repo,signed(dict(self.policy,build=row["build"]),self.key),self.key,self.now)
 
+    def test_local_probe_isolated_and_failed_probe_blocks_reference(self):
+        self.assertTrue(watch.local_contract())
+        with patch.object(watch,"local_contract",return_value=False):
+            watch.observe(self.db,self.repo,self.read)
+        data=watch.report(self.db,10)
+        self.assertEqual(data["checks"][0]["outcome"],"failed")
+        self.assertEqual(data["candidates"][0]["state"],"held")
+        with self.assertRaises(ValueError):watch.accept(self.db,self.repo,signed(self.policy,self.key),self.key,self.now)
+
     def test_periodic_hold_and_bounded_backoff(self):
         with patch.object(watch,"observe",side_effect=TimeoutError) as call:
             with patch.dict(os.environ,UPSTREAM_WATCH_ENABLED="false"):watch.tick(self.db)

@@ -223,8 +223,7 @@ def handle(u,c):
     elif text and text[0]=="/paysupport":
         call("sendMessage",chat_id=chat,text="Payment support: @toonworldvsm2")
     elif text and text[0]=="/catalogue":
-        rows=c.execute("SELECT id,title FROM stories WHERE licensed=1").fetchall()
-        call("sendMessage",chat_id=chat,text=("Available offers:\n"+"\n".join(r["title"]+" /buy "+r["id"] for r in rows))[:4000] if rows else "No offers available yet.")
+        chat_library.catalogue(c,uid,chat,call)
     else:
         call("sendMessage",chat_id=chat,text="Command not recognized. Use /menu for the main navigation.",**({"reply_markup":{"inline_keyboard":[[{"text":"Open Story Universe","web_app":{"url":URL}}]]}} if URL else {}))
 if __name__=="__main__":

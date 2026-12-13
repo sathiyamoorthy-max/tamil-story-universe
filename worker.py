@@ -65,11 +65,15 @@ def notify(db):
 
 def promotion(db):
     if os.getenv("AUTO_MARKETING_ENABLED","false").lower()!="true": return
+    from owner_controls import payments_open
+    from telegram_panels import enabled
+    if not enabled(db,"marketing") or not payments_open(db,os.getenv("LIVE_PAYMENTS_ENABLED","false").lower()=="true"):
+        return
     token=os.getenv("TELEGRAM_BOT_TOKEN");channel=os.getenv("PUBLIC_CHANNEL")
     if not token or not channel: return
     now=datetime.now(ZoneInfo("Asia/Kolkata"))
     if now.hour!=19: return
-    rows=db.execute("SELECT DISTINCT s.title,s.price FROM stories s JOIN episodes e ON e.story_id=s.id WHERE s.licensed=1 ORDER BY s.title LIMIT 8").fetchall()
+    rows=db.execute("SELECT DISTINCT s.title,s.price FROM stories s JOIN visible_audio e ON e.story_id=s.id LEFT JOIN story_controls c ON c.story_id=s.id WHERE s.licensed=1 AND COALESCE(c.archived,0)=0 AND COALESCE(c.playback,1)=1 AND COALESCE(c.sales,1)=1 ORDER BY s.title LIMIT 8").fetchall()
     if not rows: return
     db.execute("CREATE TABLE IF NOT EXISTS promotion_log(day TEXT PRIMARY KEY)")
     with db:

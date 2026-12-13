@@ -4,6 +4,9 @@ import hashlib
 import json
 import os
 import re
+from pathlib import Path
+import sys
+import subprocess
 import time
 import urllib.request
 import urllib.error
@@ -52,6 +55,19 @@ BASE = {
 }
 SHA = re.compile("[0-9a-f]{40}")
 LIMIT = 1024*1024
+ADAPTER_VERSION = "2"
+
+
+def local_contract():
+    # No upstream code, paths, content, private credentials or production database.
+    probe=Path(__file__).resolve().with_name("catalogue_adapters.py")
+    try:
+        run=subprocess.run([sys.executable,"-I","-B","-S",str(probe),"--check-contract"],
+                           env={},cwd="/",stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL,timeout=5,check=True)
+        return run.stdout==b"verified\n"
+    except (OSError,subprocess.SubprocessError):
+        return False
 
 
 def init(db):
@@ -60,6 +76,9 @@ def init(db):
       repo TEXT PRIMARY KEY, accepted TEXT, previous TEXT, observed TEXT, build TEXT,
       checked INTEGER DEFAULT 0, due INTEGER DEFAULT 0, failures INTEGER DEFAULT 0,
       status TEXT DEFAULT 'baseline');
+    CREATE TABLE IF NOT EXISTS reference_checks(
+      repo TEXT, sha TEXT, adapter TEXT, revision TEXT, outcome TEXT, checked INTEGER,
+      PRIMARY KEY(repo,sha,adapter,revision));
     CREATE TABLE IF NOT EXISTS reference_candidates(
       repo TEXT, sha TEXT, build TEXT, flags TEXT, summary TEXT, state TEXT, created INTEGER,
       PRIMARY KEY(repo,sha));
@@ -150,11 +169,15 @@ def observe(db, repo, read=fetch):
         info = (BASE[repo]["build"],["history-change"],"Reference returned to baseline")
     else:
         info = inspect(repo,head,read)
+    if info:
+        build,flags,summary=info
+        outcome="review" if set(flags)-{"reuse-unverified"} else ("passed" if local_contract() else "failed")
     with db:
         db.execute("BEGIN IMMEDIATE")
         if info:
-            build,flags,summary = info
-            status = "held" if set(flags)-{"reuse-unverified"} else "candidate"
+            db.execute("INSERT OR REPLACE INTO reference_checks VALUES(?,?,?,?,?,?)",
+                       (repo,commit,ADAPTER_VERSION,os.getenv("TSU_TESTED_SHA",""),outcome,now))
+            status = "candidate" if outcome=="passed" else "held"
             db.execute("INSERT OR IGNORE INTO reference_candidates VALUES(?,?,?,?,?,?,?)",
                        (repo,commit,build,json.dumps(flags),summary,status,now))
             db.execute("UPDATE reference_heads SET observed=?,build=?,status=? WHERE repo=?",
@@ -176,6 +199,10 @@ def accept(db, repo, policy, key, now):
             or not all(policy.get(k) is True for k in ("owner_approved","ci_passed","staging_passed","security_reviewed"))
             or sha(policy.get("adapter_sha"))!=os.environ.get("TSU_TESTED_SHA")):
         raise ValueError("Release evidence incomplete")
+    if not db.execute("""SELECT 1 FROM reference_checks WHERE repo=? AND sha=? AND adapter=?
+                      AND revision=? AND outcome='passed'""",
+                      (repo,policy["sha"],ADAPTER_VERSION,policy["adapter_sha"])).fetchone():
+        raise ValueError("Local adapter verification required for this revision")
     with db:
         db.execute("BEGIN IMMEDIATE")
         commit = sha(policy.get("sha"))
@@ -237,5 +264,7 @@ def tick(db):
 def report(db, actor):
     owner(actor)
     return {"enabled":os.getenv("UPSTREAM_WATCH_ENABLED")=="true",
+            "adapter":ADAPTER_VERSION,
+            "checks":[dict(r) for r in db.execute("SELECT * FROM reference_checks ORDER BY checked DESC LIMIT 12")],
             "heads":[dict(r) for r in db.execute("SELECT * FROM reference_heads ORDER BY repo")],
             "candidates":[dict(r) for r in db.execute("SELECT * FROM reference_candidates ORDER BY created DESC LIMIT 20")]}

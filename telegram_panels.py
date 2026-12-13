@@ -161,9 +161,14 @@ def owner_panel(db,uid,call,code):
     elif code=="updates":
         import upstream_watch
         r=upstream_watch.report(db,uid)
-        send(call,uid,"Adapter 2 · Reference monitor "+("ON" if r["enabled"] else "OFF")+
-            "\n"+"\n".join(f"{x['repo']} · {x['status']} · {x['accepted'][:8]}" for x in r["heads"])+
-            "\nOnly reviewed releases can be deployed through GitHub.",back)
+        lines=[f"Adapter {r['adapter']} · Reference monitor "+("ON" if r["enabled"] else "OFF")]
+        for head in r["heads"]:
+            lines.append(f"{head['repo']} · {head['status']}\nTracking {head['accepted'][:8]} · observed {head['observed'][:8]}"
+                         +(" · prior "+head["previous"][:8] if head["previous"] else ""))
+        for item in r["checks"][:4]:
+            lines.append(f"{item['repo']} {item['sha'][:8]} · local export test {item['outcome']}")
+        lines.append("Only reviewed releases can be deployed through GitHub.")
+        send(call,uid,"\n".join(lines),back)
     elif code=="tasks":
         rows=db.execute("SELECT action,created FROM owner_audit ORDER BY id DESC LIMIT 10")
         send(call,uid,"Owner activity\n"+"\n".join(time.strftime("%d %b %H:%M UTC",time.gmtime(t))+" · "+a for a,t in rows),

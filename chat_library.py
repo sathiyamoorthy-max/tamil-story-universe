@@ -32,7 +32,8 @@ def catalogue(db,uid,chat,call,page=0,search=None):
     from native_menu import clear
     clear(db,uid)
     rows=db.execute("SELECT id,title,genre FROM stories WHERE licensed=1 AND (EXISTS(SELECT 1 FROM visible_audio e WHERE e.story_id=stories.id) OR EXISTS(SELECT 1 FROM visible_video v WHERE v.story_id=stories.id)) ORDER BY title,id").fetchall()
-    rows=[r for r in rows if (not control_row(db,r["id"])["archived"] or allowed(db,uid,r["id"]))]
+    from owner_controls import playback_open
+    rows=[r for r in rows if playback_open(db,uid,r["id"]) and (not control_row(db,r["id"])["archived"] or allowed(db,uid,r["id"]))]
     if search:
         from customer_experience import matches
         rows=[r for r in rows if matches(search,r["title"],r["genre"],*[a[0] for a in db.execute("SELECT alias FROM story_title_aliases WHERE story_id=?",(r["id"],))])]

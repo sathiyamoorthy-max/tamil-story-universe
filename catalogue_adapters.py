@@ -121,7 +121,7 @@ def validate(policy, source, doc, now):
 
 
 def native_text(doc):
-    # The frozen native UI cannot encode digests. Never silently weaken a signed feed.
+    # The native text format cannot encode digests. Never silently weaken a signed feed.
     require(not any(row.get("sha256") for row in doc["items"]))
     lines = [f'{doc["source"]} | {doc["sequence"]} | CONFIRM REPLACE']
     for row in doc["items"]:
@@ -169,7 +169,36 @@ def prepare(root):
         return summary
 
 
+def check_contract():
+    """No customer or provider input. Verify only the trusted TSU adapter and receiver."""
+    sys.path.insert(0,str(Path(__file__).resolve().parent))
+    from source_trust import verify_manifest
+    from dealers import expand,select
+    for interface in sorted(INTERFACES):
+        policy=dict(input_key=os.urandom(32).hex(),worker_key=os.urandom(32).hex(),interface=interface,
+                    authorized=True,valid_from=10,expires=20,rights_reference="fixture",titles={"story":["ta","main"]})
+        row=dict(provider_id="story",language="ta",edition="main",quality=80,complete=True,
+                 release="regular",kind="audio",episodes="102,105-110")
+        doc=dict(source="-1001",interface=interface,authorized=True,protected=False,rights_reference="fixture",
+                 sequence=1,created=15,items=[row])
+        doc["signature"]=signature(doc,policy["input_key"])
+        feed=validate(policy,"-1001",doc,15)
+        verify_manifest(feed,policy["worker_key"])
+        require(expand(feed["items"][0]["episodes"])=={102,*range(105,111)})
+        for change in ({"protected":True},{"authorized":False},{"items":[row,row]}):
+            bad=dict(doc,**change)
+            bad["signature"]=signature(bad,policy["input_key"])
+            try:validate(policy,"-1001",bad,15)
+            except ValueError:continue
+            raise ValueError("Expected a hold")
+        require(select([dict(row,digest="a"*64),dict(row,digest="b"*64)])[0]=="conflict")
+
+
 if __name__ == "__main__":
+    if sys.argv[1:]==["--check-contract"]:
+        check_contract()
+        print("verified")
+        sys.exit(0)
     try:
         os.umask(0o077)
         result = prepare(Path(sys.argv[1]))
