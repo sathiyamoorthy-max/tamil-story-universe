@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 unset CDPATH PYTHONPATH PYTHONHOME
-export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes -o StrictHostKeyChecking=yes'
+export GIT_NO_REPLACE_OBJECTS=1 GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes -o StrictHostKeyChecking=yes'
 app=$(cd -- "$1" && pwd -P)
 ctl=$2
 [[ $ctl =~ ^[0-9a-f]{40}$ && $(git -C "$app" rev-parse "$ctl^{commit}") == "$ctl" ]]
@@ -20,7 +20,7 @@ for dir in "$state" "$state/tools" "$state/tools/$ctl" "$state/tools/$ctl/ops"; 
   [[ -O "$dir" && $(stat -c %a "$dir") == 700 ]]
 done
 base="$state/tools/$ctl/ops"
-for file in release.py window.py oracle.sh history-setup.sh history_report.py history_recount.py reader-deps.sh; do
+for file in release.py window.py oracle.sh history-setup.sh history_report.py history_recount.py reader-deps.sh compose_history.py compose_probe.py; do
   hash=$(git -C "$app" rev-parse "$ctl:ops/$file")
   path="$base/$file"
   [[ ! -L "$path" ]]
@@ -45,6 +45,10 @@ if [[ -z "$mode" ]]; then
   mode=${mode:-check}
 fi
 case "$mode" in
+  compose-history)
+    [[ $profile == bot-only && $5 =~ ^-100[1-9][0-9]{0,12}$ ]]
+    ulimit -c 0
+    exec /usr/bin/python3 -I -B "$base/compose_history.py" setup "$app" "$5" ;;
   next|check|prepare|diagnose|window|approve|recover|rollback|status) ;;
   promote) [[ $GITHUB_SHA == "$ctl" && $GITHUB_ACTIONS == true ]] ;;
   *) echo 'அறியப்படாத கட்டளை.' >&2; exit 1 ;;

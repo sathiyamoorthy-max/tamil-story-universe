@@ -1,3 +1,18 @@
+# ஏற்கெனவே Docker Compose மூலம் இயங்கும் a524946 பதிப்பில் History Reader
+
+[PR #2](https://github.com/sathiyamoorthy-max/tamil-story-universe/pull/2) தொடக்கத்தில் உள்ள **compose-history** கட்டளை மட்டும் பயன்படுத்தவும். இது சேவையை வெளியிடும் கட்டளை அல்ல. பழைய release சோதனையை இயக்கவோ அங்கீகாரப் பதிவு உருவாக்கவோ தேவையில்லை. Setup-க்கு production Docker பயனரின் தனிப்பட்ட SSH terminal, GitHub read access, ARM64 Ubuntu மற்றும் user systemd தேவை.
+
+1. ஏற்கெனவே bot, worker, catalogue மூன்றும் ஒரே Compose project-இல் ஆரோக்கியமாக இயங்க வேண்டும். கருவி project அடைவு, service பெயர்கள், container மற்றும் image ID, CPU architecture, கட்டளை, செயலிக் கோப்புகளின் Git hashes, ஒரே database volume, bot-only அமைப்பு, தனிப்பட்ட .env, owner, payments OFF, Telegram bot அடையாளம், source rights மற்றும் vault அணுகலைச் சரிபார்க்கும். Git branch பெயரையோ ஒரு Docker tag-ஐயோ மட்டும் நம்பாது. Release நடந்து கொண்டிருந்தாலோ சரிபார்ப்பு தோல்வியடைந்தாலோ நிற்கும். எந்தத் தவறையும் சரிசெய்ய போலி active.json அல்லது TSU_TESTED_SHA சேர்க்க வேண்டாம்.
+2. Source ID-ஐ SSH-இல் உள்ளிடவும். தனிப்பட்ட கட்டளையில் ஏற்கெனவே இருந்தால் மீண்டும் கேட்காது. LINGER கேட்டால் இந்த Linux பயனரின் systemd user services SSH துண்டித்த பின்னரும் தொடர நிர்வாக அனுமதி இருந்தால் மட்டும் உறுதி செய்யவும். புதிய system packages நிறுவப்படாது. Telethon தனி venv-இல் பதிப்பு மற்றும் SHA-256 சரிபார்த்து நிறுவப்படும்.
+3. [my.telegram.org](https://my.telegram.org) மூலம் சொந்த API ID, API hash பெறவும். உள்ளீடு மறைக்கப்பட்ட SSH கேள்விகளில் மட்டும் API ID, API hash, owner phone, Telegram login code, தேவைப்பட்டால் 2FA password கொடுக்கவும். Bot token கேட்கப்படாது. முழுக் கணக்கு அணுகலுக்குரிய session-ஐ bot, Git, logs, backups, screenshots அல்லது chat-இல் பகிர வேண்டாம். தனிப்பட்ட ~/.local/state/tsu-history அடைவில் session மற்றும் reader-க்கான compose-reader.json இருக்கும். இது release approval ஆகப் பயன்படுத்தப்படாது.
+4. tsu-history.service தொடங்கியதும் உரிமை பெற்ற ready சேனல்கள் தங்களது சேமித்த checkpoint-இலிருந்து தொடரும். Pause, authorization, rate limits மற்றும் protected content விதிகள் தொடரும். பழைய media பதிவிறக்கப்படாது. Source பதிவுகளும் vault-உம் மாறாது. முதல் ஐந்து நிமிடங்கள் வரை SSH முன்னேற்றம் தெரியும். Reader தொடங்கிவிட்ட பிறகு Ctrl+C மூலம் முன்னேற்றக் காட்சியை மட்டும் நிறுத்தலாம். அதே setup கட்டளையை மீண்டும் இயக்கினால் இயங்கும் reader இரண்டாவது முறையாகத் தொடங்காது.
+5. Telegram → /channels → Connected Channels → கதை → புதுப்பி. பார்த்த செய்திகள், செய்தி ID, தனி episode எண்கள், கடைசி எண், இடைவெளிகள், நகல்கள், ஆய்வு தேவை, சேமித்தவை, இயக்கத் தகுதி ஆகியவை வெவ்வேறு கணக்குகள். பட்டியல் முடியும் வரை எண்ணிக்கை தற்காலிகமானது. பட்டியல் முடிந்த பிறகும் import செய்யாத பகுதிகள் இயக்கத் தயாராக இருக்காது. புதிய release அனுமதி அல்லது விற்பனை இதனால் இயக்கப்படாது.
+6. நிறுத்த வேண்டியபோது systemctl --user disable --now tsu-history.service மூலம் reader சேவையை மட்டும் நிறுத்தலாம். முழு session அணுகலை ரத்து செய்ய Telegram Settings → Devices-இல் உரிய session மட்டும் முடிக்கவும்.
+
+---
+
+கீழே உள்ளது தனி release controller மூலம் செய்யப்படும் வெளியீட்டுக்கான ஆவணம். மேலுள்ள Compose reader அமைப்புக்கு இந்தப் படிகள் தேவையில்லை.
+
 # Oracle · அதே Telegram bot-இல் நேரடிச் சோதனை
 
 [பயன்பாட்டு வழிகாட்டி](https://github.com/sathiyamoorthy-max/tamil-story-universe/blob/a524946ad2b55a680a96bb6d2abeba2cabfef8a7/CHANNELS_TA.md) · [PR #2 SSH கட்டளை](https://github.com/sathiyamoorthy-max/tamil-story-universe/pull/2)

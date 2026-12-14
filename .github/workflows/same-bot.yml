@@ -48,6 +48,8 @@ jobs:
           docker pull python:3.12-slim
           python -m ops.docker_fixture
           python -m ops.trial_fixture
+      - name: Verify reader on a disposable Compose deployment without a release record
+        run: cd candidate && python -m ops.compose_fixture
 
   main-gate:
     permissions:
